@@ -468,6 +468,20 @@ class ServiceTest(unittest.TestCase):
             approver=Approver(asker) if asker else None, activity=ActivityLog(log))
         return service, executor
 
+    def test_a_pairing_that_cannot_be_read_yet_does_not_stop_the_engine(self) -> None:
+        service, _ = self.service(Asker(), Path(tempfile.mkdtemp()) / "activity.jsonl")
+        reads = []
+
+        def load_json(name: str, directory=None):
+            reads.append(name)
+            if len(reads) < 3:
+                raise PermissionError("en uso")
+            service.stop()
+            return None
+        with mock.patch.object(config, "load_json", load_json), mock.patch.object(service_win, "PAIRING_BUSY_S", 0.01):
+            asyncio.run(asyncio.wait_for(service._keep_connected(), 10))
+        self.assertEqual(len(reads), 3)
+
     def test_a_declined_command_never_runs_and_is_logged(self) -> None:
         log = Path(tempfile.mkdtemp()) / "activity.jsonl"
         off = Permissions(Path(tempfile.mkdtemp()) / "permissions.json")
@@ -706,7 +720,8 @@ class ServiceTest(unittest.TestCase):
         from test_link_client import FakeVm, Pipe
 
         config.save_json(config.PAIRING_FILE, {
-            "access_token": "a", "refresh_token": "r", "access_token_saved_at": int(time.time())})
+            "access_token": "a", "refresh_token": "r", "access_token_saved_at": int(time.time()),
+            "node_id": "homelink-000001"})      # de una vinculación de antes: conserva su nombre
         vm_entry = {"is_default": True, "vm_id": "vm-1", "vm_name": "muse", "vm_auth_token": "vm-token"}
         asker = Asker()
         service, executor = self.service(asker, Path(tempfile.mkdtemp()) / "activity.jsonl")
@@ -2205,6 +2220,7 @@ class ChatNewsTest(unittest.TestCase):
         self.assertIsNone(self.news.take(self.event("delta.text_append", "r1", text="Fo")))
         self.assertEqual(self.news.take(self.event("delta.message_done", "r1", display_text=" Four.\n")), "Four.")
         self.assertIsNone(self.news.take(self.event("message.assistant", "r1", display_text="Four.")))
+        self.assertIsNone(self.news.take(self.event("message.assistant", "assistant-msg-r1", display_text="Four.")))
         self.assertEqual(self.news.take(self.event("message.assistant", "r2", display_text="More.")), "More.")
 
     def test_what_is_not_a_finished_reply_is_skipped(self) -> None:
@@ -4684,6 +4700,43 @@ class EncryptionFailsTest(unittest.TestCase):
         self.path.write_text(json.dumps({**self.NEW, "node_id": "otro"}), encoding="utf-8")
         with self.in_use(), self.assertRaises(PermissionError):
             config.load_json(config.PAIRING_FILE, self.state)
+
+    def test_a_busy_file_does_not_end_the_session_but_another_pairing_does(self) -> None:
+        with mock.patch.object(config, "state_dir", return_value=self.state):
+            config.save_json(config.PAIRING_FILE, self.OLD, self.state)
+            owner = config.pairing_owner(config.load_json(config.PAIRING_FILE))
+            self.assertTrue(config.pairing_is(owner))
+            with self.in_use(), mock.patch.object(secret_store, "_patiently", side_effect=AssertionError):
+                self.assertTrue(config.pairing_is(owner))       # ni lo abre: no espera ni lo da por desvinculado
+            # Las claves renovadas son de la misma vinculación, también si aún no se pudieron guardar.
+            renewed = {**self.NEW, "pairing_id": owner}
+            with mock.patch.object(secret_store, "protect", side_effect=OSError("no")):
+                config.save_json(config.PAIRING_FILE, renewed, self.state)
+                self.assertTrue(config.pairing_is(owner))
+            self.assertTrue(config.pairing_is(owner))
+            self.path.write_text(json.dumps({**self.NEW, "pairing_id": "otra"}), encoding="utf-8")
+            self.assertFalse(config.pairing_is(owner))
+            self.assertTrue(config.pairing_is("otra"))
+            self.path.unlink()
+            self.assertFalse(config.pairing_is("otra"))
+
+    def test_a_new_pairing_is_never_written_in_the_clear(self) -> None:
+        record = {"access_token": "inventado-a", "refresh_token": "inventado-r", "node_id": "gadget-000001"}
+        written, replace = [], os.replace
+
+        def spy(source, target):
+            written.append(Path(source).read_text(encoding="utf-8"))
+            return replace(source, target)
+        with mock.patch.object(os, "replace", spy):
+            config.save_pairing(record, self.state)
+        self.assertGreaterEqual(len(written), 2)
+        self.assertNotIn("inventado", "".join(written))
+        saved = config.load_json(config.PAIRING_FILE, self.state)
+        self.assertEqual({k: saved[k] for k in record}, record)
+        before = self.path.read_bytes()
+        with mock.patch.object(secret_store, "protect", side_effect=OSError("no")), self.assertRaises(OSError):
+            config.save_pairing({**record, "refresh_token": "inventado-otra"}, self.state)
+        self.assertEqual(self.path.read_bytes(), before)        # sin cifrar no se escribe, y la anterior sigue
 
     def test_renewed_keys_are_not_lost_if_the_file_cannot_be_replaced(self) -> None:
         config.save_json(config.PAIRING_FILE, self.OLD, self.state)

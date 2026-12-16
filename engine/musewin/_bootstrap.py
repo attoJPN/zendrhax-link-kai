@@ -105,6 +105,8 @@ def install() -> None:
     if sys.platform == "win32":
         sys.modules.setdefault("fcntl", _fcntl_shim())
         sys.modules.setdefault("pwd", _pwd_shim())
+        if not hasattr(os, "O_NOFOLLOW"):
+            os.O_NOFOLLOW = 0       # Windows no la tiene; el SDK la suma a las demás al guardar sus archivos
     os.environ.setdefault("MUSEGADGET_STATE_DIR", str(default_state_dir()))
 
     if sys.platform == "win32":

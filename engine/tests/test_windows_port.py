@@ -47,6 +47,10 @@ class FakeTransport:
 
 class FakeNetwork:
     @staticmethod
+    def cached_online() -> bool:
+        return True
+
+    @staticmethod
     def is_online() -> bool:
         return True
 
@@ -85,7 +89,10 @@ class WindowsPort(unittest.TestCase):
 
         record = {"access_token": "a", "refresh_token": "r", "node_id": ident.setup_node_id}
         config.save_pairing(record)
-        self.assertEqual(config.load_json(config.PAIRING_FILE), record)
+        saved = config.load_json(config.PAIRING_FILE)
+        self.assertTrue(saved.pop("pairing_id"))        # el SDK le pone nombre a cada vinculación
+        self.assertEqual(saved, record)
+        self.assertRegex(record["node_id"], r"^gadget-[0-9a-f]{6}$")
         self.assertTrue(config.forget_owner())
         self.assertIsNone(config.load_json(config.PAIRING_FILE))
         self.assertEqual(identity.load_or_create().mac, ident.mac)

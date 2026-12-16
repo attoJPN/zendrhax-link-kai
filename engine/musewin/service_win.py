@@ -30,7 +30,7 @@ from typing import Callable
 from musegadget import __version__, config, device_guide, identity as identity_module, tls
 from musegadget.executor import error
 from musegadget.link_client import Outcome, acknowledgement
-from musegadget.muse_turn import Reply, _update_reply
+from musegadget.muse_turn import Reply, _bare_message_id, _update_reply
 from musegadget.service import Service
 
 from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects
@@ -61,6 +61,7 @@ _INPUT_WAITS = ("not run: a permission is waiting for the owner's answer in the 
                 "for their answer")
 _FILE_CHANGED = ("nothing returned: the file changed while this part was being read, so it is no longer the one the "
                  "owner accepted. Call it again to ask them")
+PAIRING_BUSY_S = 5.0        # si la vinculación no se deja leer, cada cuánto se vuelve a mirar
 TAMPER_CHECK_S = 3.0        # cada cuánto se mira si los ajustes siguen como la app los guardó
 TAMPER_QUIET_S = 600.0      # de un mismo archivo no se avisa más a menudo
 
@@ -136,8 +137,9 @@ class ChatNews:
             return None
         if payload.get("role") not in (None, "assistant"):
             return None
-        message_id = payload.get("message_id") or event.get("message_id") or payload.get("id")
-        if not isinstance(message_id, str) or not 0 < len(message_id) <= 512 or message_id in self._told:
+        # El mismo mensaje llega con dos nombres: el suyo, y en la fila ya guardada con «assistant-msg-» delante.
+        message_id = _bare_message_id(payload.get("message_id") or event.get("message_id") or payload.get("id"))
+        if message_id is None or len(message_id) > 512 or message_id in self._told:
             return None
         try:
             reply = _update_reply(self._writing.pop(message_id, Reply(message_id)), name, payload)
@@ -499,6 +501,15 @@ class WindowsService(Service):
         if text:
             payload["owner_note"] = text
             self.reminded = self.reminded or name in caution.ACTING
+
+    async def _keep_connected(self) -> None:
+        """Como el del SDK, pero un archivo que otro programa tiene cogido no apaga el motor: se vuelve a mirar."""
+        while True:
+            try:
+                return await super()._keep_connected()
+            except PermissionError:
+                log.warning("the pairing cannot be read yet; trying again")
+                await self._sleep(PAIRING_BUSY_S)
 
     async def serve(self, session, vm: dict, stop: asyncio.Event):
         self._status("connecting")

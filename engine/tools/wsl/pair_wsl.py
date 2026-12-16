@@ -33,6 +33,7 @@ from pathlib import Path
 
 from musegadget import config
 from musegadget import pair as pair_module
+from musegadget.ble_setup import BluetoothUnavailable
 from musegadget.pair import PairOutcome, pair
 from musegadget.pairing import PairingSession
 
@@ -293,7 +294,11 @@ def main(windows_state: Path, force: bool) -> int:
     threading.Thread(target=_read_answers, daemon=True).start()
     pair_module.PairingSession = _AskedSession
     secure_server()
-    result = pair(on_open=on_open, force=force)
+    try:
+        result = pair(on_open=on_open, force=force)
+    except BluetoothUnavailable as err:
+        print(f"{err}\nResultado: failed", flush=True)
+        return 1
     broken = result.outcome is PairOutcome.WINDOW_CLOSED and _server is not None and _server.broken
     print(f"Resultado: {'failed' if broken else result.outcome.value}", flush=True)
     if result.outcome is not PairOutcome.PAIRED:

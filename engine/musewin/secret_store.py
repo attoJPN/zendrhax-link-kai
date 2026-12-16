@@ -2,7 +2,7 @@
 
 El SDK guarda en texto claro el token SDK (``sdk_token``) y las claves del
 emparejado (``pairing.json``): en Linux los protege ser de root. Aquí se guardan
-cifrados para la cuenta de Windows del dueño, sustituyendo las tres funciones de
+cifrados para la cuenta de Windows del dueño, sustituyendo las funciones de
 ``musegadget.config`` por las que pasan, sin tocar ``vendor/``.
 
 Para qué sirve y para qué no: quien copie esos archivos, abra el disco desde
@@ -160,6 +160,7 @@ def state(config, directory: Path | None = None) -> str:
 def install(config) -> None:
     """Sustituye en ``musegadget.config`` las lecturas y escrituras de credenciales."""
     plain_token, plain_load, plain_save = config.sdk_token, config.load_json, config.save_json
+    plain_is = config.pairing_is
 
     def sdk_token(directory: Path | None = None) -> str | None:
         if os.environ.get(config.SDK_TOKEN_ENV):
@@ -228,7 +229,22 @@ def install(config) -> None:
                 _known[str(path)] = (dict(saved), stamp)
         return saved
 
+    def pairing_is(owner: object) -> bool:
+        """El SDK lo pregunta cada segundo, antes de cada envío y de cada comando. Si el archivo no ha cambiado desde
+        que se leyó, sirve lo leído: abrirlo tanto haría que un antivirus que lo coja un momento cortara la conexión."""
+        path = config.state_dir() / config.PAIRING_FILE
+        stamp = _stamp(path)
+        with _lock:
+            data, seen = _waiting.get(str(path)) or _known.get(str(path)) or ({}, ())
+            if stamp and seen == stamp:
+                return config.pairing_owner(data) == owner
+        return plain_is(owner)
+
     def save_json(name: str, data: dict, directory: Path | None = None) -> None:
+        if name == config._NEXT_PAIRING_FILE:
+            # La vinculación nueva, antes de ocupar el sitio de la anterior: si Windows no puede cifrarla, no se escribe.
+            plain_save(name, {FIELD: protect(json.dumps(data))}, directory)
+            return
         if name != config.PAIRING_FILE:
             plain_save(name, data, directory)
             return
@@ -245,6 +261,7 @@ def install(config) -> None:
             _known[str(path)] = (dict(data), _stamp(path))
 
     config.sdk_token, config.load_json, config.save_json = sdk_token, load_json, save_json
+    config.pairing_is = pairing_is
 
 
 def has_pairing(config, directory: Path | None = None) -> bool:

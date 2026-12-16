@@ -71,6 +71,18 @@ de Muse. Se adaptan a Windows tres piezas:
 Las aprobaciones se enganchan donde el ejemplo oficial `command_guard`
 intercepta cada comando (`Service.run_command`).
 
+La copia del SDK es del 16 de diciembre de 2026 (el commit está en
+`vendor/muse-gadget-sdk/VENDORED.txt`). Lo que cambia para la app:
+
+- **Nombre del PC en Muse:** una vinculación nueva usa `gadget-xxxxxx`; las de
+  antes conservan su `homelink-xxxxxx`, que está guardado con ellas.
+- **Muse dormido:** si la conexión responde 502, 503 o 504, el SDK pide a Meta
+  que lo despierte, como mucho cada 30 segundos.
+- **Cambio de vinculación:** al quitarla o cambiarla, la sesión anterior se
+  cierra y ya no ejecuta nada. El SDK lo comprueba antes de cada envío y de cada
+  comando; si el archivo no ha cambiado, `secret_store.py` contesta con lo ya
+  leído, para que un antivirus que lo coja un momento no corte la conexión.
+
 ## Uso del motor
 
 Desde `engine/`, con las dependencias de `requirements.txt` instaladas:

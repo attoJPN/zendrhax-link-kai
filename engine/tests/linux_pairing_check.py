@@ -28,6 +28,7 @@ def device_side() -> None:
     threading.Thread(target=pair_wsl._read_answers, daemon=True).start()
     pair_wsl.secure_server()
     server = ble_server.BleServer("Muse", lambda data: print("WRITE", data.decode(), flush=True), lambda: None)
+    server.open()
     server.run()
 
 
