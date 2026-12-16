@@ -2629,10 +2629,14 @@ class WatchLoopTest(unittest.TestCase):
     def add(self, note: str) -> None:
         watches.command(["in", "1m", note], io.StringIO(), self.folder / "watches", self.probes)
 
-    def loop(self, seconds: float = 0.3) -> None:
+    def loop(self, seconds: float = 0.3, until=None) -> None:
+        """Con ``until``, primero espera a que se cumpla (10 s como mucho): un PC lento tarda más de ``seconds``."""
         async def main() -> None:
             task = asyncio.ensure_future(service_win.watch_pc(
                 self.service, self.watcher, lambda: self.allowed, self.activity, self.events.append, poll_s=0.01))
+            end = time.monotonic() + 10
+            while until is not None and not until() and time.monotonic() < end:
+                await asyncio.sleep(0.01)
             await asyncio.sleep(seconds)
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
@@ -2643,7 +2647,7 @@ class WatchLoopTest(unittest.TestCase):
         self.probes.clock += 60
         session = self.Session()
         self.service.live = session
-        self.loop()
+        self.loop(until=lambda: self.entries and self.events and not self.events[-1]["watches"])
         self.assertEqual(len(session.said), 1)
         self.assertIn("Your note: mira el horno.", session.said[0])
         self.assertEqual(self.watcher.listing(), [])
@@ -2669,7 +2673,7 @@ class WatchLoopTest(unittest.TestCase):
         self.loop(0.15)                                      # el dueño lo tiene apagado
         self.assertEqual(session.said, [])
         self.allowed = True
-        self.loop()
+        self.loop(until=lambda: session.said)
         self.assertEqual(len(session.said), 1)
 
     def test_only_so_many_notices_an_hour(self) -> None:
@@ -2679,7 +2683,7 @@ class WatchLoopTest(unittest.TestCase):
         session = self.Session()
         self.service.live = session
         with mock.patch.object(watches, "MAX_PER_HOUR", 2):
-            self.loop()
+            self.loop(until=lambda: len(session.said) >= 2 and len(self.entries) >= 2)
         self.assertEqual(len(session.said), 2)
         self.assertEqual(len(self.watcher.listing()), 1)
 
