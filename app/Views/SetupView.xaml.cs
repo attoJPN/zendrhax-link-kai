@@ -377,7 +377,7 @@ public sealed partial class SetupView : UserControl
             Title = Loc.T("¿Quitar el Linux de vinculación?"),
             Content = new TextBlock
             {
-                Text = Loc.T("Se eliminará permanentemente la distribución {0} con todos sus archivos. La vinculación actual se conserva.", _engine.Pairing.Distro),
+                Text = Loc.T("Se eliminará permanentemente la distribución {0} con todos sus archivos. La vinculación actual se conserva. Si algún día vuelves a vincular y el móvil falla, olvida antes este PC en los ajustes de Bluetooth del teléfono.", _engine.Pairing.Distro),
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = Loc.T("Quitar"),

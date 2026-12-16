@@ -121,6 +121,10 @@ sh setup-bluetooth.sh</pre>
       shut the computer down, cut the power for a minute and turn it on.</li>
   <li><strong>The phone does not see the device:</strong> bring the phone closer, check that its Bluetooth
       is on and that “Allow community devices” is turned on.</li>
+  <li><strong>The phone fails or shows no code, and you had paired before:</strong> in the phone's own
+      Bluetooth settings (not in the Muse app), find <code>MuseGadget…</code> or your PC's name and choose
+      “Forget”. It happens if you removed the pairing Linux: the new one does not remember your phone, but
+      your phone remembers the old one.</li>
   <li><strong>“Falta sdk_token”</strong> (the token is missing): save the token in Zendrhax Link first.</li>
   <li><strong>You want to pair again a PC that is already paired:</strong> add <code>--force</code> at the
       end of the command in step 5.</li>

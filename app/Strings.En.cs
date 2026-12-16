@@ -142,8 +142,8 @@ internal static class Strings
             "Previous permissions may return when restarting. You can cancel and retry saving.",
         ["Cerrar de todos modos"] = "Close anyway",
         ["Reintentar"] = "Retry",
-        ["Se eliminará permanentemente la distribución {0} con todos sus archivos. La vinculación actual se conserva."] =
-            "The distribution {0} and all its files will be permanently deleted. Your current pairing will be kept.",
+        ["Se eliminará permanentemente la distribución {0} con todos sus archivos. La vinculación actual se conserva. Si algún día vuelves a vincular y el móvil falla, olvida antes este PC en los ajustes de Bluetooth del teléfono."] =
+            "The distribution {0} and all its files will be permanently deleted. Your current pairing will be kept. If you ever pair again and the phone fails, forget this PC first in the phone's Bluetooth settings.",
         ["Termina la vinculación y guarda los permisos antes de actualizar."] = "Finish pairing and save permissions before updating.",
         ["Copia de recuperación · {0}"] = "Backup · {0}",
         ["Las últimas 2.000 acciones de Muse en este PC, de la más reciente a la más antigua."] = "The last 2,000 actions by Muse on this PC, newest first.",
