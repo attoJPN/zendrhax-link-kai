@@ -45,6 +45,10 @@ def _long(exe: str) -> str:
     return word if len(word) >= MIN_STEM else ""
 
 
+# Programas cuya carpeta no lleva el nombre de su .exe: (carpeta de la empresa, cómo empieza la suya).
+_NESTED = {"msedge": (("microsoft", "edge"),), "iexplore": (("microsoft", "internetexplorer"),)}
+
+
 def _roots() -> list[Path]:
     env = os.environ
     roots = [env.get("APPDATA"), env.get("LOCALAPPDATA"), env.get("ProgramFiles"), env.get("ProgramFiles(x86)"),
@@ -67,14 +71,30 @@ def folders(names: frozenset[str]) -> tuple[Path, ...]:
         if known is not None and now - known[0] < _CACHE_S:
             return known[1]
     found: list[Path] = []
+    nested = {(parent, child) for name in names for parent, child in _NESTED.get(stem(name), ())}
     for root in _roots():
         try:
-            for entry in root.iterdir():
-                low = entry.name.lower().replace(" ", "")
-                if any(word in low for word in words) and entry.is_dir():
-                    found.append(entry)
+            entries = [entry for entry in root.iterdir() if entry.is_dir()]
         except OSError:
             continue
+        for entry in entries:
+            low = entry.name.lower().replace(" ", "")
+            if any(word in low for word in words):
+                found.append(entry)
+                continue
+            if low in ("temp", "tmp"):
+                continue
+            # Muchos guardan sus datos dentro de la carpeta de su empresa: Google\Chrome\User Data,
+            # Mozilla\Firefox, BraveSoftware\Brave-Browser… Se mira un nivel más.
+            try:
+                for child in entry.iterdir():
+                    inner = child.name.lower().replace(" ", "")
+                    if (any(word in inner for word in words)
+                            or any(low == parent and inner.startswith(prefix) for parent, prefix in nested)) \
+                            and child.is_dir():
+                        found.append(child)
+            except OSError:
+                continue
     result = tuple(found)
     with _lock:
         if len(_cache) > 20:

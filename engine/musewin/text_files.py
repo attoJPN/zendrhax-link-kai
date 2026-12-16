@@ -216,6 +216,17 @@ def _excluded() -> frozenset[str]:
     return desktop_input.blocked_apps()
 
 
+def _leads_elsewhere(path: str) -> bool:
+    try:
+        return os.path.islink(path) or os.path.isjunction(path)
+    except OSError:
+        return True
+
+
+def _shut_inside(real: str, shut: set[str]) -> bool:
+    return any(real == base or real.startswith(base + "\\") for base in shut)
+
+
 def _walk(folder: str, pattern: str, deadline: float):
     """Los archivos bajo ``folder``, sin las carpetas pesadas. Da (ruta relativa con /, ruta completa)."""
     wanted = pattern.lower()
@@ -234,7 +245,9 @@ def _walk(folder: str, pattern: str, deadline: float):
         inside = os.path.relpath(current, folder)
         level = 0 if inside == "." else inside.count(os.sep) + 1
         folders[:] = [] if depth is not None and level >= depth else _pruned(folders, wanted)
-        folders[:] = [name for name in folders if own_files._plain(os.path.join(current, name)) not in shut]
+        # Los enlaces y las uniones (mklink /J) no se siguen: llevarían a otra carpeta, quizá una cerrada.
+        folders[:] = [name for name in folders if own_files._plain(os.path.join(current, name)) not in shut
+                      and not _leads_elsewhere(os.path.join(current, name))]
         if os.path.normcase(current) == home:
             # .gradle, .nuget, .vscode...: lo que los programas dejan en la carpeta del dueño.
             folders[:] = [name for name in folders if not name.startswith(".") or name.lower() in wanted]
@@ -242,8 +255,11 @@ def _walk(folder: str, pattern: str, deadline: float):
             if vaults.on() and (vaults.secret_name(name) or (name.lower() == "local state"
                                                             and os.path.basename(current).lower() == "user data")):
                 continue    # bóvedas y las contraseñas de los navegadores: ni se listan ni se buscan dentro
+            full = os.path.join(current, name)
+            if os.path.islink(full) and _shut_inside(own_files._real(full), shut):
+                continue    # un enlace a un archivo de algo cerrado
             relative = name if inside == "." else f"{inside}{os.sep}{name}".replace(os.sep, "/")
-            yield relative, os.path.join(current, name)
+            yield relative, full
 
 
 def glob(params: dict) -> dict:

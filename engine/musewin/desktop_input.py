@@ -27,7 +27,7 @@ import threading
 import time
 from ctypes import wintypes
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 
 from musewin import screen, vaults
 
@@ -636,6 +636,8 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
 
 def _typing_into(desktop: "Desktop", destination: int, index: int) -> None:
     """El texto y las teclas van solo a la ventana del permiso, o a un diálogo suyo (Guardar como…)."""
+    if halted():
+        raise Stopped(f"the owner paused Zendrhax Link, so step {index} stopped")
     if not destination:
         raise InputError(f"step {index}: say which window gets the text or keys with `window`, or look at it first "
                          "with screen.read; typing never goes to whatever window happens to be in front")
@@ -645,7 +647,14 @@ def _typing_into(desktop: "Desktop", destination: int, index: int) -> None:
                          "this was for, so nothing was typed; look again and send it with `window`")
 
 
+# Si el dueño puso la pausa: lo pone el servicio. Se mira antes de cada paso y al escribir, para cortar lo que
+# esté a medias (un texto largo, una espera) en cuanto se pausa.
+halted: Callable[[], bool] = lambda: False     # noqa: E731
+
+
 def _owner_check(desktop: "Desktop", last: tuple[int, int], index: int, total: int) -> None:
+    if halted():
+        raise Stopped(f"the owner paused Zendrhax Link, so this stopped before step {index} of {total}")
     held = desktop.escape_held()
     now = desktop.cursor()
     if held or abs(now[0] - last[0]) > TAKEOVER_PX or abs(now[1] - last[1]) > TAKEOVER_PX:

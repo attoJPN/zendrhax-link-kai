@@ -149,6 +149,7 @@ _READ_HINT = "Verá los textos que haya en esa ventana, también los privados. L
 _READ_ALL_HINT = "Leerá el texto entero, también lo que hay que bajar para ver"
 _INPUT_READ_HINT = "Después leerá lo que quede en esa ventana, para comprobar el resultado"
 _UNSEEN_HINT = "Es más largo de lo que se ve aquí. Pulsa «Ver el archivo entero» antes de decidir"
+_BINARY_HINT = "No es texto: aquí solo se ve su tamaño y cómo empieza, no lo que hace. Permítelo solo si sabes qué es"
 # El freno (``brake``): por qué este comando se pregunta aunque los comandos estén en «sin preguntar».
 _GRAVE_HINTS = {
     brake.DELETE: "Borra carpetas enteras o muchos archivos a la vez, fuera de tus proyectos: no tiene vuelta atrás, por eso se pregunta siempre",
@@ -576,7 +577,9 @@ class Approver:
         seen = write_view.view(name, params)
         if seen is not None:
             shown.update(full=seen.full, changes=seen.changes, unseen=seen.unseen)
-            if not text_files.complete(detail):
+            if seen.binary:
+                shown["hints"] = (_BINARY_HINT, *shown["hints"])
+            elif not text_files.complete(detail) or seen.unseen:
                 shown["hints"] = (_UNSEEN_HINT, *shown["hints"])
         direct = name == "screen.input" and any(s["do"] in desktop_input.DIRECT for s in shown["steps"])
         scope = None
@@ -611,6 +614,12 @@ class Approver:
                 detail, shown = visible(detail), _show_hidden(shown)
             decision = self._ask(Request(name, title, detail, rule, local=guarded, exact=exact,
                                          **shown))
+        if decision.allowed or decision in (Decision.TASK, Decision.ALLOW_ALWAYS):
+            # Mientras se esperaba la respuesta, el dueño pudo apagar ese permiso: vale lo de ahora, no lo de antes.
+            now = self._permissions.mode(name) if self._permissions is not None else modes.default_mode(name)
+            again = self._scope(name, params, now) if self._scope is not None else project_access.Verdict(now)
+            if again.mode == modes.DENY:
+                return Decision.PROJECT_OFF if again.project else Decision.OFF
         if decision is Decision.TASK:
             if not scope:
                 return Decision.DENY

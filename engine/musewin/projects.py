@@ -21,9 +21,11 @@ trabajo, con un nombre y una nota corta, y Muse las ve en ``device.help``.
 
 from __future__ import annotations
 
+import ctypes
 import json
 import logging
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -252,7 +254,21 @@ def _git_dir(folder: str) -> str | None:
         return None
     target = line[len("gitdir:"):].strip()
     target = target if os.path.isabs(target) else os.path.join(folder, target)
+    # Solo en un disco de este PC: abrir \\equipo\carpeta haría que Windows mande tu usuario (y la huella de
+    # tu contraseña, NTLM) a ese equipo, y el archivo .git lo puede escribir cualquiera que escriba en el proyecto.
+    if not _on_this_pc(target):
+        return None
     return target if os.path.isdir(target) else None
+
+
+def _on_this_pc(path: str) -> bool:
+    if not re.match(r"^[A-Za-z]:[\\/]", path) or path[2:].startswith(("\\\\", "//")):
+        return False
+    try:
+        kind = ctypes.windll.kernel32.GetDriveTypeW(path[:3])
+    except (AttributeError, OSError):
+        return True
+    return kind not in (4, 1)       # DRIVE_REMOTE, DRIVE_NO_ROOT_DIR
 
 
 def git_state(folder: str) -> str:

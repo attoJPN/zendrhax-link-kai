@@ -145,7 +145,8 @@ _MAX_WORDS = 1500
 
 def stays_inside(command: str, cwd: str, folder: str) -> bool:
     """Si en el texto del comando no se ve nada que salga de ``folder``. En la duda, no."""
-    if not isinstance(command, str) or not really_inside(cwd, folder) or _UNCLEAR.search(command):
+    if not isinstance(command, str) or not really_inside(cwd, folder) or _UNCLEAR.search(command) \
+            or _computed(command):
         return False
     try:
         statements = brake._statements(command)
@@ -163,6 +164,35 @@ def stays_inside(command: str, cwd: str, folder: str) -> bool:
             return False
         cwd = _moved(words, cwd)
     return True
+
+
+def _computed(command: str) -> bool:
+    """Si PowerShell calcularía algo fuera de las comillas: ``(…)``, ``[…]``, ``{…}`` o una tubería ``|``.
+
+    Con eso una ruta se puede construir sin que se vea (``(Split-Path (pwd))``, ``(gi .).Parent``,
+    ``[char]46``, ``gi . | % Parent``): el texto ya no dice adónde va, así que vale el permiso general."""
+    quote = ""
+    i = 0
+    while i < len(command):
+        char = command[i]
+        if quote:
+            if char == "`" and quote == '"':
+                i += 2
+                continue
+            if char == quote:
+                if i + 1 < len(command) and command[i + 1] == quote:    # '' o "" dentro: una comilla escrita
+                    i += 2
+                    continue
+                quote = ""
+        elif char in "'\"":
+            quote = char
+        elif char == "`":
+            i += 2
+            continue
+        elif char in "()[]{}|":
+            return True
+        i += 1
+    return False
 
 
 def _moved(words: list[tuple[str, bool]], cwd: str) -> str:

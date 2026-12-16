@@ -153,14 +153,18 @@ class ChatNews:
         return text if len(text) <= MAX_NEWS_CHARS else text[:MAX_NEWS_CHARS - 1] + "…"
 
 
-def _writing_in_chat(name: str, params: dict) -> str:
-    """Al escribir un archivo, lo que Muse tiene que enseñar al dueño en el chat antes de pedirle el sí."""
-    seen = write_view.view(name, params)
+def _writing_in_chat(name: str, params: dict, may_read: bool = False) -> str:
+    """Al escribir un archivo, lo que Muse tiene que enseñar al dueño en el chat antes de pedirle el sí. Si Muse no
+    puede leer archivos sin preguntar, solo lo que él mismo mandó: nada de las líneas que hay ahora."""
+    seen = write_view.view(name, params, reveal=may_read)
     if seen is None or not seen.chat:
         return ""
-    what = "what changes in the file" if seen.changes else "what will be written"
+    what = ("what you are sending (the lines around it are shown at the PC)" if seen.blind
+            else "what changes in the file" if seen.changes else "what will be written")
     text = (f"\n\nBefore asking, show the owner {what}, exactly as below, in a code block:\n"
             f"```\n{seen.chat}\n```")
+    if seen.binary:
+        text += "\nIt is binary data, not text: tell the owner they only see its size and how it starts."
     if seen.unseen:
         text += ("\nIt does not fit whole in the chat: tell them how much they see and how much they do not. A "
                  "plain yes does NOT count for this one. To allow it without seeing it all they must answer "
@@ -362,7 +366,7 @@ class WindowsService(Service):
                 log.info("%s not run: %s", name, decision.value)
                 result = error(_REFUSALS[decision] + (_ADMIN_IN_CHAT if (
                     name == "system.admin" and decision is Decision.ASKED_CHAT) else "")
-                    + (_writing_in_chat(name, params) if decision is Decision.ASKED_CHAT else ""))
+                    + (_writing_in_chat(name, params, self._reads_freely(params)) if decision is Decision.ASKED_CHAT else ""))
         except Exception as exc:
             log.exception("%s failed", name)
             result = error(f"internal error ({type(exc).__name__})")
@@ -382,6 +386,19 @@ class WindowsService(Service):
                     or (vaults.on() and vaults.refusal("file.text", probe))
                     or exclusions.refusal("file.text", probe, desktop_input.blocked_apps())
                     or any(own_files.within(path, Path(folder)) for folder in text_files.closed()))
+
+    def _reads_freely(self, params: dict) -> bool:
+        """Si Muse leería ese archivo sin preguntar: solo entonces el chat puede llevar líneas que ya tiene."""
+        if self.approver is None or self.approver.modes().get("file.read") != modes.ALLOW:
+            return False
+        scope = getattr(self.approver, "_scope", None)
+        if scope is None:
+            return True
+        try:
+            verdict = scope("file.read", {"path": params.get("path")}, modes.ALLOW)
+        except Exception:
+            return False
+        return verdict.mode == modes.ALLOW and not verdict.asks
 
     def _paused(self, name: str) -> bool:
         return self.pause is not None and self.pause.active and name not in pause.ANSWERS_PAUSED
@@ -829,6 +846,8 @@ def run(app: bool = False) -> int:
     presets = profiles.Profiles(permissions_path().with_name("profiles.json"))
     # El freno del dueño: se guarda aparte de los permisos y sobrevive a los reinicios.
     brake = pause.Pause(config.state_dir().parent / "paused.json")
+    desktop_input.halted = lambda: brake.active     # corta los pasos de pantalla que estén a medias
+    mcp_servers.halted = lambda: brake.active       # y la espera de una herramienta MCP
 
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
     vaults.on = lambda: permissions.mode(vaults.SWITCH) != modes.DENY
@@ -866,7 +885,10 @@ def run(app: bool = False) -> int:
 
     def mcp_info(name: str) -> tuple[str, str] | None:
         tool = hub.tool(name)
-        return (tool.server_name, tool.original) if tool is not None else None
+        if tool is None:
+            return None
+        where = hub.where(tool.server)      # que el dueño vea adónde va, no solo el nombre que le puso
+        return (f"{tool.server_name} ({where})" if where else tool.server_name, tool.original)
 
     approvals.mcp_info = mcp_info
     found_mcp: list[dict] = []          # lo último que la app pidió importar o pegar, para añadir lo marcado

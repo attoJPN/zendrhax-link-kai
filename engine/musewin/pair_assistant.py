@@ -138,7 +138,11 @@ _VM_LOOK = (
     "firmware = if ($c) { [bool]$c.VirtualizationFirmwareEnabled } else { $null } }")
 _VM_FEATURE = {1: "enabled", 2: "disabled", 3: "absent"}
 # Activar el componente, como administrador. DISM devuelve 3010 cuando queda pendiente de reiniciar.
-_ENABLE_VM = "dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart; exit $LASTEXITCODE"
+# Como administrador, cada programa por su ruta de Windows: nunca uno que se encuentre en el PATH del usuario.
+_SYSTEM = "[Environment]::GetFolderPath('System')"
+_ENABLE_VM = (f"& (Join-Path {_SYSTEM} 'dism.exe') /online /enable-feature /featurename:VirtualMachinePlatform /all "
+              "/norestart; exit $LASTEXITCODE")
+_UPDATE_WSL = f"& (Join-Path {_SYSTEM} 'wsl.exe') --update"
 _VM_ENABLED = (0, 3010)
 # Lo que WSL escribe, en cualquier idioma, cuando no puede arrancar su máquina virtual.
 _NO_VM = re.compile(r"HCS_E_HYPERV_NOT_INSTALLED|0x80370102|VirtualMachinePlatform", re.IGNORECASE)
@@ -346,11 +350,8 @@ class Tools:
         return (Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "WSL" / "wsl.exe").is_file()
 
     def usbipd(self) -> str | None:
-        found = shutil.which("usbipd")
-        if found:
-            return found
-        # Recién instalado, el PATH de este proceso todavía no lo tiene.
-        usual = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "usbipd-win" / "usbipd.exe"
+        # Solo el instalado en Archivos de programa: se ejecuta como administrador, y uno del PATH podría ser otro.
+        usual = Path(elevated._known_folder(0x26) or r"C:\Program Files") / "usbipd-win" / "usbipd.exe"
         return str(usual) if usual.is_file() else None
 
     def has_winget(self) -> bool:
@@ -824,7 +825,7 @@ class Assistant:
     def _do_wsl(self) -> None:
         if not self._facts["wsl"]["current"]:
             installed = self._facts["wsl"]["installed"]
-            code, out = self.tools.admin("wsl.exe --update" if installed else _INSTALL_WSL, 3600)
+            code, out = self.tools.admin(_UPDATE_WSL if installed else _INSTALL_WSL, 3600)
             found = _VM_STATE.search(out)
             state = found.group(1) if found else ""
             self._say(_VM_STATE.sub("", out))
@@ -905,8 +906,8 @@ class Assistant:
         if self.distro.lower() in listed and not self._pending() and self.tools.registered() is None:
             raise Problem("linux_unreadable")       # puede ser el de la app: no se descarga otro sin saberlo
         if self._pending() and self.distro.lower() in listed:
-            # Un intento anterior la descargó (ese nombre no existía antes) y falló al leer su
-            # identidad: es de esta app. No se descarga otra; solo se vuelve a mirar.
+            # Un intento anterior la creó: wsl.exe terminó bien con ese nombre, que antes no existía (si fallaba,
+            # la marca se borra, abajo). No se descarga otra; solo se vuelve a mirar.
             self._say(f"'{self.distro}' was already downloaded by an earlier attempt; checking it again.")
         else:
             if self.distro.lower() in listed:
@@ -917,6 +918,10 @@ class Assistant:
             code = self.tools.stream(["wsl.exe", "--install", UBUNTU, "--name", self.distro, "--no-launch"], 3600,
                                      self._say, self._stop)
             if code != 0:
+                # No la creó la app: si ahora aparece con ese nombre, la puso otro programa mientras tanto, y no
+                # se adopta en el siguiente intento.
+                with contextlib.suppress(OSError):
+                    self._owner.unlink()
                 self._vm_refusal(mark)
                 raise Problem("linux_failed", self._tail())
         registration = None

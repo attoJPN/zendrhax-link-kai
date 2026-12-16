@@ -1116,6 +1116,8 @@ internal static class Strings
             "It deletes a Windows user account: it cannot be undone, so it is always asked",
         ["Escribe en la carpeta Inicio de Windows o en un perfil de PowerShell: lo que quede ahí se ejecutará solo, al entrar en Windows o al abrir PowerShell. Por eso se pregunta siempre"] =
             "Writes to Windows' Startup folder or a PowerShell profile: whatever is left there runs by itself, when you sign in to Windows or open PowerShell. That's why it always asks",
+        ["No es texto: aquí solo se ve su tamaño y cómo empieza, no lo que hace. Permítelo solo si sabes qué es"] =
+            "It isn't text: here you only see its size and how it starts, not what it does. Only allow it if you know what it is",
         ["Tiene caracteres invisibles o que cambian el orden del texto, marcados como ⟦U+…⟧: lo que se ve podría no ser lo que se hace"] =
             "It has invisible characters, or characters that reorder the text, marked as ⟦U+…⟧: what you see might not be what it does",
         ["Vacía la Papelera de reciclaje, que es la vuelta atrás de lo borrado: por eso se pregunta siempre"] =

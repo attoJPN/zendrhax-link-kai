@@ -231,6 +231,46 @@ public sealed partial class MainWindow : Window
         if (args.Exception is null && sender.CoreWebView2 is { } chat)
         {
             chat.NewWindowRequested += OnNewWindow;
+            chat.NavigationStarting += OnChatNavigating;
+            chat.FrameNavigationStarting += OnChatFrameNavigating;
+        }
+    }
+
+    /// <summary>La ventana del chat no tiene barra de direcciones: solo carga Muse, Meta o un inicio de sesión.</summary>
+    private static void OnChatNavigating(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
+    {
+        var (stay, outside) = ChatLinks.Navigate(args.Uri, args.IsUserInitiated);
+        if (stay)
+        {
+            return;
+        }
+        args.Cancel = true;
+        Paths.LogAppNote("The chat tried to leave Muse; " + (outside is null ? "not opened" : "opened in the browser"));
+        if (outside is not null)
+        {
+            OpenOutside(outside);
+        }
+    }
+
+    // Un marco dentro de la página puede ser de otro sitio (vídeos, inserciones), pero no un archivo ni un programa.
+    private static void OnChatFrameNavigating(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
+    {
+        if (!Uri.TryCreate(args.Uri, UriKind.Absolute, out var target)
+            || target.Scheme is not ("https" or "about" or "blob" or "data"))
+        {
+            args.Cancel = true;
+        }
+    }
+
+    private static void OpenOutside(string target)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Paths.LogAppError(error);
         }
     }
 
@@ -244,6 +284,13 @@ public sealed partial class MainWindow : Window
         var (target, why) = ChatLinks.Decide(args.Uri, args.IsUserInitiated, features.HasSize || features.HasPosition);
         if (target is null)
         {
+            if (!ChatLinks.MayStay(args.Uri))
+            {
+                // Ni la pidió el dueño ni es de Muse, Meta o un inicio de sesión: no se abre en ningún sitio.
+                args.Handled = true;
+                Paths.LogAppNote("A window from the chat was not opened: " + why);
+                return;
+            }
             Paths.LogAppNote("A window from the chat stays in the app: " + why);
             return;
         }

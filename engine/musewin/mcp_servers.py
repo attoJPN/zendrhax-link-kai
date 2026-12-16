@@ -21,6 +21,7 @@ por mensaje) o por una dirección (``http``: Streamable HTTP, respuestas en JSON
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -31,6 +32,7 @@ import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import deque
 from dataclasses import dataclass, field
@@ -40,6 +42,9 @@ from typing import Callable
 from musewin import own_files, secret_store
 
 log = logging.getLogger(__name__)
+
+# Si el dueño puso la pausa (lo pone el servicio): una llamada en curso deja de esperar.
+halted = lambda: False     # noqa: E731
 
 PREFIX = "mcp."
 CODE = "mcp_code"               # el motivo del freno para una herramienta que ejecuta código (``brake``)
@@ -335,10 +340,19 @@ class StdioConnection(_Connection):
         if params is not None:
             message["params"] = params
         self._write(message)
-        if not event.wait(timeout):
-            with self._lock:
-                self._waiting.pop(number, None)
-            raise McpError(f"the server did not answer within {int(timeout)} s")
+        until = time.monotonic() + timeout
+        while not event.wait(min(0.25, max(0.0, until - time.monotonic()))):
+            if halted():        # el dueño puso la pausa: se deja de esperar y se le pide al servidor que pare
+                with self._lock:
+                    self._waiting.pop(number, None)
+                with contextlib.suppress(Exception):
+                    self._write({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                                 "params": {"requestId": number, "reason": "paused by the owner"}})
+                raise McpError("stopped: the owner paused Zendrhax Link while this was running")
+            if time.monotonic() >= until:
+                with self._lock:
+                    self._waiting.pop(number, None)
+                raise McpError(f"the server did not answer within {int(timeout)} s")
         if not box:
             self._stderr.join(2)        # lo que dijo al cerrarse explica por qué
             extra = self.last_errors()
@@ -888,6 +902,22 @@ class Hub:
 
     def specs(self) -> dict[str, dict]:
         return {t.command: t.spec() for t in self.tools()}
+
+    def where(self, server_id: str) -> str:
+        """Adónde va una llamada, para la ventana de permiso: la dirección sin claves ni consulta, o el programa."""
+        item = next((i for i in self.servers.listing() if i["id"] == server_id), None)
+        if item is None:
+            return ""
+        if item.get("kind") == "http":
+            try:
+                parts = urllib.parse.urlsplit(str(item.get("where") or ""))
+                host = parts.hostname or ""
+                shown = f"{parts.scheme}://{host}" + (f":{parts.port}" if parts.port else "") + parts.path
+            except ValueError:
+                shown = "?"
+        else:
+            shown = str(item.get("where") or "")
+        return shown if len(shown) <= 160 else shown[:159] + "…"
 
     def runs_code(self, command: str) -> bool:
         found = self.tool(command)

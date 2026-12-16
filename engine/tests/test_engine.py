@@ -3435,13 +3435,15 @@ class ProjectAccessTest(unittest.TestCase):
         self.level("free")
         for command in ("npm run build -- --mode=dev", "node x --config=src\\c.json", "ls -la", "gcc -Isrc a.c", "git add -A; git commit -m 'arregla a/b'", "git log main..dev",
                         "dotnet build -p:Configuration=Release", "$env:CI='1'; npm test", "cd src; dir",
-                        "Get-ChildItem | ForEach-Object { $_.Name }", f'type "{self.web}\\src\\a b.txt"'):
+                        "git commit -m 'arregla (a) [b] {c} | d'", f'type "{self.web}\\src\\a b.txt"'):
             self.assertIs(self.run_in(command), Decision.AUTO, command)
         self.assertEqual(self.asked, [])
         outside = ("type C:\\Windows\\win.ini", "cd ..; dir", "dir ~", "type $p", "echo %TEMP%", "reg add HKCU\\x", "shutdown /s",
                    "npm i -g x", "wsl ls", "powershell -c dir", "cmd /c dir", "dir \\Windows", "dir \\\\pc\\c", "D:", "iex 'dir'",
                    "[IO.File]::ReadAllText('x')", "muse-session send a dir", "node x -o:C:\\y", "node x --out=C:/y", "start a",
-                   "node x --config=..\\fuera.json", "gcc -I..\\inc a.c", "tool -o:..\\x")
+                   "node x --config=..\\fuera.json", "gcc -I..\\inc a.c", "tool -o:..\\x",
+                   # PowerShell calcula la ruta: el texto ya no dice adónde va
+                   "type (Split-Path (pwd))", "gc (gi .).Parent.FullName", "gi . | % Parent", "gc ([char]46+[char]46)")
         for command in outside:
             self.assertIs(self.run_in(command), Decision.DENY, command)
             self.assertIn(approvals._OUTSIDE_HINT, self.asked[-1].hints, command)
@@ -3833,7 +3835,8 @@ class TextFilesTest(unittest.TestCase):
     """``file.text``, ``file.glob`` y ``file.grep``: leer y buscar como un agente de código."""
 
     def setUp(self) -> None:
-        self.root = Path(tempfile.mkdtemp(prefix="musewin-text-"))
+        # La ruta real: en GitHub, TEMP viene con nombre corto (RUNNER~1) y las búsquedas dan la larga.
+        self.root = Path(os.path.realpath(tempfile.mkdtemp(prefix="musewin-text-")))
         files = {
             "notas.txt": "uno\ndos: año y ñandú\ntres\ncuatro\ncinco\n",
             "informe.md": "# Título\nTODO: revisar\n",
@@ -5217,7 +5220,7 @@ class PairAssistantTest(unittest.TestCase):
         self.assertFalse(state["shared"])
         order = [call for call in self.tools.calls if call.startswith(("ADMIN", "winget")) or "--install" in call]
         self.assertEqual(len(order), 3)
-        self.assertIn("wsl.exe --update", order[0])
+        self.assertIn("'wsl.exe') --update", order[0])
         self.assertEqual(order[1], f"wsl.exe --install Ubuntu-24.04 --name {pair_assistant.DISTRO} --no-launch")
         self.assertIn("dorssel.usbipd-win", order[2])
         self.assertEqual(self.called("attach"), [])
@@ -5938,7 +5941,7 @@ class PairAssistantTest(unittest.TestCase):
         self.assertEqual(state["problem"]["code"], "restart_needed")
         self.assertTrue(state["restart"])
         self.assertEqual((self.steps(state)["wsl"], state["vm"], state["wsl_current"]), ("todo", "feature_off", True))
-        self.assertEqual(len(self.called("ADMIN dism.exe /online /enable-feature /featurename:VirtualMachinePlatform")), 1)
+        self.assertEqual(len(self.called("ADMIN & (Join-Path [Environment]::GetFolderPath('System') 'dism.exe') /online /enable-feature /featurename:VirtualMachinePlatform")), 1)
         self.assertFalse(self.called("--update"))                       # WSL estaba bien: no se toca
         self.assertFalse(self.called("wsl.exe --install"))              # y no se descarga un Linux que no arrancaría
         # Sin reiniciar, «Continuar» no vuelve a pedir administrador: solo recuerda que falta reiniciar.
@@ -8102,6 +8105,76 @@ class ReviewFixesTest(unittest.TestCase):
             text_files.edit({"path": str(path), "old_text": "a", "new_text": "b" * 20000, "replace_all": True})
         self.assertIn("grow past", str(caught.exception))
         self.assertEqual(path.read_text(encoding="utf-8"), "a" * 1000)
+
+    def test_the_chat_question_carries_no_current_lines_when_reading_is_not_free(self) -> None:
+        from musewin import service_win, write_view
+        folder = Path(tempfile.mkdtemp(prefix="musewin-blind-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = folder / "s.txt"
+        path.write_text("secreto1\nlinea\nsecreto2\n", encoding="utf-8")
+        edit = {"path": str(path), "old_text": "linea", "new_text": "nueva"}
+        self.assertIn("secreto1", service_win._writing_in_chat("file.edit", edit, may_read=True))
+        hidden = service_win._writing_in_chat("file.edit", edit, may_read=False)
+        self.assertNotIn("secreto", hidden)
+        self.assertIn("+ nueva", hidden)
+        self.assertNotIn("secreto", service_win._writing_in_chat("file.create", {"path": str(path), "text": "otro"}))
+        self.assertIn("secreto1", write_view.view("file.edit", edit, reveal=False).changes)    # el PC sí lo ve
+
+    def test_an_excluded_browser_keeps_its_data_inside_its_company_folder(self) -> None:
+        from musewin import exclusions
+        local = Path(tempfile.mkdtemp(prefix="musewin-local-"))
+        self.addCleanup(shutil.rmtree, local, True)
+        (local / "Google" / "Chrome" / "User Data" / "Default").mkdir(parents=True)
+        (local / "Microsoft" / "Edge" / "User Data").mkdir(parents=True)
+        (local / "Other").mkdir()
+        exclusions._cache.clear()
+        self.addCleanup(exclusions._cache.clear)
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(local), "APPDATA": "", "ProgramFiles": "",
+                                          "ProgramFiles(x86)": "", "ProgramW6432": ""}):
+            self.assertTrue(exclusions.guarded(str(local / "Google" / "Chrome" / "User Data" / "Default" / "History"),
+                                               frozenset({"chrome.exe"})))
+            self.assertTrue(exclusions.guarded(str(local / "Microsoft" / "Edge" / "User Data"), frozenset({"msedge.exe"})))
+            self.assertFalse(exclusions.guarded(str(local / "Other" / "x.txt"), frozenset({"chrome.exe"})))
+
+    def test_an_mcp_approval_shows_where_the_call_goes_without_keys(self) -> None:
+        class Listing:
+            def listing(self):
+                return [{"id": "a", "kind": "http", "where": "https://u:p@api.example.com/mcp?key=SECRET"}]
+        from musewin import mcp_servers
+        hub = mcp_servers.Hub.__new__(mcp_servers.Hub)
+        hub.servers = Listing()
+        self.assertEqual(hub.where("a"), "https://api.example.com/mcp")
+
+    def test_a_network_gitdir_is_never_opened(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-git-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        for target in (r"\\attacker\share\repo", "//attacker/share", r"\\?\UNC\attacker\s"):
+            (folder / ".git").write_text("gitdir: " + target, encoding="utf-8")
+            real = os.path.isdir
+
+            def isdir(path, target=target):
+                if "attacker" in str(path):
+                    raise AssertionError("touched " + target)
+                return real(path)
+            with mock.patch.object(projects.os.path, "isdir", isdir):
+                self.assertIsNone(projects._git_dir(str(folder)))
+
+    def test_turning_a_permission_off_while_asking_wins(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-late-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        chosen = Permissions(folder / "permissions.json")
+        chosen.set("system.run", "ask")
+
+        def owner_says_yes_after_turning_it_off(request):
+            chosen.set("system.run", "deny")
+            return Decision.ALLOW
+        approver = Approver(owner_says_yes_after_turning_it_off, permissions=chosen)
+        self.assertIs(approver.check("system.run", {"command": "echo hola"}), Decision.OFF)
+
+    def test_a_pause_stops_screen_steps_already_running(self) -> None:
+        with mock.patch.object(desktop_input, "halted", lambda: True):
+            with self.assertRaises(desktop_input.Stopped):
+                desktop_input._owner_check(None, (0, 0), 2, 3)
 
     def test_paused_help_tells_nothing_about_the_pc(self) -> None:
         from musewin import pc_help

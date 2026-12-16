@@ -89,6 +89,42 @@ def _launch(program: str, arguments: str, verb: str):
     return info.hProcess
 
 
+def _pid(process) -> int:
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetProcessId.argtypes = [wintypes.HANDLE]
+    kernel32.GetProcessId.restype = wintypes.DWORD
+    return int(kernel32.GetProcessId(process))
+
+
+class _TcpRow(ctypes.Structure):
+    _fields_ = [("state", wintypes.DWORD), ("local_addr", wintypes.DWORD), ("local_port", wintypes.DWORD),
+                ("remote_addr", wintypes.DWORD), ("remote_port", wintypes.DWORD), ("pid", wintypes.DWORD)]
+
+
+def _peer_pid(server_port: int, client_port: int) -> int | None:
+    """El proceso que abrió esta conexión local, según Windows; None si no se puede saber.
+
+    Así la respuesta solo vale si viene del ayudante que lanzó el motor: el código de un solo uso va en su línea
+    de órdenes, que otros programas del usuario pueden leer, y con él solo podrían fingir una respuesta."""
+    iphlpapi = ctypes.WinDLL("iphlpapi")
+    size = wintypes.DWORD(0)
+    iphlpapi.GetExtendedTcpTable(None, ctypes.byref(size), False, 2, 5, 0)     # AF_INET, TCP_TABLE_OWNER_PID_ALL
+    for _ in range(3):
+        buffer = ctypes.create_string_buffer(size.value + 4096)
+        size = wintypes.DWORD(len(buffer))
+        if iphlpapi.GetExtendedTcpTable(buffer, ctypes.byref(size), False, 2, 5, 0) == 0:
+            break
+    else:
+        return None
+    count = ctypes.cast(buffer, ctypes.POINTER(wintypes.DWORD))[0]
+    rows = ctypes.cast(ctypes.addressof(buffer) + 4, ctypes.POINTER(_TcpRow * count)).contents
+    swap = lambda port: ((port & 0xFF) << 8) | ((port >> 8) & 0xFF)     # noqa: E731 - orden de red
+    for row in rows:
+        if swap(row.local_port) == client_port and swap(row.remote_port) == server_port:
+            return int(row.pid)
+    return None
+
+
 def _exited(process) -> bool:
     kernel32 = ctypes.WinDLL("kernel32")
     kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
@@ -262,18 +298,18 @@ def run(command: str, cwd: str, timeout_s: float, shell: str, *, verb: str = "ru
             raise Failed("that administrator command is too long for Windows; write a script file and run that")
         process = _launch(launcher, arguments, verb)
         try:
-            return _receive(server, process, nonce, timeout_s + ANSWER_GRACE_S)
+            return _receive(server, process, nonce, timeout_s + ANSWER_GRACE_S, _pid(process))
         finally:
             _close(process)
 
 
-def _receive(server: socket.socket, process, nonce: str, wait_s: float) -> dict:
+def _receive(server: socket.socket, process, nonce: str, wait_s: float, helper: int = 0) -> dict:
     deadline = time.monotonic() + wait_s
     gone_at = None
     server.settimeout(0.5)
     while time.monotonic() < deadline:
         try:
-            connection, _ = server.accept()
+            connection, peer = server.accept()
         except socket.timeout:
             if _exited(process):
                 # El ayudante acabó; se le da un momento por si su respuesta viene de camino.
@@ -282,6 +318,8 @@ def _receive(server: socket.socket, process, nonce: str, wait_s: float) -> dict:
                     raise Failed("the administrator helper ended without an answer") from None
             continue
         with connection:
+            if helper and _peer_pid(server.getsockname()[1], peer[1]) != helper:
+                continue            # no es el ayudante: otro programa que leyó el código o probó suerte
             connection.settimeout(10)
             data = bytearray()
             try:

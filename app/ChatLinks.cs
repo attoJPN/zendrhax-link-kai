@@ -44,6 +44,42 @@ public static class ChatLinks
         return Ours(target) ? (null, "it is a page of Muse or Meta") : (target.AbsoluteUri, "");
     }
 
+    // Donde se puede iniciar sesión con otra cuenta: se quedan en la app, solo con su propia dirección.
+    private static readonly string[] SignIn = ["accounts.google.com", "appleid.apple.com"];
+
+    /// <summary>
+    /// Si la ventana del chat puede ir a esa dirección. No tiene barra de direcciones: lo que no sea de Muse, de
+    /// Meta o un inicio de sesión no se carga ahí. Si el dueño lo pulsó, va a su navegador; si no, no se abre.
+    /// </summary>
+    public static (bool Stay, string? Outside) Navigate(string? address, bool byOwner)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var target))
+        {
+            return (false, null);
+        }
+        if (target.Scheme == "about" && target.AbsoluteUri == "about:blank")
+        {
+            return (true, null);
+        }
+        if (!IsWeb(target))
+        {
+            return (false, null);       // ni archivos ni otros programas
+        }
+        if (Ours(target) || SignsIn(target))
+        {
+            return (true, null);
+        }
+        return (false, byOwner ? target.AbsoluteUri : null);
+    }
+
+    /// <summary>Si una ventana nueva del chat puede quedarse en la app (Muse, Meta o un inicio de sesión).</summary>
+    public static bool MayStay(string? address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var target)
+        && ((target.Scheme == "about" && target.AbsoluteUri == "about:blank") || (IsWeb(target) && (Ours(target) || SignsIn(target))));
+
+    private static bool SignsIn(Uri address) =>
+        address.Scheme == Uri.UriSchemeHttps && Array.IndexOf(SignIn, address.IdnHost.TrimEnd('.').ToLowerInvariant()) >= 0;
+
     private static bool IsWeb(Uri address) => address.Scheme == Uri.UriSchemeHttps || address.Scheme == Uri.UriSchemeHttp;
 
     private static bool Ours(Uri address)

@@ -31,6 +31,8 @@ class View:
     chat: str = ""          # lo que cabe en el chat
     unseen: bool = False    # el chat no lo enseña entero
     lines: int = 0          # líneas del archivo como quedaría
+    blind: bool = False     # el chat no lleva nada del archivo de ahora: Muse no puede leerlo sin permiso
+    binary: bool = False    # datos que no son texto: solo se ve su tamaño y cómo empiezan
 
 
 def _numbered(text: str) -> str:
@@ -99,10 +101,30 @@ def _for_chat(text: str, total: int) -> tuple[str, bool]:
     return "\n".join(shown) + f"\n… ({len(rows) - len(shown)} líneas más de {total} sin enseñar aquí)", True
 
 
-def view(name: str, params: dict) -> View | None:
-    """Lo que se enseña de una escritura; None si no es una escritura o no hay nada que enseñar."""
+def view(name: str, params: dict, reveal: bool = True) -> View | None:
+    """Lo que se enseña de una escritura; None si no es una escritura o no hay nada que enseñar.
+
+    ``chat`` lo escribe Muse en el chat, así que lo lee. Con ``reveal`` en False (Muse no puede leer ese archivo
+    sin permiso) no lleva nada del archivo de ahora: solo lo que Muse mandó. Lo completo (``full``, ``changes``)
+    se ve en la ventana del PC, que Muse no lee."""
     if name not in WRITES or not isinstance(params, dict):
         return None
+    if not reveal:
+        seen = view(name, params)
+        if seen is None:
+            return None
+        if name == "file.edit":
+            own = text_files.changes_shown(params)          # lo que quita y pone, tal como lo mandó Muse
+        elif name == "file.create":
+            own = str(params.get("text") or "")
+        else:
+            try:
+                own = base64.b64decode(str(params.get("data_b64") or ""), validate=True).decode("utf-8")
+            except (ValueError, UnicodeDecodeError):
+                own = text_files.bytes_shown(params)
+        chat, unseen = _for_chat(own, own.count("\n") + 1)
+        return View(full=seen.full, changes=seen.changes, chat=chat, unseen=unseen or seen.binary, lines=seen.lines,
+                    blind=True, binary=seen.binary)
     if name == "file.write":
         try:
             data = base64.b64decode(str(params.get("data_b64") or ""), validate=True)
@@ -111,7 +133,9 @@ def view(name: str, params: dict) -> View | None:
             text = None
         whole = text_files.bytes_shown(params) if text is None else text
         chat, unseen = _for_chat(whole, whole.count("\n") + 1)
-        return View(full=whole if text is None else _numbered(text), chat=chat, unseen=unseen,
+        # Binario: lo que se enseña es su tamaño y cómo empieza, no lo que es. Nunca cuenta como visto.
+        unseen = unseen or text is None
+        return View(full=whole if text is None else _numbered(text), chat=chat, unseen=unseen, binary=text is None,
                     lines=whole.count("\n") + 1)
     old = _old_text(params.get("path"))
     if name == "file.create":

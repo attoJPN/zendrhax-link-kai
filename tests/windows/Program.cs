@@ -292,6 +292,14 @@ Check(ChatLinks.Outside("https://notmuse.ai/x", true, false) is not null && Chat
     "un dominio que solo se parece al de Muse no cuenta como suyo");
 Check(ChatLinks.Outside("https://accounts.example.com/oauth", true, true) is null, "una ventana con medidas (inicio de sesión) se queda en la app");
 Check(ChatLinks.Outside("https://example.com", false, false) is null, "una ventana que el dueño no pidió no abre su navegador");
+Check(ChatLinks.Navigate("https://muse.ai/chat", false) == (true, null) && ChatLinks.Navigate("https://accounts.google.com/o", false).Stay,
+    "el chat carga Muse y los inicios de sesión");
+Check(ChatLinks.Navigate("https://evil.example/x", false) == (false, null), "una página que lleva el chat a otro sitio no se carga");
+Check(ChatLinks.Navigate("https://github.com/x", true) == (false, "https://github.com/x"), "un enlace pulsado sale al navegador");
+Check(ChatLinks.Navigate("file:///C:/Windows/win.ini", true) == (false, null) && ChatLinks.Navigate("http://evil.example", false) == (false, null),
+    "ni archivos ni páginas de fuera que el dueño no pulsó");
+Check(!ChatLinks.MayStay("https://evil.example/popup") && ChatLinks.MayStay("https://www.facebook.com/dialog/oauth"),
+    "una ventana nueva de otro sitio no se queda en la app");
 foreach (var (wrapped, real) in new[] {
     ("https://l.facebook.com/l.php?u=https%3A%2F%2Fgithub.com%2Fmicrosoft%2Fwinget-pkgs%2Fpull%2F505973&h=AT0x", "https://github.com/microsoft/winget-pkgs/pull/505973"),
     ("https://l.instagram.com/?u=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1&e=x", "https://example.com/a?b=1"),
