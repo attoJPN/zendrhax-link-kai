@@ -36,6 +36,7 @@ import secrets
 import socket
 import subprocess
 import time
+from collections.abc import Callable
 from ctypes import wintypes
 
 MAX_COMMAND_CHARS = 6000        # va entero en una línea de órdenes, con su envoltorio
@@ -220,7 +221,14 @@ def _program(command: str, cwd: str, timeout_s: float, shell: str, port: int, no
 $env:PSModulePath = {_quote(modules)}
 $utf8 = [Text.UTF8Encoding]::new($false)
 $answer = [ordered]@{{ nonce = {_quote(nonce)} }}
+# Primero pregunta al motor si sigue: el dueño pudo pausar mientras contestaba el aviso de Windows.
+$client = [Net.Sockets.TcpClient]::new('127.0.0.1', {int(port)})
+$link = $client.GetStream()
+$go = [byte[]]::new(1)
+$link.ReadTimeout = 30000
+try {{ $heard = $link.Read($go, 0, 1) }} catch {{ $heard = 0 }}
 try {{
+  if ($heard -ne 1 -or $go[0] -ne 71) {{ throw [OperationCanceledException]::new('paused') }}
   $info = [Diagnostics.ProcessStartInfo]::new({_quote(shell)})
   $info.Arguments = $utf8.GetString([Convert]::FromBase64String({data(inner)}))
   $cwd = $utf8.GetString([Convert]::FromBase64String({data(cwd or "")}))
@@ -241,11 +249,18 @@ try {{
   $child.StandardInput.Close()
   $out = [IO.MemoryStream]::new(); $err = [IO.MemoryStream]::new()
   $reading = @($child.StandardOutput.BaseStream.CopyToAsync($out), $child.StandardError.BaseStream.CopyToAsync($err))
-  $timedOut = -not $child.WaitForExit({int(max(1.0, float(timeout_s or 120)) * 1000)})
-  if ($timedOut) {{
-    $null = & {_quote(taskkill)} /PID $child.Id /T /F 2>&1
-    $null = $child.WaitForExit(5000)
+  $limit = [Diagnostics.Stopwatch]::StartNew()
+  $timedOut = $false; $stopped = $false
+  while (-not $child.WaitForExit(250)) {{
+    if ($link.DataAvailable) {{ $stopped = $true }}
+    elseif ($limit.ElapsedMilliseconds -ge {int(max(1.0, float(timeout_s or 120)) * 1000)}) {{ $timedOut = $true }}
+    if ($stopped -or $timedOut) {{
+      $null = & {_quote(taskkill)} /PID $child.Id /T /F 2>&1
+      $null = $child.WaitForExit(5000)
+      break
+    }}
   }}
+  $answer.stopped = $stopped
   $null = [Threading.Tasks.Task]::WaitAll($reading, 5000)
   $cut = $false
   $texts = foreach ($stream in $out, $err) {{
@@ -260,18 +275,29 @@ try {{
   $answer.exit_code = if ($child.HasExited) {{ $child.ExitCode }} else {{ -1 }}
   $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
   $answer.elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}} catch [OperationCanceledException] {{
+  $answer.stopped = $true
 }} catch {{
   $answer.error = 'could not start command: ' + $_.Exception.Message
 }}
 $json = $answer | ConvertTo-Json -Compress
-$client = [Net.Sockets.TcpClient]::new('127.0.0.1', {int(port)})
 $bytes = $utf8.GetBytes($json)
-$client.GetStream().Write($bytes, 0, $bytes.Length)
+$link.Write($bytes, 0, $bytes.Length)
+while ($link.DataAvailable) {{ $null = $link.ReadByte() }}      # un «para» sin leer cortaría la respuesta
+$client.Client.Shutdown([Net.Sockets.SocketShutdown]::Send)
 $client.Close()
 """
 
 
-def run(command: str, cwd: str, timeout_s: float, shell: str, *, verb: str = "runas") -> dict:
+# Si el dueño puso la pausa (lo pone el servicio). Solo cuenta para los comandos de Muse (``stoppable``).
+halted: Callable[[], bool] = lambda: False     # noqa: E731
+
+STOPPED = ("stopped: the owner paused Zendrhax Link, so this administrator command did not run or was cut. "
+           "Do not run it again until they resume")
+
+
+def run(command: str, cwd: str, timeout_s: float, shell: str, *, verb: str = "runas",
+        stoppable: bool = False) -> dict:
     """Ejecuta ``command`` elevado y devuelve stdout, stderr y código de salida.
 
     ``Declined`` si el dueño rechaza el aviso de Windows; ``Failed`` si algo no
@@ -296,14 +322,18 @@ def run(command: str, cwd: str, timeout_s: float, shell: str, *, verb: str = "ru
         arguments = f"-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}"
         if len(arguments) > MAX_LINE_CHARS:
             raise Failed("that administrator command is too long for Windows; write a script file and run that")
+        stop = halted if stoppable else (lambda: False)
+        if stop():
+            raise Failed(STOPPED)
         process = _launch(launcher, arguments, verb)
         try:
-            return _receive(server, process, nonce, timeout_s + ANSWER_GRACE_S, _pid(process))
+            return _receive(server, process, nonce, timeout_s + ANSWER_GRACE_S, _pid(process), stop)
         finally:
             _close(process)
 
 
-def _receive(server: socket.socket, process, nonce: str, wait_s: float, helper: int = 0) -> dict:
+def _receive(server: socket.socket, process, nonce: str, wait_s: float, helper: int = 0,
+             stop: Callable[[], bool] = lambda: False) -> dict:
     deadline = time.monotonic() + wait_s
     gone_at = None
     server.settimeout(0.5)
@@ -320,10 +350,25 @@ def _receive(server: socket.socket, process, nonce: str, wait_s: float, helper: 
         with connection:
             if helper and _peer_pid(server.getsockname()[1], peer[1]) != helper:
                 continue            # no es el ayudante: otro programa que leyó el código o probó suerte
-            connection.settimeout(10)
             data = bytearray()
             try:
-                while chunk := connection.recv(65536):
+                told = stop()
+                connection.sendall(b"S" if told else b"G")     # empezar o no: pudo pausarse durante el aviso
+                connection.settimeout(0.25)
+                while time.monotonic() < deadline:
+                    try:
+                        chunk = connection.recv(65536)
+                    except ConnectionResetError:
+                        if data:
+                            break           # ya llegó la respuesta entera; el ayudante cerró de golpe
+                        raise
+                    except socket.timeout:
+                        if not told and stop():
+                            told = True
+                            connection.sendall(b"S")            # corta lo que está corriendo
+                        continue
+                    if not chunk:
+                        break
                     data.extend(chunk)
                     if len(data) > 4 * MAX_OUTPUT_BYTES + 65536:
                         break
@@ -332,6 +377,8 @@ def _receive(server: socket.socket, process, nonce: str, wait_s: float, helper: 
                 continue
         # Solo vale la respuesta del ayudante que lanzó este motor.
         if isinstance(answer, dict) and secrets.compare_digest(str(answer.get("nonce", "")), nonce):
+            if answer.get("stopped"):
+                raise Failed(STOPPED)
             if answer.get("error"):
                 raise Failed(str(answer["error"]))
             return answer

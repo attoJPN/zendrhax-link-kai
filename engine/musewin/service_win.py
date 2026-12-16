@@ -36,7 +36,7 @@ from musewin import approvals, exclusions, screen_text, vaults, write_view
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
-from musewin import brake as irreversible, desktop_input, diagnosis, notices, own_files, pair_assistant, pause, profiles, senses
+from musewin import brake as irreversible, desktop_input, diagnosis, elevated, notices, own_files, pair_assistant, pause, profiles, senses
 from musewin import pointing, project_access, screen_use, secret_store, sessions, text_files, watches, window_watch
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
@@ -848,6 +848,7 @@ def run(app: bool = False) -> int:
     brake = pause.Pause(config.state_dir().parent / "paused.json")
     desktop_input.halted = lambda: brake.active     # corta los pasos de pantalla que estén a medias
     mcp_servers.halted = lambda: brake.active       # y la espera de una herramienta MCP
+    elevated.halted = lambda: brake.active          # y un comando de administrador, también esperando el aviso
 
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
     vaults.on = lambda: permissions.mode(vaults.SWITCH) != modes.DENY

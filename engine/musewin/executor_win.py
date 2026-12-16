@@ -996,7 +996,7 @@ class WindowsExecutor(base.Executor):
         return screen_text.page(window, wait, self._desktop(), run)
 
     def _elevate(self, command: str, cwd: str, timeout_s: float) -> dict:
-        return elevated.run(command, cwd, timeout_s, self.shell)
+        return elevated.run(command, cwd, timeout_s, self.shell, stoppable=True)
 
     def _run_child(self, argv: list, cwd: str, timeout_s: float,
                    stdin: bytes | None = None, sinks: tuple | None = None) -> tuple[bytes, bytes, int, bool]:

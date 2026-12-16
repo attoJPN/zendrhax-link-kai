@@ -167,7 +167,8 @@ def stays_inside(command: str, cwd: str, folder: str) -> bool:
 
 
 def _computed(command: str) -> bool:
-    """Si PowerShell calcularía algo fuera de las comillas: ``(…)``, ``[…]``, ``{…}`` o una tubería ``|``.
+    """Si PowerShell calcularía algo fuera de las comillas: ``(…)``, ``[…]``, ``{…}``, una tubería ``|``, un
+    comentario ``#`` o una comilla sin cerrar.
 
     Con eso una ruta se puede construir sin que se vea (``(Split-Path (pwd))``, ``(gi .).Parent``,
     ``[char]46``, ``gi . | % Parent``): el texto ya no dice adónde va, así que vale el permiso general."""
@@ -189,10 +190,12 @@ def _computed(command: str) -> bool:
         elif char == "`":
             i += 2
             continue
-        elif char in "()[]{}|":
+        elif char in "()[]{}|#":
+            # «#» empieza un comentario: lo que va detrás (una comilla suelta, «don't») cambiaría cómo se lee
+            # el resto del texto aquí y en PowerShell. Con él, vale el permiso general.
             return True
         i += 1
-    return False
+    return bool(quote)          # una comilla sin cerrar: no se sabe dónde acaba el texto
 
 
 def _moved(words: list[tuple[str, bool]], cwd: str) -> str:

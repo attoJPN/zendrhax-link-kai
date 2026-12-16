@@ -39,9 +39,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from musewin import own_files, secret_store
+from musewin import own_files, redact, secret_store
 
 log = logging.getLogger(__name__)
+
+# Un argumento que nombra una clave: lo que lleva pegado o el que va detrás no se enseña.
+_SECRET_ARG = re.compile(r"(?i)(key|token|secret|passw|pwd|auth|bearer|credential|cookie|session)")
 
 # Si el dueño puso la pausa (lo pone el servicio): una llamada en curso deja de esperar.
 halted = lambda: False     # noqa: E731
@@ -433,6 +436,32 @@ class HttpConnection(_Connection):
         except ValueError as exc:
             raise McpError("the server's answer is not JSON") from exc
 
+    def _waiting_for(self, message: dict, timeout: float) -> dict | None:
+        """``_post`` en otro hilo, para que la pausa deje de esperarlo al momento (el hilo acaba solo)."""
+        box: list = []
+
+        def post() -> None:
+            try:
+                box.append((True, self._post(message, timeout)))
+            except Exception as exc:        # se relanza abajo, en el hilo que espera
+                box.append((False, exc))
+        worker = threading.Thread(target=post, name="mcp-http", daemon=True)
+        worker.start()
+        until = time.monotonic() + timeout + 5
+        while worker.is_alive() and time.monotonic() < until:
+            worker.join(0.25)
+            if worker.is_alive() and halted():
+                # El aviso de cancelar va aparte: si el servidor tampoco contesta a eso, no se espera.
+                threading.Thread(target=self.notify, name="mcp-cancel", daemon=True, args=(
+                    "notifications/cancelled", {"requestId": message["id"], "reason": "paused by the owner"})).start()
+                raise McpError("stopped: the owner paused Zendrhax Link while this was running")
+        if not box:
+            raise McpError(f"the server did not answer within {int(timeout)} s")
+        done, value = box[0]
+        if not done:
+            raise value
+        return value
+
     def _from_events(self, reply, wanted: int) -> dict | None:
         data: list[str] = []
         for raw in reply:
@@ -456,7 +485,7 @@ class HttpConnection(_Connection):
         message = {"jsonrpc": "2.0", "id": self._id(), "method": method}
         if params is not None:
             message["params"] = params
-        reply = self._post(message, timeout)
+        reply = self._waiting_for(message, timeout)
         if reply is None:
             raise McpError("the server gave no answer")
         if "error" in reply:
@@ -916,7 +945,21 @@ class Hub:
             except ValueError:
                 shown = "?"
         else:
-            shown = str(item.get("where") or "")
+            # El programa y sus argumentos pueden llevar claves («--api-key=…», «--token X»): solo el programa y
+            # los argumentos que no parecen una, y eso, por si acaso, pasado por ``redact``.
+            words, shown_words, hide_next = str(item.get("where") or "").split(), [], False
+            for word in words:
+                if hide_next:
+                    shown_words.append(redact.MARK)
+                    hide_next = False
+                    continue
+                if _SECRET_ARG.search(word):
+                    name, eq, _ = word.partition("=")
+                    shown_words.append(name + "=" + redact.MARK if eq else word)
+                    hide_next = not eq and word.startswith("-")
+                    continue
+                shown_words.append(word)
+            shown = redact.hide(" ".join(shown_words))
         return shown if len(shown) <= 160 else shown[:159] + "…"
 
     def runs_code(self, command: str) -> bool:

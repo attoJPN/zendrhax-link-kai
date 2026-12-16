@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import socket
 import threading
 import time
 import types
@@ -778,6 +779,36 @@ class AdminTest(unittest.TestCase):
                 command, cwd, timeout_s, executor.shell, verb="open"))
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_a_pause_during_the_windows_prompt_means_it_never_runs(self) -> None:
+        marker = self.folder / "ran.txt"
+        real = elevated._launch
+
+        def launch_then_pause(program, arguments, verb):
+            process = real(program, arguments, verb)
+            paused.append(True)     # el dueño pausó mientras contestaba el aviso de Windows
+            return process
+        paused: list = []
+        with mock.patch.object(elevated, "_launch", launch_then_pause), \
+                mock.patch.object(elevated, "halted", lambda: bool(paused)):
+            with self.assertRaises(elevated.Failed) as caught:
+                elevated.run(f"Set-Content -LiteralPath '{marker}' x", str(self.folder), 30,
+                             elevated.windows_powershell(), verb="open", stoppable=True)
+        self.assertIn("paused", str(caught.exception))
+        self.assertFalse(marker.exists())
+
+    def test_a_pause_cuts_an_administrator_command_already_running(self) -> None:
+        started = time.monotonic()
+        timer = threading.Timer(2.0, lambda: paused.append(True))
+        paused: list = []
+        timer.start()
+        self.addCleanup(timer.cancel)
+        with mock.patch.object(elevated, "halted", lambda: bool(paused)):
+            with self.assertRaises(elevated.Failed) as caught:
+                elevated.run("Start-Sleep 60", str(self.folder), 90, elevated.windows_powershell(), verb="open",
+                             stoppable=True)
+        self.assertIn("paused", str(caught.exception))
+        self.assertLess(time.monotonic() - started, 30)
 
     def test_it_is_off_until_the_owner_turns_it_on(self) -> None:
         self.assertEqual(self.permissions.mode("system.admin"), "deny")
@@ -3443,7 +3474,8 @@ class ProjectAccessTest(unittest.TestCase):
                    "[IO.File]::ReadAllText('x')", "muse-session send a dir", "node x -o:C:\\y", "node x --out=C:/y", "start a",
                    "node x --config=..\\fuera.json", "gcc -I..\\inc a.c", "tool -o:..\\x",
                    # PowerShell calcula la ruta: el texto ya no dice adónde va
-                   "type (Split-Path (pwd))", "gc (gi .).Parent.FullName", "gi . | % Parent", "gc ([char]46+[char]46)")
+                   "type (Split-Path (pwd))", "gc (gi .).Parent.FullName", "gi . | % Parent", "gc ([char]46+[char]46)",
+                   "echo hi # don't\ngc (Split-Path (pwd))", "echo a <# don't #> ; gc (gi .).Parent", "echo 'abc")
         for command in outside:
             self.assertIs(self.run_in(command), Decision.DENY, command)
             self.assertIn(approvals._OUTSIDE_HINT, self.asked[-1].hints, command)
@@ -8139,11 +8171,36 @@ class ReviewFixesTest(unittest.TestCase):
     def test_an_mcp_approval_shows_where_the_call_goes_without_keys(self) -> None:
         class Listing:
             def listing(self):
-                return [{"id": "a", "kind": "http", "where": "https://u:p@api.example.com/mcp?key=SECRET"}]
+                return [{"id": "a", "kind": "http", "where": "https://u:p@api.example.com/mcp?key=SECRET"},
+                        {"id": "b", "kind": "program", "where": "npx -y srv --api-key=SECRETO1 --token SECRETO2 "
+                                                                   "--port 8080 sk-ant-abcdefghijklmnopqrstuvwxyz"}]
         from musewin import mcp_servers
         hub = mcp_servers.Hub.__new__(mcp_servers.Hub)
         hub.servers = Listing()
         self.assertEqual(hub.where("a"), "https://api.example.com/mcp")
+        shown = hub.where("b")
+        self.assertNotIn("SECRETO", shown)
+        self.assertNotIn("abcdefghij", shown)
+        self.assertIn("npx -y srv", shown)
+        self.assertIn("--port 8080", shown)
+
+    def test_a_pause_stops_waiting_for_a_server_at_an_address(self) -> None:
+        from musewin import mcp_servers
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(4)
+        self.addCleanup(server.close)
+        held: list = []
+        threading.Thread(target=lambda: held.append(server.accept()), daemon=True).start()   # acepta y no contesta
+        connection = mcp_servers.HttpConnection(f"http://127.0.0.1:{server.getsockname()[1]}/mcp", {})
+        paused: list = []
+        threading.Timer(1.0, lambda: paused.append(True)).start()
+        started = time.monotonic()
+        with mock.patch.object(mcp_servers, "halted", lambda: bool(paused)):
+            with self.assertRaises(mcp_servers.McpError) as caught:
+                connection.request("tools/call", {"name": "x"}, 60)
+        self.assertIn("paused", str(caught.exception))
+        self.assertLess(time.monotonic() - started, 10)
 
     def test_a_network_gitdir_is_never_opened(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="musewin-git-"))
