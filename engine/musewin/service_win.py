@@ -59,6 +59,8 @@ _ADMIN_IN_CHAT = (" This one runs as administrator: say so in your question, in 
 _INPUT_WAITS = ("not run: a permission is waiting for the owner's answer in the chat, and until they answer "
                 "(or it expires) this PC does not use the mouse or the keyboard for you. End your turn and wait "
                 "for their answer")
+_FILE_CHANGED = ("nothing returned: the file changed while this part was being read, so it is no longer the one the "
+                 "owner accepted. Call it again to ask them")
 TAMPER_CHECK_S = 3.0        # cada cuánto se mira si los ajustes siguen como la app los guardó
 TAMPER_QUIET_S = 600.0      # de un mismo archivo no se avisa más a menudo
 
@@ -372,6 +374,9 @@ class WindowsService(Service):
                     result = self.executor.run(name, params, timeout_ms)
                 if name == "screen.input" and self.chat_approvals is not None:
                     self.chat_approvals.pc_typed(began_ms, int(time.time() * 1000))
+                if self.approver is not None and not self.approver.read_still_good(name, params):
+                    log.info("%s: the file changed while it was read; not returned", name)
+                    result = error(_FILE_CHANGED)
                 cut = getattr(self.executor, "was_cut", None)
                 if cut is not None and cut() and self._paused(name):
                     decision, result = Decision.PAUSED, error(pause.STOPPED)

@@ -166,4 +166,6 @@ Step ("Instalador: {0} ({1:N0} MB)" -f $setup.FullName, ($setup.Length / 1MB))
 Remove-Item "$($setup.FullName).sig" -ErrorAction SilentlyContinue
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'signing-key.ps1') -Sign $setup.FullName
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo firmar el instalador: sin firma, la app no lo instalaría al actualizar.' }
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'verify.ps1') $setup.FullName
+if ($LASTEXITCODE -ne 0) { throw 'La firma recién hecha no se comprueba con verify.ps1.' }
 Step "Firma: $($setup.FullName).sig"

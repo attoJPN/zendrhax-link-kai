@@ -189,9 +189,10 @@ class ApprovalTest(unittest.TestCase):
     def test_approving_the_first_chunk_covers_reading_on_but_not_writing_on(self) -> None:
         asker = Asker()
         approver = Approver(asker)
+        path = Path(tempfile.mkdtemp()) / "b.txt"
+        path.write_bytes(b"x" * 300)
         for offset in (0, 100, 200):
-            self.assertIs(approver.check("file.read", {"path": "C:\\a\\b.txt", "offset": offset}),
-                          Decision.ALLOW)
+            self.assertIs(approver.check("file.read", {"path": str(path), "offset": offset}), Decision.ALLOW)
         self.assertEqual(len(asker.asked), 1)
         # Cada parte de una escritura trae otros bytes: se pregunta cada vez, enseñándolos.
         for offset in (0, 100, 200):
@@ -199,6 +200,43 @@ class ApprovalTest(unittest.TestCase):
             approver.check("file.write", {"path": "C:\\a\\b.txt", "offset": offset, "data_b64": data})
         self.assertEqual(len(asker.asked), 4)
         self.assertIn("parte 200", asker.asked[-1][1])
+
+    def test_the_manual_check_uses_the_same_key_as_the_app(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        script = (root / "installer" / "verify.ps1").read_text(encoding="utf-8-sig")
+        key = re.search(r'Public = "([^"]+)"', (root / "app" / "UpdateKey.cs").read_text(encoding="utf-8-sig"))[1]
+        self.assertIn(f"$public = '{key}'", script)
+
+    def test_reading_on_asks_again_when_the_file_is_not_the_accepted_one(self) -> None:
+        folder = Path(tempfile.mkdtemp())
+        path, other = folder / "b.txt", folder / "otro.txt"
+
+        def grows() -> None:
+            with path.open("ab") as file:
+                file.write(b"mas")
+
+        def swapped() -> None:      # otro archivo del mismo tamaño y fecha, puesto en su sitio
+            other.write_bytes(b"y" * 300)
+            info = path.stat()
+            os.utime(other, ns=(info.st_atime_ns, info.st_mtime_ns))
+            os.replace(other, path)
+
+        def rewritten() -> None:
+            path.write_bytes(b"z" * 300)
+            os.utime(path, (1, 1))
+
+        for change in (grows, swapped, rewritten, path.unlink):
+            for name in ("file.read", "file.text"):
+                path.write_bytes(b"x" * 300)
+                requests: list[Request] = []
+                approver = Approver(lambda request: requests.append(request) or Decision.ALLOW)
+                for offset in (0, 100):
+                    approver.check(name, {"path": str(path), "offset": offset})
+                self.assertEqual(len(requests), 1)
+                change()
+                approver.check(name, {"path": str(path), "offset": 200})
+                self.assertEqual(len(requests), 2, (change, name))
+                self.assertIn("ha cambiado", requests[1].hints[0])
 
     def test_what_is_written_is_shown_whole_or_said_unseen(self) -> None:
         asker = Asker()
@@ -455,6 +493,29 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(result["payload"]["stdout"].strip(), "hola")
         entry = json.loads(log.read_text(encoding="utf-8"))
         self.assertEqual((entry["command"], entry["decision"], entry["ok"]), ("system.run", "allow", True))
+
+    def test_a_part_read_while_the_file_changes_is_not_returned(self) -> None:
+        folder = Path(tempfile.mkdtemp())
+        path = folder / "b.txt"
+        path.write_text("uno\ndos\ntres\n", encoding="utf-8")
+        asker = Asker()
+        service, executor = self.service(asker, folder / "activity.jsonl")
+        read = lambda offset: service.run_command("file.text", {"path": str(path), "offset": offset, "limit": 1})
+        self.assertEqual(read(0 + 1)["payload"]["text"], "uno")
+        self.assertEqual(read(2)["payload"]["text"], "dos")
+        run = executor.run
+
+        def swap_first(*args):      # cambia entre comprobarlo y abrirlo
+            path.write_text("uno\ndos\nsecreto\n", encoding="utf-8")
+            return run(*args)
+        with mock.patch.object(executor, "run", swap_first):
+            result = read(3)
+        self.assertFalse(result["ok"])
+        self.assertNotIn("secreto", json.dumps(result))
+        self.assertIn("changed while", result["error"])
+        self.assertEqual(len(asker.asked), 1)
+        self.assertEqual(read(3)["payload"]["text"], "secreto")     # se pregunta otra vez, y entonces sí
+        self.assertEqual(len(asker.asked), 2)
 
     def test_a_command_nobody_saw_reminds_muse_to_weigh_it(self) -> None:
         from musewin import caution
@@ -2876,10 +2937,13 @@ class SensesTest(unittest.TestCase):
         self.later(60)
         self.probes.clock += 60
 
-        def loop() -> None:
+        def loop(until=lambda: True) -> None:
             async def main() -> None:
                 task = asyncio.ensure_future(service_win.sense_pc(
                     service, self.senses, lambda: allowed[0], activity, poll_s=0.01))
+                end = time.monotonic() + 10         # un PC lento tarda más de 0,3 s
+                while not until() and time.monotonic() < end:
+                    await asyncio.sleep(0.01)
                 await asyncio.sleep(0.3)
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
@@ -2892,7 +2956,7 @@ class SensesTest(unittest.TestCase):
         loop()
         self.assertEqual((session.said, entries), ([], []))     # sin conexión: sigue pendiente
         session.broken = False
-        loop()
+        loop(until=lambda: entries)
         self.assertEqual(len(session.said), 1)
         self.assertIn('Notice from your PC "MiPC": drive D: has 2.1 GB free of 1908 GB.', session.said[0])
         self.assertEqual([(entry["command"], entry["decision"]) for entry in entries], [("pc.notice", "auto")])
@@ -3514,6 +3578,7 @@ class ProjectAccessTest(unittest.TestCase):
         answers = [Decision.ALLOW]
         approver = Approver(lambda request: answers.pop() if answers else Decision.DENY, None, self.permissions)
         path = {"path": os.path.join(self.web, "grande.bin")}
+        Path(path["path"]).write_bytes(b"x" * 20)
         self.assertTrue(approver.check("file.read", path).allowed)
         self.assertTrue(approver.check("file.read", {**path, "offset": 5}).allowed)
         approver.forget()
@@ -3837,10 +3902,13 @@ class AppUpdateTest(unittest.TestCase):
         activity = ActivityLog(self.folder / "activity.jsonl", on_record=entries.append)
         allowed = [False]
 
-        def loop() -> None:
+        def loop(until=lambda: True) -> None:
             async def main() -> None:
                 task = asyncio.ensure_future(service_win.tell_update(
                     service, self.update, lambda: allowed[0], activity, poll_s=0.01))
+                end = time.monotonic() + 10         # un PC lento tarda más de 0,3 s
+                while not until() and time.monotonic() < end:
+                    await asyncio.sleep(0.01)
                 await asyncio.sleep(0.3)
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
@@ -3860,7 +3928,7 @@ class AppUpdateTest(unittest.TestCase):
         self.assertEqual(session.said, [])
         self.assertIsNotNone(self.update.pending())                 # no salió: sigue pendiente
         session.broken = False
-        loop()
+        loop(until=lambda: entries)
         self.assertEqual(len(session.said), 1)                      # una vez, aunque el bucle siga
         self.assertIn("0.1.23", session.said[0])
         self.assertEqual([(e["command"], e["summary"]) for e in entries],

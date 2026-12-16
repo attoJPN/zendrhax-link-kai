@@ -151,9 +151,23 @@ first.
 1. Download `ZendrhaxLink-Setup-<version>.exe` from
    [Releases](https://github.com/rody8708/zendrhax-link/releases/latest) and
    run it. It installs for your user, without administrator. The installer is
-   not signed, so Windows SmartScreen warns the first time.
+   not signed for Windows, so SmartScreen warns the first time. If you want to
+   check it before opening it, see [below](#check-the-installer).
 2. Open the app and follow "Connection": paste your token and pair the PC.
 3. Pick your permissions.
+
+<a id="check-the-installer"></a>
+**Check the installer (optional).** Each installer comes with a `.sig` file,
+signed with a key that is not on GitHub. The app checks it by itself when it
+updates; for one you download by hand, get both files and
+[`verify.ps1`](installer/verify.ps1) into the same folder and run there:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File verify.ps1 ZendrhaxLink-Setup-<version>.exe
+```
+
+It is only worth as much as your copy of `verify.ps1`: keep the one you already
+trust for later versions. It does not remove the SmartScreen warning.
 
 Pairing happens once, over Bluetooth, with the Muse app on your phone
 (Settings › Devices, with "Allow community devices" on). Windows cannot send

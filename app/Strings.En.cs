@@ -165,6 +165,8 @@ internal static class Strings
         ["Para abrir {0}"] = "To open {0}",
         ["Al conectar, Windows entra con tu usuario y le manda a ese equipo una huella de tu contraseña. Permítelo solo si es un equipo tuyo o de confianza"] =
             "When it connects, Windows signs in as you and sends that computer a fingerprint of your password. Allow it only if it is your own computer or one you trust",
+        ["Ya le dejaste leer este archivo, pero ha cambiado desde entonces: por eso se vuelve a preguntar"] =
+            "You already let it read this file, but it has changed since then: that is why it asks again",
         ["Es la primera vez que Muse usa esta herramienta, o ha cambiado desde que la aceptaste. Si la permites, no se vuelve a preguntar por ella mientras no cambie"] =
             "This is the first time Muse uses this tool, or it changed since you accepted it. If you allow it, you will not be asked about it again while it stays the same",
         ["Usar esta herramienta"] = "Use this tool",

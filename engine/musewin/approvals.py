@@ -154,6 +154,7 @@ _BINARY_HINT = "No es texto: aquí solo se ve su tamaño y cómo empieza, no lo 
 _REPLACES_HINT = "Ya hay un archivo ahí y se sustituye entero. Lo que tiene ahora no se enseña aquí"
 _FIRST_USE_HINT = ("Es la primera vez que Muse usa esta herramienta, o ha cambiado desde que la aceptaste. Si la permites, "
                    "no se vuelve a preguntar por ella mientras no cambie")
+_CHANGED_HINT = "Ya le dejaste leer este archivo, pero ha cambiado desde entonces: por eso se vuelve a preguntar"
 _NETWORK_HINT = ("Al conectar, Windows entra con tu usuario y le manda a ese equipo una huella de tu contraseña. "
                  "Permítelo solo si es un equipo tuyo o de confianza")
 # El freno (``brake``): por qué este comando se pregunta aunque los comandos estén en «sin preguntar».
@@ -408,8 +409,17 @@ def trimmed(text: str) -> str:
     return shown
 
 
+def _file_mark(path: str) -> tuple | None:
+    """Qué archivo hay ahora en esa ruta y cómo está: otro puesto en su lugar, o el mismo cambiado, da otra marca."""
+    try:
+        info = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
 def _continuation_key(name: str, params: dict) -> tuple[str, str] | None:
-    if name not in ("file.read", "file.write", "file.text"):
+    if name not in ("file.read", "file.text"):
         return None
     path = params.get("path")
     if not isinstance(path, str) or not path:
@@ -523,7 +533,9 @@ class Approver:
         self._lock = threading.Lock()
         self._task = None
         self._generation = 0
-        self._continuations: dict[tuple[str, str], float] = {}
+        # Lo que el dueño dejó leer por partes: cuándo y qué archivo era. La ruta sola no basta (``_file_mark``).
+        self._continuations: dict[tuple[str, str], tuple[float, tuple]] = {}
+        self._reading = threading.local()
 
     def off(self, name: str) -> Decision | None:
         """``OFF`` si el dueño apagó este tipo de acción; si no, None."""
@@ -568,6 +580,7 @@ class Approver:
 
     def check(self, name: str, params: dict) -> Decision:
         """Nunca lanza: ante cualquier fallo, no se ejecuta."""
+        self._reading.key = None
         try:
             return self._check(name, params)
         except Exception:
@@ -597,11 +610,16 @@ class Approver:
             offset = int(params.get("offset") or 0)
         except (TypeError, ValueError):
             offset = 0
-        # Seguir leyendo un archivo ya aceptado no se vuelve a preguntar. Escribir sí: cada parte trae
-        # otros bytes, y el dueño los ve en la ventana. Ni lo protegido ni lo que no tiene vuelta atrás.
-        if (key is not None and key[0] != "file.write" and offset > 0 and not guarded and grave is None
-                and self._continues(key)):
-            return Decision.ALLOW
+        # Seguir leyendo un archivo ya aceptado no se vuelve a preguntar mientras sea el mismo y no cambie.
+        # Escribir sí: cada parte trae otros bytes, y el dueño los ve en la ventana. Ni lo protegido ni lo que
+        # no tiene vuelta atrás.
+        changed = False
+        if key is not None and offset > 0 and not guarded and grave is None:
+            same = self._continues(key, params["path"])
+            if same:
+                self._reading.key = key
+                return Decision.ALLOW
+            changed = same is False
         # Ningún «permitir siempre» lo cubre, tampoco uno de antes de que el proyecto pidiera preguntar.
         asked_always = guarded or grave is not None or verdict.asks
         rule = rule_for(name, params) if self._rules is not None and not asked_always else None
@@ -618,6 +636,8 @@ class Approver:
             shown["hints"] = (_ASK_HERE_HINT, *shown["hints"])
         if first_use:
             shown["hints"] = (_FIRST_USE_HINT, *shown["hints"])
+        if changed:
+            shown["hints"] = (_CHANGED_HINT, *shown["hints"])
         if grave is not None:
             shown["hints"] = (_GRAVE_HINTS.get(grave, _GRAVE_HINTS[brake.DELETE]), *shown["hints"])
         if guarded:
@@ -696,9 +716,10 @@ class Approver:
         elif decision in (Decision.RULE, Decision.AUTO, Decision.OFF, Decision.PROJECT_OFF):   # solo las decide este módulo
             decision = Decision.DENY
         if key is not None:
+            mark = _file_mark(params["path"]) if decision.allowed else None
             with self._lock:
-                if decision.allowed:
-                    self._continuations[key] = time.monotonic()
+                if mark is not None:
+                    self._continuations[key] = (time.monotonic(), mark)
                 else:
                     self._continuations.pop(key, None)
         return decision
@@ -710,14 +731,25 @@ class Approver:
             self._generation += 1
             self._task = None
 
-    def _continues(self, key: tuple[str, str]) -> bool:
+    def _continues(self, key: tuple[str, str], path: str) -> bool | None:
+        """Si el «sí» de antes vale para seguir leyendo. False: valdría, pero el archivo ya no es el que era."""
+        mark = _file_mark(path)
         with self._lock:
-            approved = self._continuations.get(key)
-            if approved is None or time.monotonic() - approved > CONTINUATION_S:
+            when, approved = self._continuations.get(key, (0.0, None))
+            if approved is None or time.monotonic() - when > CONTINUATION_S:
+                self._continuations.pop(key, None)
+                return None
+            if mark != approved:
                 self._continuations.pop(key, None)
                 return False
-            self._continuations[key] = time.monotonic()
+            self._continuations[key] = (time.monotonic(), approved)
             return True
+
+    def read_still_good(self, name: str, params: dict) -> bool:
+        """Tras leer otra parte sin preguntar: si el archivo siguió siendo el aceptado hasta el final. Entre mirarlo
+        y abrirlo pudo cambiar, y entonces lo leído no se entrega."""
+        key, self._reading.key = getattr(self._reading, "key", None), None
+        return key is None or key != _continuation_key(name, params) or self._continues(key, params["path"]) is True
 
 
 def ask_with_dialog(request: Request) -> Decision:

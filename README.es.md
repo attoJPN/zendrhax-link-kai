@@ -154,9 +154,23 @@ es cuánto puede hacer sin que lo veas antes.
 1. Descarga `ZendrhaxLink-Setup-<versión>.exe` de
    [Releases](https://github.com/rody8708/zendrhax-link/releases/latest) y
    ejecútalo. Se instala para tu usuario, sin administrador. El instalador
-   no está firmado, así que Windows SmartScreen avisa la primera vez.
+   no está firmado para Windows, así que SmartScreen avisa la primera vez. Si
+   quieres comprobarlo antes de abrirlo, mira [más abajo](#comprobar-el-instalador).
 2. Abre la app y sigue "Conexión": pega tu token y vincula el PC.
 3. Elige tus permisos.
+
+<a id="comprobar-el-instalador"></a>
+**Comprobar el instalador (opcional).** Cada instalador lleva al lado un archivo
+`.sig`, firmado con una clave que no está en GitHub. La app lo comprueba sola al
+actualizarse; para uno que bajes a mano, pon los dos archivos y
+[`verify.ps1`](installer/verify.ps1) en la misma carpeta y ejecuta allí:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File verify.ps1 ZendrhaxLink-Setup-<versión>.exe
+```
+
+Vale lo que valga tu copia de `verify.ps1`: guarda la que ya sea de fiar para las
+versiones siguientes. No quita el aviso de SmartScreen.
 
 La vinculación se hace una sola vez, por Bluetooth, con la app de Muse del
 móvil (Ajustes › Dispositivos, con "Allow community devices" activado).

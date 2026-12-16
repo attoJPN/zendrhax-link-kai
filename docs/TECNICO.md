@@ -628,8 +628,13 @@ carpeta. Sin elegir nada, valen los permisos de siempre.
   la ventana no ofrece guardar otra. Vale para «Preguntarme todo» y para los
   comandos de «Leer y cambiar archivos sin preguntar». Hasta la 0.1.50 las reglas
   de antes ganaban. Lo único que no se repite es seguir leyendo por partes un
-  archivo ya aceptado (10 minutos; escribir por partes sí se pregunta cada vez), y
+  archivo ya aceptado mientras siga siendo el mismo y no cambie (10 minutos; escribir por partes sí se pregunta cada vez), y
   cambiar un permiso o un nivel lo corta.
+- **Seguir leyendo va ligado al archivo, no a su ruta.** Al aceptar se apunta qué
+  archivo es, su tamaño y su fecha (`_file_mark`). Si otro ocupa su sitio, crece o se
+  reescribe, la parte siguiente se pregunta y la ventana dice por qué; si cambia mientras
+  se lee, lo leído no se entrega. Un registro que crece pregunta en cada parte. No se
+  detecta un cambio que conserve tamaño y fecha, que exige ya un programa en el PC.
 - **Lo que un nivel abre manda sobre la página Permisos,** también sobre un «No
   permitir» general: es una elección del dueño para esa carpeta. Lo dicen el
   cuadro del proyecto y un aviso en Permisos con los nombres de esos proyectos.
@@ -1558,6 +1563,9 @@ adjunto y la etiqueta `v0.1.N`. En Configuración › Actualizaciones:
   bloqueado, justo antes de abrirlo: quien entre en la cuenta de GitHub puede
   publicar, pero no que se instale solo. Si la clave se pierde, hay que
   reinstalar a mano una versión con otra.
+- `installer/verify.ps1` hace la misma comprobación con un instalador bajado a mano
+  (Windows PowerShell 5.1 o PowerShell 7), y `build.ps1` la pasa al acabar de firmar.
+  Quien baje el script a la vez que el instalador se fía de GitHub para los dos.
 - Las versiones anteriores a la 0.1.74 no comprueban la firma: la primera
   actualización a una versión con firma se fía aún solo de la huella.
 - Al pulsar "Actualizar", la app vuelve a preguntar a GitHub antes de descargar: si desde que
