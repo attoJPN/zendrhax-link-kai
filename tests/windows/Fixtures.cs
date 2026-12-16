@@ -44,6 +44,13 @@ internal sealed class FakeHandler(Stream stream) : HttpMessageHandler
         Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(stream) });
 }
 
+/// <summary>Responde según la dirección: la firma por un lado, el instalador por otro.</summary>
+internal sealed class RoutedHandler(Func<Uri, Stream> answer) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) =>
+        Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(answer(request.RequestUri!)) });
+}
+
 internal sealed class StalledStream : MemoryStream
 {
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancel = default)

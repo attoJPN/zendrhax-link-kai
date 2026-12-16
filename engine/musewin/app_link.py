@@ -112,6 +112,7 @@ class AppLink:
             "detail": request.detail, "can_remember": request.rule is not None,
             "text": request.text, "reason": request.reason, "where": request.where,
             "hints": list(request.hints), "action": request.action, "steps": list(request.steps),
+            "full": request.full, "changes": request.changes,
             "timeout_s": int(self._ask_timeout_s),
         }
 

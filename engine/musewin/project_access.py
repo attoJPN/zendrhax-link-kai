@@ -194,7 +194,14 @@ def _word_inside(word: str, quoted: bool, cwd: str, folder: str) -> bool:
     if _ROOTED.search(word):
         return False                                    # «\\Windows»: cuelga de la unidad
     if word.startswith("-"):
-        return True
+        # Una opción con su valor pegado («--config=..\\x», «-I..\\inc», «-o:salida»): el valor es una ruta.
+        glued = re.match(r"^--?[\w-]+?[=:](.*)$", word) if "=" in word or ":" in word else None
+        value = glued.group(1) if glued else (word[2:] if re.match(r"^-[A-Za-z]", word) else "")
+        if not value:
+            return True
+        if ".." in re.split(r"[\\/]", value) or value.startswith(".."):
+            return False
+        word = value
     # Relativa: dentro, salvo que pase por un enlace que lleve fuera.
     part = re.split(r'[*?\[:<>|"]', word)[0]
     return len(part) > 1000 or really_inside(os.path.join(cwd, part), folder)
@@ -284,7 +291,9 @@ def judge(name: str, params: dict, general: str, items: list[dict], home: str) -
 def _judge_command(name: str, params: dict, general: str, projects: list[dict], home: str) -> Verdict:
     command = params.get("command") if isinstance(params.get("command"), str) else ""
     cwd = params.get("cwd")
-    cwd = cwd if isinstance(cwd, str) and os.path.isabs(cwd) else home
+    if isinstance(cwd, str) and cwd and not os.path.isabs(cwd):
+        return Verdict(DENY, None)      # no se ejecuta (executor_win.objection): que tampoco cuente como de un proyecto
+    cwd = cwd if isinstance(cwd, str) and cwd else home
     verdict, outside = Verdict(general), False
     here = _of(cwd, projects)
     if here is not None and name == "system.run" and LEVELS[here["access"]]["system.run"] == ALLOW and general != ALLOW:

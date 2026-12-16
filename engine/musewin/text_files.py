@@ -27,6 +27,7 @@ from __future__ import annotations
 import codecs
 import fnmatch
 import glob as globbing
+import base64
 import hashlib
 import os
 import re
@@ -60,7 +61,9 @@ CHECK = ("Not finished yet. Before you tell the owner it is done, look at the re
 MAX_EDITS = 50
 EDIT_CONTEXT = 3                    # líneas que se devuelven alrededor de cada cambio
 MAX_EDIT_SHOWN = 80
-MAX_SHOWN_ROWS = 12                 # líneas de cada lado que ve el dueño al decidir
+MAX_SHOWN_ROWS = 400                # líneas que ve el dueño al decidir, con barra para bajar
+MAX_SHOWN_TEXT = 60_000             # y caracteres; lo que no cabe se avisa con un «sin ver»
+UNSEEN = "sin ver"
 GREP_BUDGET_S = 25.0
 # Carpetas con miles de archivos que casi nunca son lo que se busca. Se entra si el patrón las nombra.
 # AppData es donde los programas guardan lo suyo: cientos de miles de archivos que no son del dueño.
@@ -221,6 +224,9 @@ def _walk(folder: str, pattern: str, deadline: float):
     # La carpeta de la propia app, los proyectos cerrados y los gestores de contraseñas: ni se entra.
     shut = {*own_files.shut(), *closed(), *(vaults.shut() if vaults.on() else ()),
             *exclusions.shut(_excluded())}     # y las de las apps que el dueño excluyó
+    shut = {own_files._plain(entry) for entry in shut}
+    # Desde la ruta real: con \\\\?\\, una unidad de subst o PROGRA~1, las carpetas no se reconocerían.
+    folder = own_files.canonical(folder)
     for current, folders, files in os.walk(folder, topdown=True, onerror=None):
         if time.monotonic() > deadline:
             yield None, None
@@ -228,7 +234,7 @@ def _walk(folder: str, pattern: str, deadline: float):
         inside = os.path.relpath(current, folder)
         level = 0 if inside == "." else inside.count(os.sep) + 1
         folders[:] = [] if depth is not None and level >= depth else _pruned(folders, wanted)
-        folders[:] = [name for name in folders if os.path.normcase(os.path.join(current, name)) not in shut]
+        folders[:] = [name for name in folders if own_files._plain(os.path.join(current, name)) not in shut]
         if os.path.normcase(current) == home:
             # .gradle, .nuget, .vscode...: lo que los programas dejan en la carpeta del dueño.
             folders[:] = [name for name in folders if not name.startswith(".") or name.lower() in wanted]
@@ -470,6 +476,9 @@ def edit(params: dict) -> dict:
             raise Problem(f"{which}old_text appears {found} times (lines {lines}). Add more of the surrounding "
                           "text so it is unique, or pass replace_all=true. Nothing was changed.")
         grow = len(new_here) - len(old_here)
+        if len(text) + grow * found > MAX_EDIT_BYTES:
+            # Se comprueba antes de hacerlo: un texto corto repetido miles de veces llenaría la memoria.
+            raise Problem(f"{which}the file would grow past {MAX_EDIT_BYTES // (1024 * 1024)} MB. Nothing was changed.")
         marks = [mark + grow * sum(place < mark for place in places) for mark in marks]
         marks.append(places[0])
         text = text.replace(old_here, new_here)
@@ -567,16 +576,53 @@ def create(params: dict) -> dict:
             "sha256": hashlib.sha256(data).hexdigest(), "next": CHECK}
 
 
+def _rows_shown(text: str, sign: str = "") -> list[str]:
+    """Las líneas que caben en la ventana; si no caben todas, una última que dice cuántas quedan sin ver."""
+    rows = text.replace("\r\n", "\n").split("\n")
+    shown, size = [], 0
+    for row in rows[:MAX_SHOWN_ROWS]:
+        size += len(row) + 1
+        if size > MAX_SHOWN_TEXT:
+            break
+        shown.append(f"{sign}{row}")
+    if len(shown) < len(rows):
+        shown.append(f"{sign}… (+{len(rows) - len(shown)} líneas {UNSEEN} · lines not shown)")
+    return shown
+
+
+def complete(shown: str) -> bool:
+    """Si el dueño ve entero lo que se va a escribir."""
+    return f"{UNSEEN} · lines not shown)" not in shown
+
+
 def text_shown(params: dict) -> str:
-    """El principio de lo que ``file.create`` va a escribir, para que el dueño lo vea al decidir."""
+    """Lo que ``file.create`` va a escribir, para que el dueño lo vea al decidir."""
     text = params.get("text")
     if not isinstance(text, str):
         return ""
-    rows = text.replace("\r\n", "\n").split("\n")
-    shown = [row[:200] for row in rows[:MAX_SHOWN_ROWS]]
-    if len(rows) > MAX_SHOWN_ROWS:
-        shown.append(f"… (+{len(rows) - MAX_SHOWN_ROWS})")
-    return "\n".join(shown)
+    return "\n".join(_rows_shown(text))
+
+
+def bytes_shown(params: dict) -> str:
+    """Lo que trae una parte de ``file.write``: el texto, si lo es; si no, su tamaño y cómo empieza."""
+    try:
+        data = base64.b64decode(str(params.get("data_b64") or ""), validate=True)
+    except (ValueError, TypeError):
+        return "(datos que no son base64 válido · not valid base64)"
+    try:
+        offset = int(params.get("offset") or 0)
+    except (TypeError, ValueError):
+        offset = 0
+    head = (f"Parte desde el byte {offset}: {len(data)} bytes"
+            + (" · última parte" if params.get("final") else "") + f" · sha256 {hashlib.sha256(data).hexdigest()[:16]}")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text = None
+    if text is not None and all(ch.isprintable() or ch in "\r\n\t" for ch in text):
+        return head + "\n\n" + "\n".join(_rows_shown(text))
+    hexed = " ".join(f"{b:02x}" for b in data[:64])
+    return head + f"\n\nBinario · binary: {hexed}" + (" …" if len(data) > 64 else "")
 
 
 def changes_shown(params: dict) -> str:
@@ -589,10 +635,8 @@ def changes_shown(params: dict) -> str:
     for old, new, every in changes[:10]:
         block = ["(× todas · all)"] if every else []
         for sign, value in (("-", old), ("+", new)):
-            rows = value.replace("\r\n", "\n").split("\n") if value else []
-            block.extend(f"{sign} {row[:200]}" for row in rows[:MAX_SHOWN_ROWS])
-            if len(rows) > MAX_SHOWN_ROWS:
-                block.append(f"{sign} … (+{len(rows) - MAX_SHOWN_ROWS})")
+            if value:
+                block.extend(_rows_shown(value, f"{sign} "))
         blocks.append("\n".join(block))
     if len(changes) > 10:
         blocks.append(f"… (+{len(changes) - 10})")

@@ -24,3 +24,8 @@ dist/
 
 # Sistema
 Thumbs.db
+
+# Clave de firma de actualizaciones: nunca en el repositorio
+*.dpapi
+*clave-de-firma*
+*.pem

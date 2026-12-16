@@ -198,20 +198,22 @@ def _environment() -> dict[str, str]:
 
 _PAGES: dict[tuple[int, str], tuple[float, bool]] = {}
 _PAGES_LOCK = threading.Lock()
-PAGE_TTL_S = 20.0
+PAGE_TTL_S = 20.0          # «es una página de contraseñas»: se recuerda 20 s
+CLEAR_TTL_S = 3.0          # «no lo es»: solo 3 s, y nada tras usar el ratón o el teclado (``forget_pages``)
 
 
 def vault_page(info) -> bool:
     """Si la ventana de un navegador tiene delante un gestor de contraseñas (``vaults.PAGES``).
 
-    Se lee la dirección de la pestaña, sin dársela a Muse. Se recuerda 20 segundos por ventana y título: al
-    cambiar de pestaña cambia el título. Si la dirección no se deja leer, decide el título.
+    Se lee la dirección de la pestaña, sin dársela a Muse. Que lo es se recuerda 20 segundos por ventana y
+    título; que no lo es, solo 3, y se olvida en cuanto Muse usa el ratón o el teclado: la pestaña puede
+    llevar a la bóveda sin que cambie el título. Si la dirección no se deja leer, decide el título.
     """
     key = (int(getattr(info, "handle", 0) or 0), getattr(info, "title", "") or "")
     now = time.monotonic()
     with _PAGES_LOCK:
         known = _PAGES.get(key)
-        if known is not None and now - known[0] < PAGE_TTL_S:
+        if known is not None and now - known[0] < (PAGE_TTL_S if known[1] else CLEAR_TTL_S):
             return known[1]
     try:
         done = subprocess.run(_command("-Address", "-Handles", str(key[0])), capture_output=True, timeout=8,
@@ -225,6 +227,13 @@ def vault_page(info) -> bool:
             _PAGES.clear()
         _PAGES[key] = (now, found)
     return found
+
+
+def forget_pages() -> None:
+    """Olvida las pestañas que no eran de contraseñas: tras un clic o una tecla pueden serlo."""
+    with _PAGES_LOCK:
+        for key in [key for key, (_, found) in _PAGES.items() if not found]:
+            del _PAGES[key]
 
 
 class Eye:
@@ -343,7 +352,10 @@ def _aim(window: str | int | None, desktop: Desktop) -> tuple[int, str, dict, li
     """Qué ventana se va a leer: su número, su título, dónde está, y ella con sus menús abiertos."""
     with screen._RealPixels():
         if window:
-            handle = window if isinstance(window, int) else desktop.find(window)
+            try:
+                handle = window if isinstance(window, int) else desktop.find(window)
+            except desktop_input.InputError as exc:
+                raise ReadError(str(exc)) from None
             if not handle:
                 raise ReadError(f"no open window has {window!r} in its title")
             if own(desktop.info(handle)):

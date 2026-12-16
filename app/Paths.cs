@@ -8,12 +8,19 @@ public static class Paths
     /// para probar una copia de la app sin tocar los ajustes ni la sesión de la instalada.
     /// </summary>
     public static string Data { get; } =
-        Environment.GetEnvironmentVariable("MUSEWIN_DATA_DIR") is { Length: > 0 } chosen
+        Chosen("MUSEWIN_DATA_DIR") is { } chosen
             ? Path.GetFullPath(chosen)
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MuseWindows");
 
     /// <summary>True si esta copia usa su propia carpeta de datos: puede abrirse junto a la instalada.</summary>
-    public static bool IsSeparateCopy => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MUSEWIN_DATA_DIR"));
+    public static bool IsSeparateCopy => Chosen("MUSEWIN_DATA_DIR") is not null;
+
+    /// <summary>La app instalada (con su desinstalador al lado) no hace caso de estas variables: cualquier
+    /// programa del usuario puede ponerlas (setx) y llevar los permisos o el motor a otra carpeta.</summary>
+    private static bool Installed => File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe"));
+
+    private static string? Chosen(string name) =>
+        !Installed && Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
 
     public static string WebViewData => Path.Combine(Data, "WebView2");
     public static string ActivityLog => Path.Combine(Data, "activity.jsonl");
@@ -46,7 +53,7 @@ public static class Paths
     /// </summary>
     public static string? FindEngine()
     {
-        var chosen = Environment.GetEnvironmentVariable("MUSEWIN_ENGINE_DIR");
+        var chosen = Chosen("MUSEWIN_ENGINE_DIR");
         if (!string.IsNullOrEmpty(chosen) && IsEngine(chosen))
         {
             return chosen;

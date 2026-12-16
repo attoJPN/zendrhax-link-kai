@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Callable
 
 from musewin import screen_actions
-from musewin import brake, desktop_input, own_files, permissions as modes, project_access, redact, text_files
+from musewin import brake, desktop_input, own_files, permissions as modes, project_access, redact, text_files, write_view
 from musewin.permissions import Permissions
 
 log = logging.getLogger(__name__)
@@ -82,6 +82,11 @@ class Request:
     action: str = ""                # al guardar un archivo: "create" u "overwrite"
     steps: tuple[dict, ...] = ()    # con el ratón y el teclado: cada paso, para contárselo al dueño
     local: bool = False             # se responde en la ventana del PC, nunca desde el chat
+    # Al escribir un archivo (``write_view``): entero y lo que cambia para el visor del PC; y si el chat
+    # no lo enseña entero, el «sí» de allí tiene que ser «sí, sin verlo entero».
+    full: str = ""
+    changes: str = ""
+    unseen: bool = False
     exact: str = ""                 # huella de lo que se ejecutaría, entero (``exact_of``)
 
 
@@ -101,7 +106,8 @@ MAX_REASON_CHARS = 300
 # Lo que se reconoce en un comando, dicho para alguien que no lo sabe leer. Son
 # avisos: que no salga ninguno no quiere decir que el comando sea inofensivo.
 _HINTS = [
-    (r"-enc(odedcommand)?\b|frombase64string|\binvoke-expression\b|\biex\b",
+    (r"(?<![\w-])[-\u2013\u2014/]e(c|n(c(o(d(e(d(c(o(m(m(a(n(d)?)?)?)?)?)?)?)?)?)?)?)?)?\b|frombase64string"
+     r"|\binvoke-expression\b|\biex\b",
      "Parte del comando está cifrada o se arma sobre la marcha: no se puede saber bien qué hace"),
     (r"\b(remove-item|rm|ri|del|erase|rd|rmdir|clear-content|clear-recyclebin|format-volume)\b",
      "Borra archivos o carpetas"),
@@ -142,6 +148,7 @@ _GREP_HINT = "Verá las líneas donde aparezca ese texto, en cualquier archivo d
 _READ_HINT = "Verá los textos que haya en esa ventana, también los privados. Las contraseñas no se leen"
 _READ_ALL_HINT = "Leerá el texto entero, también lo que hay que bajar para ver"
 _INPUT_READ_HINT = "Después leerá lo que quede en esa ventana, para comprobar el resultado"
+_UNSEEN_HINT = "Es más largo de lo que se ve aquí. Pulsa «Ver el archivo entero» antes de decidir"
 # El freno (``brake``): por qué este comando se pregunta aunque los comandos estén en «sin preguntar».
 _GRAVE_HINTS = {
     brake.DELETE: "Borra carpetas enteras o muchos archivos a la vez, fuera de tus proyectos: no tiene vuelta atrás, por eso se pregunta siempre",
@@ -151,12 +158,34 @@ _GRAVE_HINTS = {
     brake.ACCOUNT: "Borra una cuenta de usuario de Windows: no tiene vuelta atrás, por eso se pregunta siempre",
     brake.BIN: "Vacía la Papelera de reciclaje, que es la vuelta atrás de lo borrado: por eso se pregunta siempre",
     brake.GIT: "Descarta trabajo sin guardar o reescribe el historial en git: no tiene vuelta atrás, por eso se pregunta siempre",
+    brake.AUTOSTART: "Escribe en la carpeta Inicio de Windows o en un perfil de PowerShell: lo que quede ahí se ejecutará solo, al entrar en Windows o al abrir PowerShell. Por eso se pregunta siempre",
     "mcp_code": "Ejecuta dentro de ese programa código que escribe Muse: puede hacer cualquier cosa, por eso se pregunta siempre",
 }
 _INPUT_HINTS = (
     "Mientras lo hace, no toques el ratón ni el teclado. Para pararlo, mueve el ratón o mantén pulsada Esc",
     "Si la pantalla ha cambiado desde la última foto, puede pulsar en otro sitio",
 )
+
+
+# Caracteres que no se ven o que dan la vuelta al texto: lo que se lee en el permiso no sería lo que se ejecuta.
+_HIDDEN = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e"
+                     "\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb]|[\U000e0000-\U000e0fff]")
+_HIDDEN_HINT = "Tiene caracteres invisibles o que cambian el orden del texto, marcados como ⟦U+…⟧: lo que se ve podría no ser lo que se hace"
+
+
+def visible(text: str) -> str:
+    """El texto con cada carácter invisible a la vista, como ⟦U+200B⟧."""
+    return _HIDDEN.sub(lambda m: f"⟦U+{ord(m.group()):04X}⟧", text) if isinstance(text, str) else text
+
+
+def _show_hidden(value):
+    if isinstance(value, str):
+        return visible(value)
+    if isinstance(value, dict):
+        return {key: _show_hidden(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_show_hidden(item) for item in value)
+    return value
 
 
 def hints(command: str) -> tuple[str, ...]:
@@ -214,7 +243,8 @@ def presentation(name: str, params: dict) -> dict:
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
         steps = tuple(desktop_input.plan(params))
         direct = any(step["do"] in desktop_input.DIRECT for step in steps)
-        return {"text": json.dumps(params.get("steps"), ensure_ascii=False, indent=1), "reason": reason,
+        drops = "".join(f"\nSuelta lo arrastrado en: {step['text']}" for step in steps if step["do"] == "drag")
+        return {"text": json.dumps(params.get("steps"), ensure_ascii=False, indent=1) + drops, "reason": reason,
                 "steps": steps, "hints": () if direct else _INPUT_HINTS}
     if name.startswith("mcp."):         # where: el servidor; action: la herramienta, con su nombre de verdad
         server, tool = _mcp(name)
@@ -291,7 +321,8 @@ def describe(name: str, params: dict) -> tuple[str, str]:
                 f"«{params.get('pattern', '')}» en {text_files.where(name, params)}")
     if name == "file.write":
         action = "sobrescribir" if os.path.exists(str(params.get("path", ""))) else "crear"
-        return f"Muse quiere {action} este archivo en tu PC:", str(params.get("path", ""))
+        return (f"Muse quiere {action} este archivo en tu PC:",
+                f"{params.get('path', '')}\n\n{text_files.bytes_shown(params)}".rstrip())
     if name.startswith("mcp."):
         server, tool = _mcp(name)
         shown = {k: v for k, v in params.items() if k != "reason"}
@@ -482,6 +513,11 @@ class Approver:
         self._generation = 0
         self._continuations: dict[tuple[str, str], float] = {}
 
+    def off(self, name: str) -> Decision | None:
+        """``OFF`` si el dueño apagó este tipo de acción; si no, None."""
+        mode = self._permissions.mode(name) if self._permissions is not None else modes.default_mode(name)
+        return Decision.OFF if mode == modes.DENY else None
+
     def modes(self) -> dict:
         """Lo que el dueño permite ahora, por tipo de acción."""
         return self._permissions.as_dict() if self._permissions is not None else dict(modes.DEFAULTS)
@@ -513,7 +549,10 @@ class Approver:
             offset = int(params.get("offset") or 0)
         except (TypeError, ValueError):
             offset = 0
-        if key is not None and offset > 0 and self._continues(key):
+        # Seguir leyendo un archivo ya aceptado no se vuelve a preguntar. Escribir sí: cada parte trae
+        # otros bytes, y el dueño los ve en la ventana. Ni lo protegido ni lo que no tiene vuelta atrás.
+        if (key is not None and key[0] != "file.write" and offset > 0 and not guarded and grave is None
+                and self._continues(key)):
             return Decision.ALLOW
         # Ningún «permitir siempre» lo cubre, tampoco uno de antes de que el proyecto pidiera preguntar.
         asked_always = guarded or grave is not None or verdict.asks
@@ -533,6 +572,12 @@ class Approver:
             shown["hints"] = (_GRAVE_HINTS.get(grave, _GRAVE_HINTS[brake.DELETE]), *shown["hints"])
         if guarded:
             shown["hints"] = (_OWN_HINT, *shown["hints"])
+        # Lo que se escribe se ve entero en el visor del PC; si la ventana no lo enseña todo, se dice.
+        seen = write_view.view(name, params)
+        if seen is not None:
+            shown.update(full=seen.full, changes=seen.changes, unseen=seen.unseen)
+            if not text_files.complete(detail):
+                shown["hints"] = (_UNSEEN_HINT, *shown["hints"])
         direct = name == "screen.input" and any(s["do"] in desktop_input.DIRECT for s in shown["steps"])
         scope = None
         if direct:
@@ -556,7 +601,15 @@ class Approver:
         with self._asking:
             # Un paso directo o el OCR se pueden aprobar desde el chat, una vez; el permiso de 3 minutos
             # solo lo da la ventana del PC (el chat nunca contesta «task»).
-            decision = self._ask(Request(name, title, detail, rule, local=guarded, exact=exact_of(name, params),
+            exact = exact_of(name, params)
+            if name == "screen.input":
+                # Los números de los pasos son de la última lectura: el «sí» vale para esa pantalla, no para otra.
+                view = desktop_input.current_view()
+                exact = exact_of(name, {**params, "\0view": [view.handle, view.taken] if view else None})
+            if _HIDDEN.search(json.dumps([detail, shown], ensure_ascii=False, default=str)):
+                shown["hints"] = (_HIDDEN_HINT, *shown.get("hints", ()))
+                detail, shown = visible(detail), _show_hidden(shown)
+            decision = self._ask(Request(name, title, detail, rule, local=guarded, exact=exact,
                                          **shown))
         if decision is Decision.TASK:
             if not scope:

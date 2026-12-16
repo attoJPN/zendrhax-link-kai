@@ -118,6 +118,10 @@ public sealed partial class SetupView : UserControl
             ? Loc.T("Abre la app de Muse › Ajustes › Dispositivos › Añadir dispositivo y elige «{0}». Si no aparece, activa «Allow community devices» en esa pantalla. Tienes unos minutos.", pairing.PhoneName)
             : "";
         Open(PhoneBar, phone);
+        var confirm = pairing.Busy && pairing.Stage == "confirm_phone";
+        ConfirmPhoneBar.Message = Loc.T("Un móvil acaba de vincularse por Bluetooth. Si dices que sí, recibe tu token de Muse. Di que sí solo si lo estás haciendo tú ahora, desde tu móvil. Si no respondes en un minuto, se cancela.")
+            + (pairing.Hellos > 1 ? "\n" + Loc.T("Ojo: lo intentaron {0} veces. Si no fueron todas tuyas, di que no.", pairing.Hellos) : "");
+        Open(ConfirmPhoneBar, confirm);
 
         var problem = _pairProblem.Length > 0 ? _pairProblem : pairing.Problem is "unshare_failed" or "unshare_declined" or "cleanup_failed" ? ""     // lo dicen sus barras
             : (_asked || pairing.Problem == "linux_identity") ? ProblemText(pairing.Problem) : "";
@@ -232,6 +236,7 @@ public sealed partial class SetupView : UserControl
         "lending" => Loc.T("Prestando el Bluetooth al Linux…"),
         "preparing" => Loc.T("Preparando el Bluetooth en el Linux… La primera vez tarda un par de minutos."),
         "phone" => Loc.T("Esperando a que vincules desde el móvil…"),
+        "confirm_phone" => Loc.T("Esperando tu respuesta: ¿es tu móvil?"),
         "returning" => Loc.T("Devolviendo el Bluetooth a Windows…"),
         "unsharing" => Loc.T("Dejando de compartir el Bluetooth… Acepta el aviso de administrador de Windows."),
         _ => pairing.Running switch
@@ -282,6 +287,7 @@ public sealed partial class SetupView : UserControl
         "no_controller" => Loc.T("El Linux no consiguió poner en marcha este adaptador Bluetooth. Puede que no sea compatible: prueba con otro adaptador USB."),
         "window_closed" => Loc.T("Se acabó el tiempo sin que el móvil vinculara este PC. Ten la app de Muse abierta en «Añadir dispositivo» y vuelve a intentarlo."),
         "invalid_token" => Loc.T("Muse no aceptó el token. Crea uno nuevo, guárdalo en el paso 1 y vuelve a intentarlo."),
+        "phone_declined" => Loc.T("No se vinculó: dijiste que no era tu móvil, o no respondiste a tiempo. Tu token no salió de este PC. Vuelve a intentarlo cuando quieras."),
         "pair_failed" => Loc.T("La vinculación no se completó. Vuelve a intentarlo; si se repite, mira «Detalles técnicos»."),
         "bad_location" => Loc.T("La app está en una carpeta que el Linux no puede leer. Instálala en un disco de este PC."),
         _ => Loc.T("Algo no salió bien. Mira «Detalles técnicos» y vuelve a intentarlo."),
@@ -330,6 +336,10 @@ public sealed partial class SetupView : UserControl
     }
 
     private void OnCancelPair(object sender, RoutedEventArgs e) => _engine.CancelPairing();
+
+    private void OnPhoneIsMine(object sender, RoutedEventArgs e) => _engine.ConfirmPhone(true);
+
+    private void OnPhoneIsNotMine(object sender, RoutedEventArgs e) => _engine.ConfirmPhone(false);
 
     private void OnReturnBluetooth(object sender, RoutedEventArgs e) => _engine.ReturnBluetooth();
 

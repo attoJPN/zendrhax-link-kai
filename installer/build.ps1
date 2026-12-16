@@ -78,7 +78,7 @@ New-Item -ItemType Directory -Force $stage, $dist | Out-Null
 # --- 1. La app, con .NET incluido -------------------------------------------
 Step 'Publicando la app'
 & dotnet publish (Join-Path $root 'app') -c Release -r win-x64 --self-contained true `
-    -p:Platform=x64 -p:PublishReadyToRun=false -p:DebugType=none "-p:Version=$version" --nologo -v q -o $stage
+    -p:Platform=x64 -p:PublishReadyToRun=false -p:DebugType=none -p:RestoreLockedMode=true "-p:Version=$version" --nologo -v q -o $stage
 if ($LASTEXITCODE -ne 0) { throw 'Falló dotnet publish.' }
 Get-ChildItem $stage -Filter *.pdb -Recurse | Remove-Item -Force
 # Las pantallas van dentro de este archivo: sin él la app instalada no abre.
@@ -161,3 +161,9 @@ Step 'Compilando el instalador'
 if ($LASTEXITCODE -ne 0) { throw 'Falló Inno Setup.' }
 $setup = Get-Item (Join-Path $dist "ZendrhaxLink-Setup-$version.exe")
 Step ("Instalador: {0} ({1:N0} MB)" -f $setup.FullName, ($setup.Length / 1MB))
+
+# --- Firma: la app solo instala una actualización firmada con la clave de signing-key.ps1 ---
+Remove-Item "$($setup.FullName).sig" -ErrorAction SilentlyContinue
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'signing-key.ps1') -Sign $setup.FullName
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo firmar el instalador: sin firma, la app no lo instalaría al actualizar.' }
+Step "Firma: $($setup.FullName).sig"

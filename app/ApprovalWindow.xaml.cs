@@ -22,6 +22,8 @@ public sealed partial class ApprovalWindow : Window
     private readonly bool _task;
     private readonly bool _sameControl;     // «Activar»: el permiso de 3 minutos vale solo para ese control
     private int _height = 440;
+    private AskRequest? _request;
+    private ViewerWindow? _viewer;
 
     /// <summary>"allow", "always" o "deny".</summary>
     public event Action<string>? Decided;
@@ -68,6 +70,7 @@ public sealed partial class ApprovalWindow : Window
         Closed += (_, _) =>
         {
             _clock.Stop();
+            _viewer?.Close();
             Answer("deny");
         };
     }
@@ -114,7 +117,8 @@ public sealed partial class ApprovalWindow : Window
         var isFile = isEdit || isRestore || isCreate || request.Command is "file.read" or "file.write" or "file.text";
         // De un archivo nuevo se enseña cómo empieza: el motor lo manda tras la ruta y una línea en blanco.
         var cut = request.Detail.IndexOf("\n\n", StringComparison.Ordinal);
-        var beginning = isCreate && cut >= 0 ? request.Detail[(cut + 2)..] : "";
+        var isWrite = request.Command == "file.write";
+        var beginning = (isCreate || isWrite) && cut >= 0 ? request.Detail[(cut + 2)..] : "";
         var isSearch = request.Command is "file.glob" or "file.grep";
         var isScreen = request.Command is "screen.capture" or "screen.read";
         var isInput = request.Command == "screen.input";
@@ -248,11 +252,19 @@ public sealed partial class ApprovalWindow : Window
         var showsText = isEdit || beginning.Length > 0;
         DetailExpander.Visibility = ShowIf(showsText || (!isFile && !isScreen && !isSearch));
         DetailExpander.Header = isEdit ? Loc.T("Lo que cambia: se quita (-) y se pone (+)")
-            : isCreate ? Loc.T("Cómo empieza el archivo")
+            : isCreate ? Loc.T("Lo que se escribe en el archivo")
+            : isWrite ? Loc.T("Lo que se escribe en esta parte")
             : isMcp ? Loc.T("Los datos que se le mandan")
             : Loc.T(isCommand ? "Ver el comando exacto" : "Ver los detalles");
         DetailExpander.IsExpanded = !isInput || steps.Count == 0;
-        DetailText.Text = isCommand || isMcp ? request.Text : isCreate ? beginning : request.Detail;
+        DetailText.Text = isCommand || isMcp ? request.Text : isCreate || isWrite ? beginning : request.Detail;
+        _request = request;
+        WholeButton.Visibility = ShowIf(request.Full.Length > 0 || request.Changes.Length > 0);
+        if (request.Changes.Length > 0 && request.Full.Length == 0)
+        {
+            ((WholeButton.Content as Microsoft.UI.Xaml.Controls.StackPanel)!.Children[1] as Microsoft.UI.Xaml.Controls.TextBlock)!.Text =
+                Loc.T("Ver todos los cambios");
+        }
 
         var changed = showsText ? Math.Min(DetailText.Text.Split('\n').Length, 12) : 0;
         _height = 400 + (admin ? 90 : 0) + (isScreen || isSearch ? 20 : 0) + (showsText ? 150 + 18 * changed : 0) + (hints.Count > 0 ? 40 + 24 * hints.Count : 0)
@@ -269,10 +281,14 @@ public sealed partial class ApprovalWindow : Window
         "double_click" => In(Loc.T("Hacer doble clic"), step),
         "right_click" => In(Loc.T("Hacer clic con el botón derecho"), step),
         "move" => In(Loc.T("Mover el ratón"), step),
+        "drag" when step.Text.Length > 0 => Loc.T("Arrastrar con el ratón desde «{0}» hasta «{1}»",
+            step.Where.Length > 0 ? step.Where : "?", step.Text),
         "drag" => In(Loc.T("Arrastrar con el ratón"), step),
         "scroll" when step.Amount < 0 => In(Loc.T("Desplazar hacia arriba"), step),
         "scroll" => In(Loc.T("Desplazar hacia abajo"), step),
+        "type" when step.Where.Length > 0 => Loc.T("Escribir en «{0}»: {1}", step.Where, step.Text.Replace("\n", " ↵ ")),
         "type" => Loc.T("Escribir: {0}", step.Text.Replace("\n", " ↵ ")),
+        "key" when step.Where.Length > 0 => Loc.T("Pulsar {0} en «{1}»", step.Keys, step.Where),
         "key" => Loc.T("Pulsar {0}", step.Keys),
         "wait" => Loc.T("Esperar un momento"),
         _ => step.Do,
@@ -290,6 +306,23 @@ public sealed partial class ApprovalWindow : Window
         AnswerAndClose(RememberBox.Visibility == Visibility.Visible && RememberBox.IsChecked == true ? (_task ? "task" : "always") : "allow");
 
     private void OnDeny(object sender, RoutedEventArgs e) => AnswerAndClose("deny");
+
+    /// <summary>El archivo entero y lo que cambia, en otra ventana; decidir sigue siendo aquí.</summary>
+    private void OnSeeWhole(object sender, RoutedEventArgs e)
+    {
+        if (_request is null)
+        {
+            return;
+        }
+        if (_viewer is null)
+        {
+            var cut = _request.Detail.IndexOf("\n\n", StringComparison.Ordinal);
+            var path = cut >= 0 ? _request.Detail[..cut] : _request.Text;
+            _viewer = new ViewerWindow(path, _request.Full, _request.Changes);
+            _viewer.Closed += (_, _) => _viewer = null;
+        }
+        _viewer.Present();
+    }
 
     private void AnswerAndClose(string decision)
     {

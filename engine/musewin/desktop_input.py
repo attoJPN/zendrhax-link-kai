@@ -47,6 +47,7 @@ SECURITY_PROMPTS = ("consent.exe", "credentialuibroker.exe", "logonui.exe")
 
 POINTER_STEPS = ("click", "double_click", "right_click", "move", "drag", "scroll")
 PRESS_STEPS = ("click", "double_click", "right_click", "drag")      # los que hacen algo donde apuntan
+KEY_STEPS = ("type", "key")                 # van a la ventana de delante: solo si es la del permiso
 DIRECT = ("invoke", "toggle", "select", "expand", "collapse")
 ALL_STEPS = (*DIRECT, *POINTER_STEPS, "type", "key", "wait")
 
@@ -164,6 +165,10 @@ BLOCKED = ("That window is blocked from screen access: an app the owner excluded
 def vault_page(info: WindowInfo) -> bool:
     """Si un navegador tiene abierto un gestor de contraseñas. El servicio pone el que lee la pestaña."""
     return False
+
+
+def forget_pages() -> None:
+    """Tras usar el ratón o el teclado, lo que se sabía de las pestañas ya no vale. Lo pone el servicio."""
 
 
 def blocked(info: WindowInfo) -> bool:
@@ -382,6 +387,8 @@ def plan(params: dict, desktop: "Desktop | None" = None) -> list[dict]:
         desktop = desktop or Desktop()
     except OSError:
         desktop = None
+    # Adónde va lo que se escribe: el dueño lo ve en el permiso, y luego no puede ir a otra ventana.
+    destination = window or (view.title or view.what if view is not None and view.handle else "")
     for step in steps:
         line: dict = {"do": step.do}
         if step.do in DIRECT:
@@ -392,22 +399,33 @@ def plan(params: dict, desktop: "Desktop | None" = None) -> list[dict]:
             line["where"] = named.label if named else window or _where(view, step, desktop)
             if step.do == "scroll":
                 line["amount"] = step.amount
+            if step.do == "drag":
+                # Dónde se suelta: la papelera, la carpeta de inicio o una subida web no son lo mismo.
+                to = (view.elements or {}).get(step.to_element) if view is not None and step.to_element else None
+                line["text"] = (to.label if to else _where(view, step, desktop, end=True)) or "?"
+            destination = destination or (_where(view, step, desktop) if step.do in PRESS_STEPS else "")
         elif step.do == "type":
             line["text"] = step.text
+            line["where"] = destination
         elif step.do == "key":
             line["keys"] = shown_keys(step.keys)
+            line["where"] = destination
         else:
             line["seconds"] = step.seconds
         lines.append(line)
     return lines
 
 
-def _where(view: View | None, step: Step, desktop: "Desktop | None") -> str:
-    """El título de la ventana en la que caerá el clic, si se puede saber."""
+def _where(view: View | None, step: Step, desktop: "Desktop | None", end: bool = False) -> str:
+    """El título de la ventana en la que caerá el clic (o donde acaba el arrastre), si se puede saber."""
     if view is None or desktop is None:
         return ""
     try:
         with screen._RealPixels():
+            if end:
+                origin = desktop.origin(view.handle) if view.handle else (view.area["x"], view.area["y"])
+                info = desktop.at(*_to_screen(view, origin, step.to_x, step.to_y, 0, step.to_element))
+                return " — ".join(part for part in (info.title, info.process) if part)
             if view.handle:
                 return desktop.info(view.handle).title
             if step.element is not None:
@@ -491,6 +509,7 @@ def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | No
         with screen._RealPixels():
             return _perform(steps, window, desktop or Desktop(), observe)
     finally:
+        forget_pages()
         _busy.release()
 
 
@@ -519,11 +538,12 @@ def _perform(steps: list[Step], window: str | None, desktop: "Desktop", observe=
 
 def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: bool, desktop: "Desktop", eye, observe=None) -> dict:
     target = 0
+    keyboard = any(step.do in KEY_STEPS for step in steps)
     if window:
         target = desktop.find(window)
         if not target:
             raise InputError(f"no open window has {window!r} in its title")
-    elif pointing and view.handle:
+    elif (pointing or keyboard) and view is not None and view.handle:
         target = view.handle
         if not desktop.exists(target):
             raise InputError("the window you last saw is closed; use screen.read again")
@@ -533,11 +553,14 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
     origin = (0, 0)
     if pointing:
         origin = desktop.origin(view.handle) if view.handle else (view.area["x"], view.area["y"])
-    expected = desktop.info(view.handle).pid if pointing and view.handle else 0
+    # Un clic solo cae en la ventana de la lectura o en la que se nombró (o en sus menús, del mismo programa).
+    expected = desktop.info(target or view.handle).pid if pointing and (target or view.handle) else 0
 
     total = len(steps)
     last = desktop.cursor()
     checks = []
+    # La ventana que recibe el texto y las teclas, la del permiso. Sin ventana ni lectura, la del primer clic.
+    destination = target
 
     def state(info):
         if (observe and observe() and info.pid and not blocked(info) and not own(info)
@@ -565,6 +588,8 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                         if expected and under.pid != expected:
                             raise InputError(f"step {index}: another window ({under.title or under.process}) "
                                              "covers that spot; use screen.read again")
+                if not destination and step.do in PRESS_STEPS:
+                    destination = desktop.at(*point).handle
                 def check(view=view, step=step, point=point, end=end, index=index) -> None:
                     _still_there(view, step.element, point, eye, index)
                     if end is not None:
@@ -575,8 +600,9 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                 _wait(desktop, step.seconds, last, index, total)
             else:
                 _guard(desktop.foreground(), index)
+                _typing_into(desktop, destination, index)
                 if step.do == "type":
-                    _type(desktop, step.text, index)
+                    _type(desktop, step.text, index, destination)
                 else:
                     codes = [_KEYS[name] for name in step.keys]
                     for code in codes:
@@ -606,6 +632,17 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
             raise InputError(f"{problem}{done}") from None
     front = desktop.foreground()
     return {"done": total, "checks": checks, "foreground": "" if blocked(front) else front.title}
+
+
+def _typing_into(desktop: "Desktop", destination: int, index: int) -> None:
+    """El texto y las teclas van solo a la ventana del permiso, o a un diálogo suyo (Guardar como…)."""
+    if not destination:
+        raise InputError(f"step {index}: say which window gets the text or keys with `window`, or look at it first "
+                         "with screen.read; typing never goes to whatever window happens to be in front")
+    front = desktop.foreground()
+    if front.handle != destination and desktop.root_owner(front.handle) != destination:
+        raise InputError(f"step {index}: another window ({front.title or front.process}) is in front now, not the one "
+                         "this was for, so nothing was typed; look again and send it with `window`")
 
 
 def _owner_check(desktop: "Desktop", last: tuple[int, int], index: int, total: int) -> None:
@@ -655,15 +692,17 @@ def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[in
     time.sleep(pause)
 
 
-def _type(desktop: "Desktop", text: str, index: int) -> None:
+def _type(desktop: "Desktop", text: str, index: int, destination: int) -> None:
     for start in range(0, len(text), 40):
         if start:
             _guard(desktop.foreground(), index)     # la ventana de delante puede haber cambiado
+            _typing_into(desktop, destination, index)
             if desktop.escape_held():
                 raise Stopped(f"the owner is holding Esc, so typing stopped after {start} characters")
         for char in text[start:start + 40]:
             if guarding():
                 _guard(desktop.foreground(), index)
+                _typing_into(desktop, destination, index)
             if char == "\n":
                 desktop.key(0x0D, True)
                 desktop.key(0x0D, False)
@@ -765,11 +804,18 @@ class Desktop:
     def exists(self, handle: int) -> bool:
         return bool(self._user32.IsWindow(handle))
 
-    def find(self, title: str) -> int:
-        for handle, found in screen._windows(self._user32):
-            if title.lower() in found.lower():
-                return handle
-        return 0
+    def find(self, title: str, unique: bool = True) -> int:
+        """La ventana con ese título: el exacto si lo hay; si no, la única que lo contiene. Varias que lo contienen
+        no valen: el título lo pone la página (una pestaña puede llamarse como otra ventana) y se elegiría a ciegas."""
+        wanted = title.strip().lower()
+        matches = [(handle, found) for handle, found in screen._windows(self._user32) if wanted in found.lower()]
+        exact = [handle for handle, found in matches if found.strip().lower() == wanted]
+        if len(exact) == 1 or (exact and not unique):
+            return exact[0]
+        if len(matches) > 1 and unique:
+            raise InputError(f"{len(matches)} open windows have {title!r} in their title; give more of the exact "
+                             "title (screen.read without window lists them)")
+        return matches[0][0] if matches else 0
 
     def open_windows(self) -> list[int]:
         """Las ventanas que el dueño tiene a la vista, de delante hacia atrás."""
@@ -811,6 +857,10 @@ class Desktop:
     def foreground(self) -> WindowInfo:
         window = self._user32.GetForegroundWindow()
         return self.info(window) if window else WindowInfo()
+
+    def root_owner(self, handle: int) -> int:
+        """La ventana dueña de un diálogo (Guardar como…, un aviso): la misma si no tiene dueña."""
+        return int(self._user32.GetAncestor(handle, 3) or 0) if handle else 0
 
     def info(self, handle: int) -> WindowInfo:
         user32, kernel32 = self._user32, self._kernel32

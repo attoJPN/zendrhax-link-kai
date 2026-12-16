@@ -14,6 +14,10 @@
     <Platforms>x64</Platforms>
     <Platform>x64</Platform>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Las versiones exactas de los paquetes, con su huella, en packages.lock.json. En GitHub (CI=true) y al
+         crear el instalador, una que no coincida para la compilación. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
     <SelfContained>false</SelfContained>
     <UseWinUI>true</UseWinUI>
     <!-- Sin empaquetar (un .exe normal) y con el Windows App SDK incluido, para no instalar nada aparte. -->

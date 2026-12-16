@@ -40,7 +40,7 @@ from pathlib import Path
 
 from musegadget import __version__, config, fileops
 from musewin import screen_actions
-from musewin import desktop_input, elevated, file_backup, long_output, notices, pc_help, pointing, presence, screen, screen_text, text_files
+from musewin import desktop_input, elevated, file_backup, long_output, notices, own_files, pc_help, pointing, presence, screen, screen_text, text_files
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -121,7 +121,9 @@ COMMAND_SPECS = {
             "unless the owner turned it on in the app. The owner approves every "
             "command in the app and then in Windows' own prompt, so expect a "
             "wait. Use it only for what needs administrator rights. Returns "
-            "stdout, stderr and exit code like system.run; no muse-session."
+            "stdout, stderr and exit code like system.run; no muse-session. Runs in "
+            "Windows PowerShell 5.1 unless PowerShell 7 is installed in Program Files, "
+            "with only the system's modules."
         ),
         "required": {
             "command": {"type": "string", "description": "PowerShell command line to run, 6000 characters at most."},
@@ -216,7 +218,8 @@ COMMAND_SPECS = {
             "task": {"type": "string", "description": "For direct steps only: same short task description "
                      "throughout one task. Owner may authorize the same action on that window temporarily."},
             "window": {"type": "string", "description": "Title fragment. Physical input brings it forward. "
-                       "A direct action only checks that it matches."},
+                       "A direct action only checks that it matches. Text and keys go only to this window (or the "
+                       "window you last read, or the one you click first) and stop if another one comes to the front."},
             "reason": _REASON,
         },
     },
@@ -564,6 +567,11 @@ class WindowsExecutor(base.Executor):
 
     def objection(self, command: str, params: dict) -> str | None:
         """Lo que está mal en una petición, para decírselo a Muse sin molestar antes al dueño."""
+        cwd = params.get("cwd") if isinstance(params, dict) else None
+        if command in ("system.run", "system.admin") and cwd not in (None, "") and (
+                not isinstance(cwd, str) or not os.path.isabs(cwd) or own_files.stream(cwd)):
+            # Relativa, se juzgaría desde la carpeta del usuario y se ejecutaría desde la del motor.
+            return "cwd must be a full Windows path (like C:\\Users\\...\\project), not a relative one"
         if command == "screen.input":
             try:
                 steps = desktop_input.parse(params.get("steps"))
@@ -593,7 +601,8 @@ class WindowsExecutor(base.Executor):
 
     def _child_options(self) -> dict:
         # El proceso hijo hereda el entorno del usuario, sin las credenciales del motor.
-        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("MUSEGADGET_")}
+        env = {k: v for k, v in os.environ.items()
+               if not k.upper().startswith(("MUSEGADGET_", "MUSEWIN_", "WEBVIEW2_"))}
         env["NO_COLOR"] = "1"
         # Lo que necesita muse-session para encontrar sus sesiones y a este motor.
         env["MUSEWIN_PYTHON"] = sys.executable

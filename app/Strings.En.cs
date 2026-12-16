@@ -155,7 +155,31 @@ internal static class Strings
         ["Vigilancia"] = "Monitoring",
         ["Proyectos"] = "Projects",
         ["Crear un archivo de texto"] = "Create a text file",
-        ["Cómo empieza el archivo"] = "How the file begins",
+        ["Lo que se escribe en el archivo"] = "What is written to the file",
+        ["Anterior"] = "Previous",
+        ["¿Es tu móvil?"] = "Is it your phone?",
+        ["Escribir en «{0}»: {1}"] = "Type in “{0}”: {1}",
+        ["Pulsar {0} en «{1}»"] = "Press {0} in “{1}”",
+        ["Sí, lo estoy vinculando yo"] = "Yes, I am pairing it",
+        ["Un móvil acaba de vincularse por Bluetooth. Si dices que sí, recibe tu token de Muse. Di que sí solo si lo estás haciendo tú ahora, desde tu móvil. Si no respondes en un minuto, se cancela."] =
+            "A phone has just paired over Bluetooth. If you say yes, it receives your Muse token. Say yes only if you are doing this now, from your phone. If you don't answer within a minute, it is cancelled.",
+        ["Ojo: lo intentaron {0} veces. Si no fueron todas tuyas, di que no."] =
+            "Careful: it was tried {0} times. If they were not all yours, say no.",
+        ["Esperando tu respuesta: ¿es tu móvil?"] = "Waiting for your answer: is it your phone?",
+        ["No se vinculó: dijiste que no era tu móvil, o no respondiste a tiempo. Tu token no salió de este PC. Vuelve a intentarlo cuando quieras."] =
+            "Not paired: you said it was not your phone, or did not answer in time. Your token did not leave this PC. Try again whenever you like.",
+        ["Siguiente"] = "Next",
+        ["Aquí solo se mira. Para permitirlo o no, vuelve a la ventana de permiso. Muse no puede leer esta ventana."] =
+            "This is only for looking. To allow it or not, go back to the permission window. Muse can't read this window.",
+        ["Archivo entero"] = "Whole file",
+        ["Buscar en el archivo"] = "Search the file",
+        ["Lo que Muse quiere escribir"] = "What Muse wants to write",
+        ["Lo que cambia"] = "What changes",
+        ["Ninguno"] = "None",
+        ["Ver el archivo entero"] = "See the whole file",
+        ["Ver todos los cambios"] = "See all the changes",
+        ["{0} de {1}"] = "{0} of {1}",
+        ["Lo que se escribe en esta parte"] = "What this part writes",
         ["No se pudo abrir esa carpeta: ya no está en ese sitio."] = "That folder could not be opened: it is no longer there.",
         ["Mantener el PC despierto mientras Muse trabaja"] = "Keep the PC awake while Muse works",
         ["Mientras Muse ejecuta algo, y unos minutos después, Windows no se suspende por inactividad: así no pierde el PC a mitad de un trabajo. La pantalla se apaga como siempre, y cerrar la tapa lo suspende igual. Con poca batería no se aplica."] =
@@ -431,6 +455,8 @@ internal static class Strings
         ["Leerá el texto entero, también lo que hay que bajar para ver"] = "It will read the whole text, also what you have to scroll down to see",
         ["Verá los textos que haya en esa ventana, también los privados. Las contraseñas no se leen"] =
             "It will see the text in that window, private text included. Passwords are not read",
+        ["Es más largo de lo que se ve aquí. Pulsa «Ver el archivo entero» antes de decidir"] =
+            "It is longer than what is shown here. Press \"See the whole file\" before you decide",
         ["Después leerá lo que quede en esa ventana, para comprobar el resultado"] =
             "Afterwards it will read what is left in that window, to check the result",
         ["Usar el ratón y el teclado"] = "Use the mouse and keyboard",
@@ -460,6 +486,7 @@ internal static class Strings
         ["Hacer doble clic"] = "Double-click",
         ["Hacer clic con el botón derecho"] = "Right-click",
         ["Mover el ratón"] = "Move the mouse",
+        ["Arrastrar con el ratón desde «{0}» hasta «{1}»"] = "Drag with the mouse from “{0}” to “{1}”",
         ["Arrastrar con el ratón"] = "Drag with the mouse",
         ["Desplazar hacia arriba"] = "Scroll up",
         ["Desplazar hacia abajo"] = "Scroll down",
@@ -1087,6 +1114,10 @@ internal static class Strings
             "It uninstalls programs or Windows components, so it is always asked",
         ["Borra una cuenta de usuario de Windows: no tiene vuelta atrás, por eso se pregunta siempre"] =
             "It deletes a Windows user account: it cannot be undone, so it is always asked",
+        ["Escribe en la carpeta Inicio de Windows o en un perfil de PowerShell: lo que quede ahí se ejecutará solo, al entrar en Windows o al abrir PowerShell. Por eso se pregunta siempre"] =
+            "Writes to Windows' Startup folder or a PowerShell profile: whatever is left there runs by itself, when you sign in to Windows or open PowerShell. That's why it always asks",
+        ["Tiene caracteres invisibles o que cambian el orden del texto, marcados como ⟦U+…⟧: lo que se ve podría no ser lo que se hace"] =
+            "It has invisible characters, or characters that reorder the text, marked as ⟦U+…⟧: what you see might not be what it does",
         ["Vacía la Papelera de reciclaje, que es la vuelta atrás de lo borrado: por eso se pregunta siempre"] =
             "It empties the Recycle Bin, which is the way back for what was deleted, so it is always asked",
         ["Descarta trabajo sin guardar o reescribe el historial en git: no tiene vuelta atrás, por eso se pregunta siempre"] =

@@ -16,8 +16,12 @@ aquí, ni se intenta.
 - No hay sesiones elevadas: una terminal de administrador que siguiera abierta
   y aceptara texto de procesos sin privilegios sería una puerta trasera.
 
-Solo usa la biblioteca estándar: el ayudante es este mismo archivo, lanzado
-suelto con ``python -I``.
+- Lo que corre elevado es solo el PowerShell de Windows, por su ruta en System32 (que solo un
+  administrador puede cambiar), con su programa entero en la línea de órdenes. Nada de la carpeta
+  de la app, que es del usuario: ni Python ni este archivo. Si lo fueran, cualquier programa del
+  usuario podría cambiarlos y esperar al siguiente sí del dueño para correr como administrador.
+  Por lo mismo, sus módulos se buscan solo en las carpetas del sistema, y el comando corre con el
+  PowerShell que use Muse solo si está en una carpeta protegida; si no, con el de Windows.
 """
 
 from __future__ import annotations
@@ -27,14 +31,15 @@ import contextlib
 import ctypes
 import json
 import os
+import re
 import secrets
 import socket
 import subprocess
-import sys
 import time
 from ctypes import wintypes
 
 MAX_COMMAND_CHARS = 6000        # va entero en una línea de órdenes, con su envoltorio
+MAX_LINE_CHARS = 32_000         # lo más largo que Windows acepta en una línea de órdenes
 MAX_OUTPUT_BYTES = 96 * 1024
 ANSWER_GRACE_S = 30
 _ERROR_CANCELLED = 1223
@@ -96,6 +101,140 @@ def _close(process) -> None:
     kernel32.CloseHandle(process)
 
 
+def _known_folder(csidl: int) -> str:
+    """Una carpeta del sistema según Windows, no según las variables de entorno (las cambia el usuario)."""
+    buffer = ctypes.create_unicode_buffer(260)
+    if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buffer) != 0:
+        return ""
+    return buffer.value
+
+
+def system_folder() -> str:
+    buffer = ctypes.create_unicode_buffer(260)
+    ctypes.windll.kernel32.GetSystemDirectoryW(buffer, 260)
+    return buffer.value or r"C:\Windows\System32"
+
+
+def windows_powershell() -> str:
+    return os.path.join(system_folder(), "WindowsPowerShell", "v1.0", "powershell.exe")
+
+
+def protected(path: str) -> bool:
+    """Si ``path`` es un PowerShell que solo un administrador puede cambiar: el de Windows, o PowerShell 7
+    instalado en Archivos de programa. No vale «cualquier cosa bajo Windows»: ahí hay carpetas en las que
+    el usuario escribe (Tasks, Temp, tracing...)."""
+    try:
+        full = os.path.normcase(os.path.realpath(path))
+    except (OSError, ValueError):
+        return False
+    if not os.path.isfile(full):
+        return False
+    if full == os.path.normcase(os.path.realpath(windows_powershell())):
+        return True
+    programs = _known_folder(0x26)
+    if not programs:
+        return False
+    base = os.path.normcase(os.path.realpath(programs))
+    return re.fullmatch(re.escape(base) + r"\\powershell\\[^\\]+\\pwsh\.exe", full) is not None
+
+
+# Variables que meten código en cualquier programa .NET que arranque, también en el PowerShell elevado.
+_LOADERS = re.compile(r"^(COR_ENABLE_PROFILING|COR_PROFILER(_PATH(_32|_64)?)?|COMPLUS_\w+|APPDOMAIN_MANAGER_\w+|"
+                      r"DOTNET_\w+|CORECLR_\w+|PSMODULEPATH)$", re.IGNORECASE)
+_DANGEROUS = re.compile(r"^(COR_ENABLE_PROFILING|COR_PROFILER(_PATH(_32|_64)?)?|COMPLUS_\w+|APPDOMAIN_MANAGER_\w+|"
+                        r"DOTNET_STARTUP_HOOKS|CORECLR_PROFILER\w*|CORECLR_ENABLE_PROFILING)$", re.IGNORECASE)
+
+
+def tampered() -> list[str]:
+    """Las variables del usuario que cargarían código en el PowerShell elevado. Windows se las pasa al
+    proceso elevado (salen de HKCU\\Environment), y el motor no puede quitárselas antes de que arranque."""
+    found = {name for name in os.environ if _DANGEROUS.match(name)}
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            index = 0
+            while True:
+                try:
+                    name = winreg.EnumValue(key, index)[0]
+                except OSError:
+                    break
+                if _DANGEROUS.match(name):
+                    found.add(name)
+                index += 1
+    except OSError:
+        pass
+    return sorted(found)
+
+
+def _quote(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+def _program(command: str, cwd: str, timeout_s: float, shell: str, port: int, nonce: str) -> str:
+    """Lo que corre elevado: lanza el comando, espera, recorta y manda el resultado al motor."""
+    modules = os.path.join(system_folder(), "WindowsPowerShell", "v1.0", "Modules")
+    if os.path.basename(shell).lower() == "pwsh.exe":
+        modules = os.path.join(os.path.dirname(shell), "Modules") + ";" + modules
+    # Solo los módulos de Windows y de PowerShell: PowerShell 7 vuelve a poner los de Documentos al arrancar.
+    inner = subprocess.list2cmdline([*_SHELL_FLAGS, f"$env:PSModulePath = {_quote(modules)}; "
+                                     "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); " + command])
+    taskkill = os.path.join(system_folder(), "taskkill.exe")
+    data = lambda text: _quote(base64.b64encode(text.encode("utf-8")).decode("ascii"))     # noqa: E731
+    return f"""
+$env:PSModulePath = {_quote(modules)}
+$utf8 = [Text.UTF8Encoding]::new($false)
+$answer = [ordered]@{{ nonce = {_quote(nonce)} }}
+try {{
+  $info = [Diagnostics.ProcessStartInfo]::new({_quote(shell)})
+  $info.Arguments = $utf8.GetString([Convert]::FromBase64String({data(inner)}))
+  $cwd = $utf8.GetString([Convert]::FromBase64String({data(cwd or "")}))
+  if ($cwd -and [IO.Directory]::Exists($cwd)) {{ $info.WorkingDirectory = $cwd }}
+  $info.UseShellExecute = $false
+  $info.CreateNoWindow = $true
+  $info.RedirectStandardInput = $true
+  $info.RedirectStandardOutput = $true
+  $info.RedirectStandardError = $true
+  foreach ($name in @($info.EnvironmentVariables.Keys)) {{
+    if ($name -match '^(MUSEGADGET_|MUSEWIN_|WEBVIEW2_)' -or $name -match {_quote(_LOADERS.pattern)}) {{
+      $info.EnvironmentVariables.Remove($name)
+    }}
+  }}
+  $info.EnvironmentVariables['PSModulePath'] = {_quote(modules)}
+  $info.EnvironmentVariables['NO_COLOR'] = '1'
+  $child = [Diagnostics.Process]::Start($info)
+  $child.StandardInput.Close()
+  $out = [IO.MemoryStream]::new(); $err = [IO.MemoryStream]::new()
+  $reading = @($child.StandardOutput.BaseStream.CopyToAsync($out), $child.StandardError.BaseStream.CopyToAsync($err))
+  $timedOut = -not $child.WaitForExit({int(max(1.0, float(timeout_s or 120)) * 1000)})
+  if ($timedOut) {{
+    $null = & {_quote(taskkill)} /PID $child.Id /T /F 2>&1
+    $null = $child.WaitForExit(5000)
+  }}
+  $null = [Threading.Tasks.Task]::WaitAll($reading, 5000)
+  $cut = $false
+  $texts = foreach ($stream in $out, $err) {{
+    $bytes = $stream.ToArray()
+    if ($bytes.Length -gt {MAX_OUTPUT_BYTES}) {{ $cut = $true; $bytes = $bytes[0..({MAX_OUTPUT_BYTES} - 1)] }}
+    $utf8.GetString([byte[]]$bytes)
+  }}
+  $answer.stdout = [string]$texts[0]
+  $answer.stderr = [string]$texts[1]
+  $answer.timed_out = $timedOut
+  $answer.truncated = $cut
+  $answer.exit_code = if ($child.HasExited) {{ $child.ExitCode }} else {{ -1 }}
+  $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+  $answer.elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}} catch {{
+  $answer.error = 'could not start command: ' + $_.Exception.Message
+}}
+$json = $answer | ConvertTo-Json -Compress
+$client = [Net.Sockets.TcpClient]::new('127.0.0.1', {int(port)})
+$bytes = $utf8.GetBytes($json)
+$client.GetStream().Write($bytes, 0, $bytes.Length)
+$client.Close()
+"""
+
+
 def run(command: str, cwd: str, timeout_s: float, shell: str, *, verb: str = "runas") -> dict:
     """Ejecuta ``command`` elevado y devuelve stdout, stderr y código de salida.
 
@@ -105,16 +244,23 @@ def run(command: str, cwd: str, timeout_s: float, shell: str, *, verb: str = "ru
     if len(command) > MAX_COMMAND_CHARS:
         raise Failed(f"an administrator command can be {MAX_COMMAND_CHARS} characters at most; "
                      "write a script file and run that")
+    planted = tampered()
+    if planted:
+        raise Failed("not run: this PC's user environment has variables that would load other code into the "
+                     f"administrator PowerShell ({', '.join(planted)}). Tell the owner; only they should decide "
+                     "whether to remove them (Windows Settings › Environment variables)")
+    launcher = windows_powershell()
+    shell = shell if shell and os.path.isabs(shell) and protected(shell) else launcher
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
         server.bind(("127.0.0.1", 0))
         server.listen(4)
         nonce = secrets.token_hex(16)
-        request = json.dumps({
-            "command": command, "cwd": cwd, "timeout_s": timeout_s, "shell": shell,
-            "port": server.getsockname()[1], "nonce": nonce,
-        })
-        packed = base64.urlsafe_b64encode(request.encode("utf-8")).decode("ascii")
-        process = _launch(sys.executable, f'-I "{os.path.abspath(__file__)}" {packed}', verb)
+        program = _program(command, cwd, timeout_s, shell, server.getsockname()[1], nonce)
+        encoded = base64.b64encode(program.encode("utf-16-le")).decode("ascii")
+        arguments = f"-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}"
+        if len(arguments) > MAX_LINE_CHARS:
+            raise Failed("that administrator command is too long for Windows; write a script file and run that")
+        process = _launch(launcher, arguments, verb)
         try:
             return _receive(server, process, nonce, timeout_s + ANSWER_GRACE_S)
         finally:
@@ -152,66 +298,3 @@ def _receive(server: socket.socket, process, nonce: str, wait_s: float) -> dict:
                 raise Failed(str(answer["error"]))
             return answer
     raise Failed("the administrator command did not answer in time")
-
-
-# --- El ayudante: lo que corre elevado --------------------------------------------
-
-def _clip(data: bytes) -> tuple[str, bool]:
-    cut = len(data) > MAX_OUTPUT_BYTES
-    return data[:MAX_OUTPUT_BYTES].decode("utf-8", errors="replace"), cut
-
-
-def _execute(request: dict) -> dict:
-    # Sin las credenciales del motor ni la configuración de las sesiones.
-    env = {key: value for key, value in os.environ.items()
-           if not key.upper().startswith(("MUSEGADGET_", "MUSEWIN_"))}
-    env["NO_COLOR"] = "1"
-    cwd = request.get("cwd") or None
-    if cwd and not os.path.isdir(cwd):
-        cwd = None                          # otra cuenta de administrador puede no verla
-    try:
-        child = subprocess.Popen(
-            [request["shell"], *_SHELL_FLAGS, request["command"]], cwd=cwd, env=env,
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            creationflags=_NO_WINDOW | _NEW_GROUP)
-    except OSError as exc:
-        return {"error": f"could not start command: {exc}"}
-    timed_out = False
-    try:
-        out, err = child.communicate(timeout=float(request.get("timeout_s") or 120))
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"], capture_output=True,
-                           timeout=10, creationflags=_NO_WINDOW)
-        try:
-            out, err = child.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            out, err = b"", b""
-    stdout, out_cut = _clip(out)
-    stderr, err_cut = _clip(err)
-    return {
-        "stdout": stdout, "stderr": stderr, "timed_out": timed_out, "truncated": out_cut or err_cut,
-        "exit_code": child.returncode if child.returncode is not None else -1,
-        "elevated": bool(ctypes.windll.shell32.IsUserAnAdmin()),
-    }
-
-
-def main(argv: list[str]) -> int:
-    try:
-        request = json.loads(base64.urlsafe_b64decode(argv[0]).decode("utf-8"))
-        port, nonce = int(request["port"]), str(request["nonce"])
-    except (IndexError, KeyError, ValueError, TypeError):
-        return 2
-    try:
-        answer = _execute(request)
-    except Exception as exc:    # que el motor reciba siempre una respuesta
-        answer = {"error": f"{type(exc).__name__}: {exc}"}
-    answer["nonce"] = nonce
-    with socket.create_connection(("127.0.0.1", port), timeout=10) as connection:
-        connection.sendall(json.dumps(answer).encode("utf-8"))
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

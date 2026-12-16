@@ -89,8 +89,9 @@ def guarded(path: object, names: frozenset[str]) -> bool:
         return False
     from . import own_files     # aquí: own_files no depende de esto
     try:
-        if os.path.basename(path.rstrip("\\/")).lower() in names:
-            return True
+        for form in (path, own_files.canonical(path)):      # también por su nombre corto (NOTEPA~1.EXE)
+            if os.path.basename(form.rstrip("\\/")).split(":")[0].rstrip(". ").lower() in names:
+                return True
         return any(own_files.within(path, folder) for folder in folders(names))
     except (OSError, ValueError):
         return False
@@ -98,7 +99,8 @@ def guarded(path: object, names: frozenset[str]) -> bool:
 
 def shut(names: frozenset[str]) -> tuple[str, ...]:
     """Las carpetas en las que una búsqueda no entra, para comparar con ``os.path.normcase``."""
-    return tuple(os.path.normcase(str(folder)) for folder in folders(names))
+    from . import own_files
+    return tuple({form for folder in folders(names) for form in (own_files._plain(str(folder)), own_files._real(str(folder)))})
 
 
 def _names(text: str, names: frozenset[str]) -> bool:

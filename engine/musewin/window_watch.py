@@ -87,7 +87,7 @@ class Windows:
         if lookout is None:
             desktop = self._desktop()
             with screen._RealPixels():
-                handle = desktop.find(title)
+                handle = desktop.find(title, unique=False)
                 if not handle or own(desktop.info(handle)) or blocked(desktop.info(handle)):
                     return "gone"
                 handles = [handle, *(h for h in desktop.family(handle) if not blocked(desktop.info(h)))]

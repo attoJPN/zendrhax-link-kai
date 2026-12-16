@@ -23,6 +23,12 @@ public sealed record AskRequest(string Id, string Command, string Title, string 
     /// <summary>El comando o la ruta, exactos.</summary>
     public string Text { get; init; } = "";
 
+    /// <summary>Al escribir un archivo: cómo quedaría entero, con números de línea, para el visor.</summary>
+    public string Full { get; init; } = "";
+
+    /// <summary>Al escribir un archivo que ya existía: solo lo que cambia.</summary>
+    public string Changes { get; init; } = "";
+
     /// <summary>Para qué lo quiere, según Muse. Es su palabra, no una garantía.</summary>
     public string Reason { get; init; } = "";
 
@@ -342,6 +348,9 @@ public sealed class PairingState
 
     /// <summary>El nombre que hay que elegir en la app de Muse del móvil, cuando ya se anuncia.</summary>
     public string PhoneName { get; init; } = "";
+
+    /// <summary>Cuántas veces un aparato saludó para vincularse en esta ventana.</summary>
+    public int Hellos { get; init; }
     public string Adapter { get; init; } = "";
 
     public string Distro { get; init; } = "";
@@ -750,7 +759,10 @@ public sealed class EngineClient
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var argument in new[] { "-m", "musewin", "-v", "serve" })
+        // -s: sin la carpeta de paquetes del usuario (%APPDATA%\Python), donde cualquier programa suyo podría dejar
+        // un .pth que se ejecutaría dentro del motor. -E: sin variables PYTHON*. -B, -u y -X utf8 hacen lo que
+        // hacían esas variables.
+        foreach (var argument in new[] { "-s", "-E", "-B", "-u", "-X", "utf8", "-m", "musewin", "-v", "serve" })
         {
             start.ArgumentList.Add(argument);
         }
@@ -762,6 +774,13 @@ public sealed class EngineClient
         // Que otro Python instalado en el PC no cambie de dónde carga el motor sus piezas.
         start.Environment.Remove("PYTHONHOME");
         start.Environment.Remove("PYTHONPATH");
+        start.Environment.Remove("PYTHONSTARTUP");
+        // La carpeta de datos la decide la app, no una variable que otro programa haya puesto con setx.
+        start.Environment["MUSEGADGET_STATE_DIR"] = Path.Combine(Paths.Data, "state");
+        foreach (var name in start.Environment.Keys.Where(key => key.StartsWith("WEBVIEW2_", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            start.Environment.Remove(name);
+        }
 
         Process process;
         try
@@ -904,6 +923,8 @@ public sealed class EngineClient
                         message.TryGetProperty("timeout_s", out var seconds) && seconds.TryGetInt32(out var s) ? s : 120)
                     {
                         Text = ActivityEntry.Text(message, "text"),
+                        Full = ActivityEntry.Text(message, "full"),
+                        Changes = ActivityEntry.Text(message, "changes"),
                         Reason = ActivityEntry.Text(message, "reason"),
                         Where = ActivityEntry.Text(message, "where"),
                         Action = ActivityEntry.Text(message, "action"),
@@ -970,6 +991,7 @@ public sealed class EngineClient
                         Problem = failed ? ActivityEntry.Text(pairProblem, "code") : "",
                         ProblemDetail = failed ? ActivityEntry.Text(pairProblem, "detail") : "",
                         PhoneName = ActivityEntry.Text(message, "phone_name"),
+                        Hellos = message.TryGetProperty("hellos", out var hellos) && hellos.TryGetInt32(out var h) ? h : 0,
                         Adapter = ActivityEntry.Text(message, "adapter"),
                         Bluetooth = ActivityEntry.Text(message, "bluetooth") is { Length: > 0 } bluetooth ? bluetooth : "ok",
                         Linux = Flag(message, "linux"),
@@ -1445,6 +1467,9 @@ public sealed class EngineClient
     public void StartPairing(bool lend, bool force) => Send(new { op = "pairing_start", lend, force });
 
     public void CancelPairing() => Send(new { op = "pairing_cancel" });
+
+    /// <summary>La respuesta del dueño a «¿es tu móvil?»: sin su sí, el token no va al móvil.</summary>
+    public void ConfirmPhone(bool yes) => Send(new { op = "pairing_confirm_phone", yes });
 
     /// <summary>Devuelve a Windows el Bluetooth que se quedó prestado al Linux.</summary>
     public void ReturnBluetooth() => Send(new { op = "pairing_return" });

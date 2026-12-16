@@ -32,6 +32,34 @@ UNINSTALL = "uninstall"
 ACCOUNT = "account"
 BIN = "bin"
 GIT = "git"
+AUTOSTART = "autostart"     # un archivo que Windows o PowerShell ejecutarán solos más tarde
+
+_WRITES = ("file.write", "file.edit", "file.create")
+
+
+def autostart(name: str, params: dict) -> bool:
+    """Si un cambio de archivo cae donde se ejecuta solo: la carpeta Inicio (al entrar en Windows) o un perfil de
+    PowerShell (al abrir PowerShell). Con solo el permiso de archivos sería ejecutar sin pasar por los comandos."""
+    path = params.get("path") if name in _WRITES and isinstance(params, dict) else None
+    if not isinstance(path, str) or not path.strip():
+        return False
+    from . import own_files
+    starts = [os.path.join(os.environ.get(var, ""), *rest) for var, rest in (
+        ("APPDATA", ("Microsoft", "Windows", "Start Menu", "Programs", "Startup")),
+        ("PROGRAMDATA", ("Microsoft", "Windows", "Start Menu", "Programs", "StartUp"))) if os.environ.get(var)]
+    try:
+        forms = {own_files._plain(path), own_files._plain(own_files.canonical(path))}
+    except (OSError, ValueError):
+        return True
+    for form in forms:
+        parts = [part.rstrip(". ") or part for part in form.split("\\")]
+        clean = "\\".join(parts)
+        if any(clean == own_files._plain(start) or clean.startswith(own_files._plain(start) + "\\") for start in starts):
+            return True
+        name_part = parts[-1].split(":")[0]
+        if name_part.endswith("profile.ps1") and len(parts) > 1 and parts[-2] in ("windowspowershell", "powershell"):
+            return True
+    return False
 
 # Lo que es grave se escriba donde se escriba. Va por orden: el primero que casa da el motivo.
 _ALWAYS = (

@@ -26,7 +26,8 @@ Una respuesta solo cuenta si:
 - es su primer mensaje después de que Muse hablara tras la negativa, según la
   hora del servidor. Si el dueño escribe otra cosa, lo pendiente se olvida y
   Muse tendrá que volver a pedirlo: un «sí» posterior responde a otra cosa;
-- el mensaje entero es «sí» o «no» (o yes, permitir, allow, denegar, deny).
+- el mensaje entero es «sí» o «no» (o yes, permitir, allow, denegar, deny). Si es escribir un archivo
+  que no cabe entero en el chat (``write_view``), el «sí» tiene que ser «sí, sin verlo entero».
 
 Una respuesta, una petición. Solo puede esperar una a la vez: mientras Muse
 tiene una pregunta hecha al dueño, cualquier otra cosa que pida se rechaza sin
@@ -66,25 +67,38 @@ GRANT_S = 10 * 60       # lo que vale un «sí» sin que Muse repita el comando
 RETRY_WAIT_S = 3.0      # Muse repite el comando nada más leer el «sí»: un momento para que llegue aquí también
 UNSEEN_MS = 120_000     # sin haber visto nada del chat, lo anterior a esto no puede ser la pregunta de Muse
 MAX_QUESTIONS = 8
-MAX_ANSWER_CHARS = 24
+MAX_ANSWER_CHARS = 40
 TYPED_NEAR_MS = 5_000   # un «sí» que llega mientras el PC teclea (o justo entonces) pudo teclearlo Muse: no cuenta
 # Como administrador se responde en el PC: el aviso de Windows solo se acepta allí.
 ADMIN = frozenset({"system.admin"})        # solo por el chat si el dueño lo encendió aparte
 
 _YES = frozenset({"si", "yes", "permitir", "allow"})
 _NO = frozenset({"no", "denegar", "deny"})
+# Un archivo que el chat no enseña entero (``write_view``): el sí tiene que decir que no se vio entero.
+_UNSEEN_YES = frozenset({"si sin verlo entero", "yes without seeing it all"})
 _AROUND = " \t\r\n.!¡,;:\"'«»"
 
 
-def answer_in(text: object) -> Decision | None:
-    """«sí» o «no», si el mensaje entero es eso. Cualquier otra cosa es un mensaje para Muse."""
+def answer_in(text: object, unseen: bool = False) -> Decision | None:
+    """«sí» o «no», si el mensaje entero es eso. Cualquier otra cosa es un mensaje para Muse.
+
+    Con ``unseen`` (lo que se aprueba no se vio entero en el chat) solo vale «sí, sin verlo entero»."""
     if not isinstance(text, str) or len(text) > MAX_ANSWER_CHARS:
         return None
     plain = "".join(char for char in unicodedata.normalize("NFD", text.casefold())
                     if not unicodedata.combining(char)).strip(_AROUND)
-    if plain in _YES:
+    words = " ".join("".join(" " if char in _AROUND else char for char in plain).split())
+    if words in _UNSEEN_YES:
         return Decision.ALLOW_CHAT
+    if plain in _YES:
+        return None if unseen else Decision.ALLOW_CHAT
     return Decision.DENY_CHAT if plain in _NO else None
+
+
+# Las apps de Muse cuyos mensajes cuentan como del dueño, cuando se conocen (``client_app_id``). Vacío:
+# cualquiera que no sea un aparato del SDK. Las del SDK se rechazan siempre.
+_OWNER_APPS: frozenset[str] = frozenset()
+_GADGET_APPS = frozenset({"musegadget", "muse-gadget", "musewin", "zendrhax-link"})
 
 
 def _main_chat_row(event: object, name: str, role: str) -> dict | None:
@@ -130,6 +144,14 @@ def read(event: object, node_id: str) -> ChatMessage | None:
     # Sin la marca de la app de Muse no es el dueño escribiendo: es una llamada de voz u otro aparato.
     if not isinstance(app, str) or not app or context.get("device") is not None:
         return None
+    # La marca de un aparato del SDK (la pone el servidor con lo que el aparato dice ser) no es la app.
+    if app.casefold() in _GADGET_APPS or metadata.get("client_device_id") == node_id:
+        log.info("chat approval: a message marked as app %r is not the Muse app; ignored", app[:40])
+        return None
+    if _OWNER_APPS and app not in _OWNER_APPS:
+        log.info("chat approval: a message from app %r, which is not a known Muse app; ignored", app[:40])
+        return None
+    log.info("chat approval: message from app %r", app[:40])
     return ChatMessage("owner", found.text, at_ms, found.message_id, found.reply_to)
 
 
@@ -147,8 +169,9 @@ def key_of(request: Request) -> str:
 
 
 class _Question:
-    def __init__(self, command: str, now: float, mark_ms: int) -> None:
+    def __init__(self, command: str, now: float, mark_ms: int, unseen: bool = False) -> None:
         self.command, self.made_at = command, now
+        self.unseen = unseen                    # el chat no lo enseñaba entero: «sí, sin verlo entero»
         self.mark_ms = mark_ms                  # hasta aquí, lo que hay en el chat es anterior a la negativa
         self.asked_ms: int | None = None        # cuándo habló Muse después, según el servidor
         self.decision: Decision | None = None
@@ -237,7 +260,7 @@ class ChatApprovals:
                          if question.asked_ms is not None and message.at_ms > question.asked_ms]
                 if not asked:
                     return
-                decision = answer_in(message.text)
+                decision = answer_in(message.text, unseen=any(question.unseen for _, question in asked))
                 if len(asked) > 1:              # no debería haber más de una: ante la duda, ninguna
                     decision = None
                 if decision is Decision.ALLOW_CHAT and self._typed_near(message.at_ms):
@@ -301,7 +324,7 @@ class ChatApprovals:
             while len(self._questions) >= MAX_QUESTIONS:
                 del self._questions[next(iter(self._questions))]
             mark_ms = self._last_ms if self._last_ms is not None else self._wall_ms() - UNSEEN_MS
-            self._questions[key] = _Question(request.command, self._now(), mark_ms)
+            self._questions[key] = _Question(request.command, self._now(), mark_ms, request.unseen)
         log.info("chat approval: %s held; Muse has been told to ask the owner in the chat", request.command)
         return Decision.ASKED_CHAT
 

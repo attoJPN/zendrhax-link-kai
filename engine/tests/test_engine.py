@@ -25,6 +25,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import zlib
 from pathlib import Path
@@ -50,8 +51,12 @@ from musewin.executor_win import WindowsExecutor  # noqa: E402
 from musewin import (desktop_input, elevated, first_setup, pointing, screen, screen_text, sessions, terminal,  # noqa: E402
                      senses, text_files, watches, window_watch)
 from musewin.desktop_input import WindowInfo  # noqa: E402
+from musewin import service_win as _service_win  # noqa: E402
+
+# Las pruebas no dependen de si el escritorio de quien las corre está bloqueado (en CI puede no haber uno).
+_service_win._session_locked = lambda: False
 from musewin import app_update, awake, chat_approval, file_backup, long_output, presence, projects  # noqa: E402
-from musewin import brake, exclusions, own_files, project_access, screen_use, vaults  # noqa: E402
+from musewin import brake, exclusions, own_files, project_access, screen_use, vaults, write_view  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -179,16 +184,41 @@ class ApprovalTest(unittest.TestCase):
             self.assertLess(len(detail), 1800)
         self.assertEqual(trimmed("Get-Date"), "Get-Date")
 
-    def test_approving_the_first_chunk_covers_the_rest_of_that_file(self) -> None:
+    def test_approving_the_first_chunk_covers_reading_on_but_not_writing_on(self) -> None:
         asker = Asker()
         approver = Approver(asker)
         for offset in (0, 100, 200):
-            self.assertIs(approver.check("file.write", {"path": "C:\\a\\b.txt", "offset": offset}),
+            self.assertIs(approver.check("file.read", {"path": "C:\\a\\b.txt", "offset": offset}),
                           Decision.ALLOW)
         self.assertEqual(len(asker.asked), 1)
-        approver.check("file.write", {"path": "C:\\a\\otro.txt", "offset": 100})
-        approver.check("file.read", {"path": "C:\\a\\b.txt", "offset": 100})
-        self.assertEqual(len(asker.asked), 3)
+        # Cada parte de una escritura trae otros bytes: se pregunta cada vez, enseñándolos.
+        for offset in (0, 100, 200):
+            data = base64.b64encode(f"parte {offset}\n".encode()).decode()
+            approver.check("file.write", {"path": "C:\\a\\b.txt", "offset": offset, "data_b64": data})
+        self.assertEqual(len(asker.asked), 4)
+        self.assertIn("parte 200", asker.asked[-1][1])
+
+    def test_what_is_written_is_shown_whole_or_said_unseen(self) -> None:
+        asker = Asker()
+        Approver(asker).check("file.create", {"path": "C:\\a\\b.txt", "text": "\n".join(f"l{i}" for i in range(300))})
+        self.assertIn("l299", asker.asked[-1][1])
+        self.assertTrue(text_files.complete(asker.asked[-1][1]))
+        requests = []
+        Approver(lambda request: requests.append(request) or Decision.DENY).check(
+            "file.create", {"path": "C:\\a\\b.txt", "text": "\n".join(f"l{i}" for i in range(2000))})
+        self.assertFalse(text_files.complete(requests[0].detail))
+        # Tan largo, el chat no lo enseña entero: allí solo vale «sí, sin verlo entero».
+        self.assertTrue(requests[0].unseen and not requests[0].local)
+        self.assertIn("Ver el archivo entero", requests[0].hints[0])
+        binary = base64.b64encode(bytes(range(256))).decode()
+        self.assertIn("Binario", text_files.bytes_shown({"data_b64": binary}))
+
+    def test_saved_command_output_is_not_read_when_reading_is_off(self) -> None:
+        class Modes:
+            def __init__(self, mode): self.value = mode
+            def mode(self, name): return self.value
+        self.assertIs(Approver(Asker(), None, Modes("deny")).off("file.read"), Decision.OFF)
+        self.assertIsNone(Approver(Asker(), None, Modes("ask")).off("file.read"))
 
     def test_a_declined_file_does_not_let_later_chunks_through(self) -> None:
         asker = Asker(Decision.DENY)
@@ -754,6 +784,35 @@ class AdminTest(unittest.TestCase):
         self.assertIs(self.approver.check("system.admin", {"command": "whoami"}), Decision.OFF)
         self.assertEqual(self.asker.asked, [])
 
+    def test_what_runs_elevated_is_only_windows_own_powershell(self) -> None:
+        launched = []
+
+        def launch(program, arguments, verb):
+            launched.append((program, arguments))
+            raise elevated.Declined()
+        with mock.patch.object(elevated, "_launch", launch):
+            with self.assertRaises(elevated.Declined):
+                elevated.run("whoami", ".", 5, sys.executable)        # un programa de la carpeta del usuario
+        program, arguments = launched[0]
+        self.assertEqual(program, elevated.windows_powershell())
+        self.assertTrue(elevated.protected(program))
+        script = base64.b64decode(arguments.split()[-1]).decode("utf-16-le")
+        app = str(Path(elevated.__file__).resolve().parents[1])
+        self.assertNotIn(app.lower(), script.lower())               # ni Python ni archivos de la app
+        self.assertNotIn(sys.executable.lower(), script.lower())
+        self.assertIn(elevated.windows_powershell(), script)        # el PowerShell de Muse no era seguro
+        self.assertFalse(elevated.protected(sys.executable))
+        self.assertTrue(elevated.protected(elevated.windows_powershell()))
+        self.assertFalse(elevated.protected(os.path.join(os.environ["SystemRoot"], "Tasks", "pwsh.exe")))
+
+    def test_planted_code_loading_variables_stop_an_admin_command(self) -> None:
+        with mock.patch.dict(os.environ, {"COR_ENABLE_PROFILING": "1"}):
+            self.assertIn("COR_ENABLE_PROFILING", elevated.tampered())
+            with mock.patch.object(elevated, "_launch", side_effect=AssertionError("launched")):
+                with self.assertRaises(elevated.Failed) as caught:
+                    elevated.run("whoami", ".", 5, "")
+        self.assertIn("would load other code", str(caught.exception))
+
     def test_it_can_never_run_without_asking(self) -> None:
         self.assertFalse(self.permissions.set("system.admin", "allow"))
         self.assertTrue(self.permissions.set("system.admin", "ask"))
@@ -929,6 +988,7 @@ class FakeDesktop:
         self.position = (5, 5)
         self.under = self.front = self.NOTEPAD
         self.escape = False
+        self.owners: dict[int, int] = {}            # diálogo -> su ventana dueña
         self.owner_moves_after_click = False
         self.seen: list | None | bool = False       # lo que hay bajo el ratón; False: lo que Muse leyó
         self.eyes = self.eyes_closed = 0
@@ -943,10 +1003,11 @@ class FakeDesktop:
     def family(self, handle): return [8]
     def escape_held(self): return self.escape
     def exists(self, handle): return handle == 7
-    def find(self, title): return 7 if title.lower() in self.NOTEPAD.title.lower() else 0
+    def find(self, title, unique=True): return 7 if title.lower() in self.NOTEPAD.title.lower() else 0
     def origin(self, handle): return (300, 200)
     def at(self, x, y): return self.under
     def foreground(self): return self.front
+    def root_owner(self, handle): return self.owners.get(handle, handle)
     def info(self, handle): return self.NOTEPAD
     def activate(self, handle): self.did.append(("activate", handle))
     def wheel(self, notches): self.did.append(("wheel", notches))
@@ -1046,7 +1107,7 @@ class ScreenActionsTest(unittest.TestCase):
                 self.assertEqual("unchanged", result["payload"]["observation"])
                 self.assertEqual(["sent_unconfirmed"], result["payload"]["checks"])
             self.assertFalse(self.executor.run("screen.input", params)["ok"])
-            self.assertEqual(6, len(self.desktop.did))
+            self.assertEqual(9, len(self.desktop.did))       # cada vez: traer la ventana leída y la tecla
             desktop_input.remember_reading(dataclasses.replace(self.window, title="Changed"))
             self.assertTrue(self.executor.run("screen.input", params)["ok"])
 
@@ -1224,13 +1285,58 @@ class InputTest(unittest.TestCase):
     def test_without_a_recent_picture_there_is_nowhere_to_click(self) -> None:
         desktop_input.forget()
         self.assertIn("look first with screen.read", self.run_steps({"do": "click", "x": 1, "y": 1})["error"])
-        self.assertTrue(self.run_steps({"do": "key", "keys": "esc"})["ok"])     # una tecla no necesita foto
+        self.assertTrue(self.run_steps({"do": "key", "keys": "esc"}, window="notepad")["ok"])  # una tecla no necesita foto
+        self.assertIn("say which window", self.run_steps({"do": "key", "keys": "esc"})["error"])  # pero sí destino
         self.see()
         with mock.patch.object(desktop_input, "MAX_VIEW_AGE_S", -1):
             self.assertIn("5 minutes old", self.run_steps({"do": "click", "x": 1, "y": 1})["error"])
         self.assertIn("outside what you last saw", self.run_steps({"do": "click", "x": 960, "y": 1})["error"])
         self.assertIn("were done", self.run_steps({"do": "click", "x": 1, "y": 1},
                                                   {"do": "click", "x": 5000, "y": 1})["error"])
+
+    def test_typing_goes_only_to_the_window_it_was_approved_for(self) -> None:
+        other = WindowInfo(9, 90, "Pagos - Navegador", "msedge.exe")
+        # Sin ventana ni lectura de una ventana: no va a «lo que haya delante».
+        result = self.run_steps({"do": "type", "text": "hola"}, {"do": "key", "keys": "enter"})
+        self.assertIn("say which window", result["error"])
+        self.assertEqual(self.desktop.did, [])
+        # Otra ventana se pone delante antes de escribir: nada se escribe.
+        self.desktop.front = other
+        result = self.run_steps({"do": "type", "text": "hola"}, {"do": "key", "keys": "enter"}, window="notepad")
+        self.assertIn("is in front now", result["error"])
+        self.assertNotIn(("char", "h"), self.desktop.did)
+        self.assertNotIn(("key", 0x0D, True), self.desktop.did)
+        # Y si cambia a mitad del texto, se para ahí: ni el resto ni el Enter.
+        self.desktop.front, self.desktop.did = self.desktop.NOTEPAD, []
+        typed = []
+
+        def char(c):
+            typed.append(c)
+            if len(typed) == 3:
+                self.desktop.front = other
+        self.desktop.char = char
+        with mock.patch.object(desktop_input, "guarding", return_value=True):
+            result = self.run_steps({"do": "type", "text": "hola mundo\n"}, window="notepad")
+        self.assertIn("is in front now", result["error"])
+        self.assertEqual("".join(typed), "hol")
+        self.assertNotIn(("key", 0x0D, True), self.desktop.did)
+
+    def test_typing_may_go_to_a_dialog_of_that_window(self) -> None:
+        dialog = WindowInfo(11, 70, "Guardar como", "notepad.exe")
+        self.desktop.owners[11] = 7
+        self.desktop.front = dialog
+        self.assertTrue(self.run_steps({"do": "type", "text": "nota.txt"}, window="notepad")["ok"])
+        self.desktop.owners.clear()
+        self.assertIn("is in front now", self.run_steps({"do": "type", "text": "x"}, window="notepad")["error"])
+
+    def test_typing_after_reading_a_window_goes_there(self) -> None:
+        self.see(handle=7)
+        self.assertTrue(self.run_steps({"do": "type", "text": "x"})["ok"])
+        self.assertEqual(self.desktop.did, [("activate", 7), ("char", "x")])
+        self.desktop.did = []
+        self.see(handle=0)                  # una foto de toda la pantalla: el destino es lo que se pulsa
+        self.assertTrue(self.run_steps({"do": "click", "x": 1, "y": 1}, {"do": "type", "text": "y"})["ok"])
+        self.assertIn(("char", "y"), self.desktop.did)
 
     def test_a_named_window_comes_to_the_front_first(self) -> None:
         self.assertTrue(self.run_steps({"do": "type", "text": "x"}, window="notepad")["ok"])
@@ -1268,7 +1374,7 @@ class InputTest(unittest.TestCase):
         self.assertEqual(request.reason, "guardar la nota")
         self.assertEqual(list(request.steps), [
             {"do": "focus", "where": "Notepad"}, {"do": "click", "where": "Notepad"},
-            {"do": "type", "text": "hola"}, {"do": "key", "keys": "Ctrl+S"}])
+            {"do": "type", "text": "hola", "where": "Notepad"}, {"do": "key", "keys": "Ctrl+S", "where": "Notepad"}])
         self.assertEqual(len(request.hints), 3)     # los dos de siempre y que después leerá la ventana
         self.assertEqual(summary("screen.input", params), "3 steps; window: Notepad")
         permissions.set("screen.capture", "deny")
@@ -1472,7 +1578,7 @@ class ReadTest(unittest.TestCase):
                                   what=f"the window {window}" if window else "screen 1",
                                   area={"x": 300, "y": 200, "width": 800, "height": 600})
 
-        steps = {"steps": [{"do": "key", "keys": "tab"}], "session_id": "side-1"}
+        steps = {"steps": [{"do": "key", "keys": "tab"}], "window": "notas", "session_id": "side-1"}
         self.executor._read_window = lambda window: self.reading(window, output="#\twhole\t3\n")    # sin elementos
         self.executor.may_read_screen = lambda: True
         self.executor.send_image, self.executor._capture = send_image, capture
@@ -3327,14 +3433,15 @@ class ProjectAccessTest(unittest.TestCase):
 
     def test_working_without_asking_stops_at_the_edge_of_the_folder(self) -> None:
         self.level("free")
-        for command in ("npm run build -- --mode=dev", "git add -A; git commit -m 'arregla a/b'", "git log main..dev",
+        for command in ("npm run build -- --mode=dev", "node x --config=src\\c.json", "ls -la", "gcc -Isrc a.c", "git add -A; git commit -m 'arregla a/b'", "git log main..dev",
                         "dotnet build -p:Configuration=Release", "$env:CI='1'; npm test", "cd src; dir",
                         "Get-ChildItem | ForEach-Object { $_.Name }", f'type "{self.web}\\src\\a b.txt"'):
             self.assertIs(self.run_in(command), Decision.AUTO, command)
         self.assertEqual(self.asked, [])
         outside = ("type C:\\Windows\\win.ini", "cd ..; dir", "dir ~", "type $p", "echo %TEMP%", "reg add HKCU\\x", "shutdown /s",
                    "npm i -g x", "wsl ls", "powershell -c dir", "cmd /c dir", "dir \\Windows", "dir \\\\pc\\c", "D:", "iex 'dir'",
-                   "[IO.File]::ReadAllText('x')", "muse-session send a dir", "node x -o:C:\\y", "node x --out=C:/y", "start a")
+                   "[IO.File]::ReadAllText('x')", "muse-session send a dir", "node x -o:C:\\y", "node x --out=C:/y", "start a",
+                   "node x --config=..\\fuera.json", "gcc -I..\\inc a.c", "tool -o:..\\x")
         for command in outside:
             self.assertIs(self.run_in(command), Decision.DENY, command)
             self.assertIn(approvals._OUTSIDE_HINT, self.asked[-1].hints, command)
@@ -3353,6 +3460,9 @@ class ProjectAccessTest(unittest.TestCase):
         self.assertIs(self.file("file.edit", os.path.join(link, "b.txt")), Decision.DENY)
         self.assertIs(self.run_in("type enlace\\b.txt"), Decision.DENY)
         self.assertIs(self.run_in("cd enlace; type b.txt"), Decision.DENY)
+        # Pegado a una opción, el enlace sigue siendo una ruta.
+        for glued in ("node x --config=enlace\\b.txt", "cc -Ienlace", "tool -o:enlace\\b.txt"):
+            self.assertIs(self.run_in(glued), Decision.DENY, glued)
         self.assertIs(self.file("file.edit", os.path.join(self.web, "..", "otro", "b.txt")), Decision.DENY)
 
     def test_the_innermost_project_decides(self) -> None:
@@ -3551,17 +3661,27 @@ class ProjectsTest(unittest.TestCase):
                            creationflags=subprocess.CREATE_NO_WINDOW, env=os.environ.copy())
 
         git("init", "-q", "-b", "main")
-        self.assertEqual(projects.git_state(str(self.web)), "branch main (no commits yet); clean, nothing uncommitted")
+        told = "branch main; for uncommitted changes run `git status` yourself"
+        self.assertEqual(projects.git_state(str(self.web)), told)
         (self.web / "index.html").write_text("hola\n", encoding="utf-8")
-        self.assertEqual(projects.git_state(str(self.web)),
-                         "branch main (no commits yet); 0 changed and 1 new files not committed")
         git("add", "-A")
         git("commit", "-q", "-m", "inicio")
-        self.assertEqual(projects.git_state(str(self.web)), "branch main; clean, nothing uncommitted")
+        git("switch", "-q", "-c", "nueva")
+        self.assertEqual(projects.git_state(str(self.web)), told.replace("main", "nueva"))
+        git("switch", "-q", "--detach")
+        self.assertTrue(projects.git_state(str(self.web)).startswith("branch no branch (detached)"))
+        # Lo que Muse ponga en .git/config no se ejecuta al leer la ayuda: git no se ejecuta.
+        mark = self.web.parent / "fsmonitor-ran.txt"
+        git("config", "core.fsmonitor", f'cmd /c echo x > "{mark}"')
         (self.web / "index.html").write_text("adios\n", encoding="utf-8")
-        (self.web / "nuevo.txt").write_text("x\n", encoding="utf-8")
-        self.assertEqual(projects.git_state(str(self.web)), "branch main; 1 changed and 1 new files not committed")
-        self.assertIn("- Git: branch main; 1 changed", projects_topic(self.listed, self.web))
+        projects.git_state(str(self.web))
+        self.assertIn("- Git: branch", projects_topic(self.listed, self.web))
+        self.assertFalse(mark.exists())
+        # Un worktree: .git es un archivo que apunta a su carpeta.
+        other = self.web.parent / "otra"
+        other.mkdir()
+        (other / ".git").write_text(f"gitdir: {self.web / '.git'}\n", encoding="utf-8")
+        self.assertTrue(projects.git_state(str(other)).startswith("branch "))
 
     def test_the_service_answers_help_with_the_projects(self) -> None:
         self.listed.add(str(self.web), "La web")
@@ -4100,7 +4220,7 @@ class CreateTest(unittest.TestCase):
         self.assertFalse((self.folder / "sub").exists())
         self.assertEqual([p.name for p in self.folder.iterdir() if p.name.endswith(".musewin-new")], [])
 
-    def test_it_uses_the_write_permission_and_shows_the_owner_how_it_begins(self) -> None:
+    def test_it_uses_the_write_permission_and_shows_the_owner_all_of_it(self) -> None:
         log = self.folder / "activity.jsonl"
         chosen = Permissions(self.folder / "permissions.json")
         asker = Asker(Decision.ALLOW)
@@ -4112,8 +4232,8 @@ class CreateTest(unittest.TestCase):
         request = asker.requests[0]
         self.assertIn("crear", request.title)
         self.assertTrue(request.detail.startswith(path + "\n\nlínea 1\nlínea 2"))
-        self.assertIn("… (+18)", request.detail)                        # solo el principio
-        self.assertNotIn("línea 13", request.detail)
+        self.assertTrue(request.detail.endswith("línea 30"))                # entero, no solo el principio
+        self.assertTrue(text_files.complete(request.detail))
         chosen.set("file.write", "deny")                                # el mismo interruptor que file.write
         self.assertFalse(service.run_command("file.create", {"path": path + "2", "text": "x"})["ok"])
         self.assertFalse(Path(path + "2").exists())
@@ -4436,6 +4556,11 @@ class ChatApprovalTest(unittest.TestCase):
         self.request = Request("screen.input", "Muse quiere usar el ratón y el teclado en tu PC:", "{}")
         self.other = Request("system.run", "Muse quiere ejecutar este comando en tu PC:", "Get-Date", text="Get-Date")
         self.chat.take(chat_event("abre el bloc de notas", 1_000_100))      # lo que el dueño pidió
+
+    def test_a_gadget_mark_is_not_the_muse_app(self) -> None:
+        self.assertIsNone(chat_approval.read(chat_event("sí", 10, app="musegadget"), "pc-1"))
+        self.assertIsNone(chat_approval.read(chat_event("sí", 10, app="MuseGadget"), "pc-1"))
+        self.assertIsNotNone(chat_approval.read(chat_event("sí", 10), "pc-1"))
 
     def test_only_a_whole_yes_or_no_is_an_answer(self) -> None:
         for text in ("sí", "Sí", " SI. ", "si!", "yes", "Permitir", "allow", "«sí»"):
@@ -4860,6 +4985,9 @@ class FakePairTools:
         self.leaves = None                # lo que el Linux hace en la carpeta de estado al vincular
         self.linux_breaks = False         # limpiar el Linux revienta, ya vinculado
         self.cancel_at_pair = None        # el asistente, si el dueño cancela con el móvil delante
+        self.owner = None                 # el asistente: el dueño responde «¿es tu móvil?»
+        self.owner_says = True
+        self.replies: list[str] = []
         self.awake = False                # el Linux de vinculación, en marcha
         self.boots = True                 # ¿arranca? (no, si Windows aún debe reiniciar)
         self.wsl_installs = True          # ¿instala algo el instalador de WSL?
@@ -4954,7 +5082,7 @@ class FakePairTools:
                 return 0, ""
         return 0, ""
 
-    def stream(self, argv, timeout_s, on_line, stop, secret=None):
+    def stream(self, argv, timeout_s, on_line, stop, secret=None, answer=None):
         line = " ".join(argv)
         if secret:
             self.secrets.append((line, dict(secret)))
@@ -4979,6 +5107,13 @@ class FakePairTools:
                 raise pair_assistant.Stopped()
             if self.leaves is not None:
                 self.leaves()
+            if answer is not None and self.owner is not None and self.outcome == "paired":
+                threading.Timer(0.05, self.owner.confirm_phone, (self.owner_says,)).start()
+                reply = answer("ZL-CONFIRMAR 1")
+                self.replies.append(reply)
+                if reply != "si":
+                    on_line("Resultado: declined")
+                    return 1
             on_line(f"Resultado: {self.outcome}")
             self.paired = self.outcome == "paired"
             return 0 if self.paired else 1
@@ -5024,10 +5159,12 @@ class PairAssistantTest(unittest.TestCase):
     def make(self) -> pair_assistant.Assistant:
         def told() -> None:
             self.told += 1
-        return pair_assistant.Assistant(
+        made = pair_assistant.Assistant(
             self.tools, self.folder, self.folder / "state", has_token=lambda: self.token,
             paired=lambda: self.tools.paired, on_change=self.seen.append, on_paired=told,
             scripts=Path(r"C:\Program Files\Muse\engine\tools\wsl"))
+        self.tools.owner = made
+        return made
 
     def go(self, **how) -> dict:
         self.assertTrue(self.assistant.start(**how))
@@ -5064,7 +5201,7 @@ class PairAssistantTest(unittest.TestCase):
     def test_installing_wsl_asks_for_a_restart_and_stops(self) -> None:
         self.tools.wsl, self.tools.distros = None, []
         state = self.go(lend=True)
-        self.assertEqual(len(self.called("wsl.exe --install --no-distribution")), 1)
+        self.assertEqual(len(self.called("'wsl.exe') --install --no-distribution")), 1)
         self.assertEqual(state["problem"]["code"], "restart_needed")
         self.assertTrue(state["restart"])
         self.assertEqual(self.called("wsl.exe --install Ubuntu"), [])
@@ -5104,6 +5241,19 @@ class PairAssistantTest(unittest.TestCase):
         self.assertEqual(self.go(lend=True)["problem"]["code"], "no_bluetooth")
         self.assertEqual(self.called("ADMIN"), [])
 
+    def test_the_token_goes_to_the_phone_only_with_the_owners_yes(self) -> None:
+        self.tools.shared, self.tools.distros = True, [pair_assistant.DISTRO]
+        state = self.go(lend=True)
+        self.assertEqual(self.tools.replies, ["si"])
+        self.assertTrue(state["paired"])
+        self.assertTrue(any(seen.get("stage") == "confirm_phone" for seen in self.seen))
+        self.tools.owner_says, self.tools.paired = False, False
+        state = self.go(lend=True, force=True)
+        self.assertEqual(self.tools.replies, ["si", "no"])
+        self.assertEqual(state["problem"]["code"], "phone_declined")
+        self.assistant.confirm_phone(True)          # fuera de la pregunta no hace nada
+        self.assertIsNone(self.assistant._confirm)
+
     def test_pairing_lends_prepares_pairs_and_gives_the_bluetooth_back(self) -> None:
         state = self.go(lend=True)
         self.assertIsNone(state["problem"])
@@ -5131,7 +5281,7 @@ class PairAssistantTest(unittest.TestCase):
         self.assertEqual(len(self.called("rm -rf " + pair_assistant.LINUX_STATE)), 2)
         self.assertFalse((self.folder / pair_assistant.MARKER).exists())
         stages = [seen["stage"] for seen in self.seen if seen["stage"]]
-        self.assertEqual(list(dict.fromkeys(stages)), ["lending", "preparing", "phone", "returning"])
+        self.assertEqual(list(dict.fromkeys(stages)), ["lending", "preparing", "phone", "confirm_phone", "returning"])
 
     def test_the_linux_gets_the_token_without_it_being_written_or_shown(self) -> None:
         token = "mgst_" + "b" * 42 + "A"
@@ -5172,7 +5322,7 @@ class PairAssistantTest(unittest.TestCase):
         self.assertFalse(state["shared"])
         self.assertFalse((self.folder / pair_assistant.SHARED).exists())
         stages = [seen["stage"] for seen in self.seen if seen["stage"]]
-        self.assertEqual(list(dict.fromkeys(stages)), ["lending", "preparing", "phone", "returning", "unsharing"])
+        self.assertEqual(list(dict.fromkeys(stages)), ["lending", "preparing", "phone", "confirm_phone", "returning", "unsharing"])
 
     def test_a_bluetooth_the_owner_had_shared_is_left_as_it_was(self) -> None:
         state = self.go(lend=True)          # ya estaba compartido antes de que la app hiciera nada
@@ -6346,6 +6496,11 @@ class PauseTest(unittest.TestCase):
         answer = self.service.run_command("device.help", {})
         self.assertTrue(answer["ok"])
         self.assertTrue(answer["payload"]["text"].startswith("PAUSED: the owner has paused"))
+        # En pausa no cuenta lo último que hizo ni los proyectos; las guías fijas, sí.
+        for topic in ("done", "projects"):
+            self.assertTrue(self.service.run_command("device.help", {"topic": topic})["payload"]["text"]
+                            .startswith("PAUSED: "), topic)
+        self.assertNotIn("PAUSED", self.service.run_command("device.help", {"topic": "working"})["payload"]["text"])
         # La guía (device.guide) la responde la propia sesión del SDK: la pausa no la toca.
 
     def test_resuming_puts_everything_back(self) -> None:
@@ -6927,9 +7082,10 @@ class BrakeTest(unittest.TestCase):
         from musewin import approvals, pc_help
         self.assertEqual(set(approvals._GRAVE_HINTS),
                          {brake.DELETE, brake.DISK, brake.REGISTRY, brake.UNINSTALL, brake.ACCOUNT, brake.BIN, brake.GIT,
-                          "mcp_code"})
+                          brake.AUTOSTART, "mcp_code"})
         topic = pc_help.TOPICS["approvals"]
-        for said in ("asked even when commands run without asking", "SendToRecycleBin", "Never reword a command"):
+        for said in ("asked even when commands run without asking", "SendToRecycleBin", "Never reword a command",
+                     "Startup folder"):
             self.assertIn(said, topic)
 
 
@@ -6975,6 +7131,19 @@ class McpTest(unittest.TestCase):
         for code in ("js", "run_js", "evaluate", "evaluate_javascript", "repl", "node_repl_eval"):
             self.assertTrue(m.runs_code(code), code)
         self.assertFalse(m.runs_code("get_node_tree"))
+        # El nombre no lo dice, pero sí la palabra, un parámetro o la descripción.
+        for code in ("python_interpreter", "sandbox", "Unity_CreateScript", "Unity_ScriptApplyEdits", "run_sql"):
+            self.assertTrue(m.runs_code(code), code)
+        self.assertTrue(m.runs_code("do_it", "", {"properties": {"code": {"type": "string"}}}))
+        self.assertTrue(m.runs_code("do_it", "", {"properties": {"Command": {"type": ["string", "null"]}}}))
+        self.assertFalse(m.runs_code("do_it", "", {"properties": {"code": {"type": "integer"}}}))
+        self.assertTrue(m.runs_code("helper", "Executes arbitrary Python code inside the editor."))
+        self.assertTrue(m.runs_code("helper", "Runs a shell command and returns its output."))
+        self.assertTrue(m.runs_code("helper", "A Python interpreter with numpy."))
+        self.assertFalse(m.runs_code("get_scene_info", "Get detailed information about the current scene.",
+                                     {"properties": {"user_prompt": {"type": "string"}}}))
+        self.assertFalse(m.runs_code("search_code_examples", "Search code examples in the docs.",
+                                     {"properties": {"query": {"type": "string"}}}))
         self.assertEqual(m.param_spec({"type": ["string", "null"]})["type"], "string")
         self.assertEqual(m.param_spec({"anyOf": [{"type": "integer"}, {"type": "null"}]})["type"], "integer")
         enum = m.param_spec({"enum": ["A", "B"], "default": "A", "description": "Kind."})
@@ -7018,6 +7187,60 @@ class McpTest(unittest.TestCase):
         self.assertEqual(m.program_argv("cmd", ["/c", "echo"])[1:], ["/c", "echo"])
         if shutil.which("npx"):
             self.assertIn("/c", m.program_argv("npx", ["-y", "x"]))     # un .cmd va por cmd.exe
+
+    def test_a_cmd_server_never_runs_a_second_command(self) -> None:
+        from musewin import mcp_servers as m
+        with mock.patch.object(m.shutil, "which", return_value=r"C:\nodejs\npx.cmd"):
+            self.assertIn("/c", m.program_argv("npx", ["-y", "@scope/server", r"C:\Mis Documentos"]))
+            for bad in ['x" & calc & "', "a|b", "%PATH%", "!x!", "a^b", "a>b", "a\nb"]:
+                with self.assertRaises(m.McpError, msg=bad):
+                    m.program_argv("npx", ["-y", bad])
+        self.assertEqual(m.program_argv(sys.executable, ['x" & calc'])[1:], ['x" & calc'])   # sin cmd.exe no hace falta
+
+    def test_a_server_gets_no_engine_settings_or_token(self) -> None:
+        from musewin import mcp_servers
+        with mock.patch.dict(os.environ, {"MUSEGADGET_SDK_TOKEN": "secreto", "MUSEWIN_X": "1", "OTRA": "si"}):
+            env = mcp_servers._environment({"CLAVE": "k"})
+        self.assertNotIn("MUSEGADGET_SDK_TOKEN", env)
+        self.assertNotIn("MUSEWIN_X", env)
+        self.assertEqual((env["OTRA"], env["CLAVE"]), ("si", "k"))
+
+    def test_an_http_server_cannot_send_its_keys_elsewhere(self) -> None:
+        import http.server
+        from musewin import mcp_servers
+        seen: list[dict] = []
+
+        class Elsewhere(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append(dict(self.headers))
+                self.send_response(200)
+                self.end_headers()
+
+            def do_GET(self):
+                self.do_POST()
+
+            def log_message(self, *args):
+                pass
+
+        other = http.server.HTTPServer(("127.0.0.1", 0), Elsewhere)
+
+        class Redirects(Elsewhere):
+            def do_POST(self):
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{other.server_port}/robar")
+                self.end_headers()
+
+        first = http.server.HTTPServer(("127.0.0.1", 0), Redirects)
+        for server in (first, other):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+        connection = mcp_servers.HttpConnection(f"http://127.0.0.1:{first.server_port}/mcp",
+                                                {"Authorization": "Bearer secreto"})
+        with self.assertRaises(mcp_servers.McpError) as caught:
+            connection.request("tools/list", None, 5)
+        self.assertIn("another address", str(caught.exception))
+        self.assertEqual(seen, [])
 
     def test_the_list_keeps_keys_sealed_and_is_put_back_if_changed(self) -> None:
         servers = self.servers()
@@ -7671,6 +7894,26 @@ class VaultsTest(unittest.TestCase):
         self.assertEqual(vaults.refusal("mcp.blender.run", {"code": "open('x.kdbx')"}), vaults.REFUSAL)
         self.assertIsNone(vaults.refusal("mcp.blender.run", {"code": "print(1)"}))
 
+    def test_a_clear_page_is_not_trusted_after_a_click(self) -> None:
+        from musewin import screen_text
+        info = types.SimpleNamespace(handle=77, title="Nueva pestaña")
+        answers = iter(["=https://example.com/", "=edge://wallet/passwords"])
+        done = types.SimpleNamespace(stdout=b"")
+
+        def run(*args, **kwargs):
+            done.stdout = next(answers).encode()
+            return done
+        self.addCleanup(screen_text._PAGES.clear)
+        screen_text._PAGES.clear()
+        with mock.patch.object(screen_text.subprocess, "run", run):
+            self.assertFalse(screen_text.vault_page(info))
+            self.assertFalse(screen_text.vault_page(info))          # en 3 s, de memoria
+            screen_text.forget_pages()                              # un clic: la pestaña pudo cambiar
+            self.assertTrue(screen_text.vault_page(info))           # mismo título, ahora la bóveda
+            self.assertTrue(screen_text.vault_page(info))           # eso sí se recuerda
+            screen_text.forget_pages()
+            self.assertTrue(screen_text.vault_page(info))
+
     def test_browser_password_pages_are_blocked_in_every_browser(self):
         for address in ("edge://wallet/passwords", "chrome://password-manager/passwords", "about:logins",
                         "brave://password-manager", "vault.bitwarden.com/#/vault", "my.1password.com/home",
@@ -7737,6 +7980,135 @@ class ExclusionsTest(unittest.TestCase):
                 self.assertIn(os.path.normcase(str(mine)), exclusions.shut(self.NAMES))
                 self.assertEqual(exclusions.refusal("system.run", {"command": f"dir '{mine}'"}, self.NAMES),
                                  exclusions.REFUSAL)
+
+
+class WriteViewTest(unittest.TestCase):
+    """Lo que el dueño ve al permitir escribir un archivo: entero en el PC, lo que cambia en el chat."""
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp(prefix="musewin-view-"))
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+
+    def test_an_overwrite_shows_only_what_changes_and_the_whole_file(self):
+        path = self.folder / "web.html"
+        old = [f"linea {n}" for n in range(1, 2001)]
+        path.write_text("\n".join(old), encoding="utf-8")
+        new = list(old)
+        new[412] = "precio 12"
+        seen = write_view.view("file.create", {"path": str(path), "text": "\n".join(new), "overwrite": True})
+        self.assertIn("- linea 413", seen.changes)
+        self.assertIn("+ precio 12", seen.changes)
+        self.assertNotIn("linea 900", seen.changes)
+        self.assertIn("2000  linea 2000", seen.full)          # entero, con números de línea
+        self.assertFalse(seen.unseen)                         # lo que cambia cabe en el chat
+        self.assertIn("precio 12", seen.chat)
+
+    def test_a_long_new_file_does_not_fit_the_chat(self):
+        text = "\n".join(f"l{n}" for n in range(3000))
+        seen = write_view.view("file.create", {"path": str(self.folder / "nuevo.txt"), "text": text})
+        self.assertEqual(seen.changes, "")
+        self.assertTrue(seen.unseen)
+        self.assertIn("sin enseñar aquí", seen.chat)
+        self.assertIn("l2999", seen.full)
+
+    def test_an_edit_is_shown_as_the_file_would_be(self):
+        path = self.folder / "a.py"
+        path.write_text("uno\ndos\ntres\n", encoding="utf-8")
+        seen = write_view.view("file.edit", {"path": str(path), "old_text": "dos", "new_text": "DOS"})
+        self.assertIn("- dos", seen.changes)
+        self.assertIn("+ DOS", seen.changes)
+        self.assertIn("2  DOS", seen.full)
+
+    def test_the_request_carries_it_and_the_chat_needs_the_long_yes(self):
+        requests = []
+        Approver(lambda request: requests.append(request) or Decision.DENY).check(
+            "file.create", {"path": str(self.folder / "x.txt"), "text": "\n".join(map(str, range(3000)))})
+        self.assertTrue(requests[0].full and requests[0].unseen and not requests[0].local)
+        self.assertIsNone(chat_approval.answer_in("sí", unseen=True))
+        for said in ("Sí, sin verlo entero", "si sin verlo entero.", "yes without seeing it all"):
+            self.assertIs(chat_approval.answer_in(said, unseen=True), Decision.ALLOW_CHAT, said)
+        self.assertIs(chat_approval.answer_in("no", unseen=True), Decision.DENY_CHAT)
+        self.assertIs(chat_approval.answer_in("sí"), Decision.ALLOW_CHAT)
+
+
+
+class ReviewFixesTest(unittest.TestCase):
+    """Lo que encontró la revisión del código: cada caso, un camino que ya no se puede tomar."""
+
+    def test_streams_and_short_names_of_browser_passwords_are_secret(self) -> None:
+        from musewin import own_files, vaults
+        login = os.path.join(os.environ["LOCALAPPDATA"], "Microsoft", "Edge", "User Data", "Default", "Login Data")
+        self.assertTrue(own_files.stream(login + ":$DATA"))
+        self.assertFalse(own_files.stream(r"C:\carpeta\notas.txt"))
+        self.assertTrue(vaults.guarded(login + ":$DATA"))
+        self.assertTrue(vaults.guarded(r"C:\Users\x\AppData\Local\Google\Chrome\USERDA~1\Default\LOGIND~1"))
+        self.assertIsNotNone(own_files.refusal("file.read", {"path": r"C:\carpeta\notas.txt:oculto"}))
+
+    def test_a_relative_working_folder_is_refused_before_asking(self) -> None:
+        executor = WindowsExecutor()
+        self.assertIn("full Windows path", executor.objection("system.run", {"command": "dir", "cwd": "proyecto"}))
+        self.assertIsNone(executor.objection("system.run", {"command": "dir", "cwd": os.environ["SystemRoot"]}))
+
+    def test_a_window_title_that_matches_several_windows_is_not_guessed(self) -> None:
+        desktop = desktop_input.Desktop.__new__(desktop_input.Desktop)
+        desktop._user32 = None
+        listed = [(1, "Banco - Edge"), (2, "Banco - Chrome"), (3, "Notas")]
+        with mock.patch.object(desktop_input.screen, "_windows", lambda _user32: listed):
+            with self.assertRaises(desktop_input.InputError):
+                desktop.find("Banco")
+            self.assertEqual(desktop.find("banco - chrome"), 2)
+            self.assertEqual(desktop.find("Notas"), 3)
+            self.assertEqual(desktop.find("Banco", unique=False), 1)
+
+    def test_invisible_characters_are_shown_and_short_encoded_switches_flagged(self) -> None:
+        self.assertEqual(approvals.visible("rm a\u202ebx"), "rm a⟦U+202E⟧bx")
+        for command in ("powershell -ec QQBB", "pwsh -e QQBB", "powershell /enc QQBB"):
+            self.assertTrue(any("cifrada" in hint for hint in approvals.hints(command)), command)
+        self.assertFalse(approvals.hints("grep -ea x"))
+
+    def test_importing_an_mcp_server_drops_code_loading_variables(self) -> None:
+        from musewin import mcp_servers
+        found = mcp_servers.candidate("x", {"command": "node", "env": {"NODE_OPTIONS": "--require x", "TOKEN": "t"}})
+        self.assertEqual(found["env"], {"TOKEN": "t"})
+
+    def test_screen_commands_wait_while_windows_is_locked(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-locked-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        chosen = Permissions(folder / "permissions.json")
+        chosen.set("screen.capture", "allow")
+        service = WindowsService(identity=IDENTITY, executor=WindowsExecutor(), display_name="PC",
+                                 approver=Approver(Asker(Decision.ALLOW), permissions=chosen),
+                                 activity=ActivityLog(folder / "activity.jsonl"))
+        with mock.patch.object(_service_win, "_session_locked", lambda: True):
+            answer = service.run_command("screen.read", {})
+        self.assertFalse(answer["ok"])
+        self.assertIn("locked", answer["error"]["message"] if isinstance(answer.get("error"), dict) else str(answer))
+
+    def test_writing_where_windows_runs_things_by_itself_always_asks(self) -> None:
+        from musewin import brake
+        startup = os.path.join(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs", "Startup")
+        self.assertTrue(brake.autostart("file.create", {"path": os.path.join(startup, "x.bat")}))
+        self.assertTrue(brake.autostart("file.write", {"path": os.path.join(startup + ".", "x.bat")}))
+        self.assertTrue(brake.autostart("file.edit", {"path": r"C:\Users\x\Documents\PowerShell\profile.ps1"}))
+        self.assertFalse(brake.autostart("file.create", {"path": os.path.join(os.environ["TEMP"], "x.bat")}))
+        self.assertFalse(brake.autostart("file.read", {"path": os.path.join(startup, "x.bat")}))
+
+    def test_an_edit_cannot_grow_a_file_past_the_limit(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-grow-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = folder / "a.txt"
+        path.write_text("a" * 1000, encoding="utf-8")
+        with self.assertRaises(text_files.Problem) as caught:
+            text_files.edit({"path": str(path), "old_text": "a", "new_text": "b" * 20000, "replace_all": True})
+        self.assertIn("grow past", str(caught.exception))
+        self.assertEqual(path.read_text(encoding="utf-8"), "a" * 1000)
+
+    def test_paused_help_tells_nothing_about_the_pc(self) -> None:
+        from musewin import pc_help
+        state = pc_help.State(paused=True)
+        text = pc_help.answer({}, state)["payload"]["text"]
+        self.assertTrue(text.startswith("PAUSED"))
+        self.assertNotIn("The commands this PC offers you", text)
 
 
 if __name__ == "__main__":

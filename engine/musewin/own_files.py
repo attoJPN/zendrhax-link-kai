@@ -47,6 +47,9 @@ REFUSAL = ("that is inside the Muse app's own folder (its settings, permissions,
 PROGRAM_REFUSAL = ("that is inside the folder where the Muse app is installed. You cannot change the app's own "
                    "program, whatever the permissions say")
 
+STREAM_REFUSAL = ("that path names an alternate data stream (a ':' after the drive). The file tools only work on "
+                  "a file's normal contents: use the path without ':'")
+
 _APP_FILES = ("ZendrhaxLink.exe", "MuseWindows.exe")
 _PREFIXES = ("\\\\?\\unc\\", "\\\\?\\", "\\\\.\\")
 _ADMIN_SHARE = re.compile(r"\\\\[^\\]+\\([a-z])\$(?:\\|$)")
@@ -74,6 +77,31 @@ def _plain(path: str) -> str:
     if share is not None:
         plain = f"{share.group(1)}:\\{plain[share.end():]}"
     return plain.rstrip("\\") or plain
+
+
+def canonical(path: str) -> str:
+    """La ruta real, con sus mayúsculas: sin \\\\?\\, con nombres largos (no PROGRA~1) y sin enlaces."""
+    text = path
+    if text[:8].lower() == "\\\\?\\unc\\":
+        text = "\\\\" + text[8:]
+    elif text[:4] in ("\\\\?\\", "\\\\.\\"):
+        text = text[4:]
+    try:
+        return os.path.realpath(text)
+    except (OSError, ValueError):
+        return os.path.abspath(text)
+
+
+def stream(path: object) -> bool:
+    """Si la ruta nombra un flujo de datos alternativo (``archivo:flujo``, ``archivo::$DATA``)."""
+    if not isinstance(path, str):
+        return False
+    text = path.replace("/", "\\")
+    if text[:8].lower() == "\\\\?\\unc\\":
+        text = text[8:]
+    elif text[:4] in ("\\\\?\\", "\\\\.\\"):
+        text = text[4:]
+    return ":" in (text[2:] if len(text) > 1 and text[1] == ":" else text)
 
 
 def _real(path: str) -> str:
@@ -118,6 +146,8 @@ def refusal(command: str, params: dict, where: Callable[[str, dict], str] | None
             pass
     if not isinstance(path, str) or not path.strip():
         return None
+    if stream(path):
+        return STREAM_REFUSAL
     if within(path, data_folder()):
         if command in READS and readable is not None and readable(path):
             return None
@@ -139,7 +169,9 @@ def names(command: str, params: dict) -> bool:
         return False
     text = " ".join(str(params.get(key) or "") for key in ("command", "cwd")).casefold().replace("/", "\\")
     data, program = data_folder(), program_folder()
-    marks = {data.name.casefold(), _plain(str(data)).casefold(), "programs\\zendrhaxlink", "musewi~"}
+    # Y las variables que cambian dónde guarda la app lo suyo o cómo abre el chat (setx MUSEGADGET_STATE_DIR...).
+    marks = {data.name.casefold(), _plain(str(data)).casefold(), "programs\\zendrhaxlink", "musewi~",
+             "musegadget_", "musewin_", "webview2_"}
     if program is not None:
         marks.add(_plain(str(program)).casefold())
     return any(mark and mark in text for mark in marks)

@@ -10,8 +10,12 @@ namespace MuseWindows;
 /// <summary>Una versión publicada: su número, su página y, si trae instalador verificable, de dónde bajarlo.</summary>
 public sealed record Release(Version Version, string Page, string? Installer, string? FileName, long Size, string? Sha256)
 {
-    /// <summary>Si la app puede instalarla sola: hay instalador y GitHub publica su huella.</summary>
-    public bool CanInstall => Installer is not null && FileName is not null && Sha256 is not null && Size > 0;
+    /// <summary>De dónde bajar la firma del instalador (<c>.sig</c>), hecha con la clave de <see cref="UpdateKey"/>.</summary>
+    public string? Signature { get; init; }
+
+    /// <summary>Si la app puede instalarla sola: hay instalador, GitHub publica su huella y viene firmado.</summary>
+    public bool CanInstall => Installer is not null && FileName is not null && Sha256 is not null && Size > 0
+        && Signature is not null && UpdateKey.Public.Length > 0;
 }
 
 /// <summary>
@@ -31,6 +35,7 @@ public static partial class Updater
     private const string PagePrefix = "https://github.com/" + Repository + "/releases/";
     private const string DownloadPrefix = "https://github.com/" + Repository + "/releases/download/";
     private const long MaxInstallerBytes = 400L * 1024 * 1024;
+    private const long MaxSignatureBytes = 4096;
 
     /// <summary>La versión de esta app.</summary>
     public static Version Current { get; } = Normalize(Assembly.GetExecutingAssembly().GetName().Version);
@@ -126,10 +131,22 @@ public static partial class Updater
                 var digest = asset.TryGetProperty("digest", out var sum) && sum.GetString() is string text
                     ? Digest().Match(text)
                     : Match.Empty;
+                // La firma: un solo archivo «<instalador>.sig», pequeño y de la misma versión.
+                var signed = expected + ".sig";
+                var signatures = assets.EnumerateArray().Where(other => other.ValueKind == JsonValueKind.Object &&
+                    other.TryGetProperty("name", out var called) && called.GetString() == signed).ToArray();
+                var signature = signatures.Length == 1 &&
+                                signatures[0].TryGetProperty("browser_download_url", out var at) &&
+                                at.GetString() == $"{DownloadPrefix}{name}/{signed}" &&
+                                signatures[0].TryGetProperty("size", out var length) && length.TryGetInt64(out var bytesOf) &&
+                                bytesOf is > 0 and <= MaxSignatureBytes
+                    ? $"{DownloadPrefix}{name}/{signed}"
+                    : null;
                 return found with
                 {
                     Installer = source, FileName = expected, Size = size,
                     Sha256 = digest.Success ? digest.Groups[1].Value.ToLowerInvariant() : null,
+                    Signature = signature,
                 };
             }
             return found;
@@ -147,12 +164,12 @@ public static partial class Updater
     public static Task<string> DownloadAsync(Release release, IProgress<double>? progress = null,
         CancellationToken cancel = default) =>
         DownloadAsync(release, Http, Path.Combine(Path.GetTempPath(), "ZendrhaxLink-update"),
-            TimeSpan.FromSeconds(30), progress, cancel);
+            TimeSpan.FromSeconds(30), UpdateKey.Public, progress, cancel);
 
     internal static async Task<string> DownloadAsync(Release release, HttpClient client, string folder,
-        TimeSpan idleTimeout, IProgress<double>? progress = null, CancellationToken cancel = default)
+        TimeSpan idleTimeout, string publicKey, IProgress<double>? progress = null, CancellationToken cancel = default)
     {
-        if (!release.CanInstall)
+        if (!release.CanInstall || publicKey.Length == 0)
         {
             throw new InvalidOperationException("esta versión no trae un instalador verificable");
         }
@@ -160,6 +177,19 @@ public static partial class Updater
         var target = Path.Combine(folder, release.FileName!);
         try
         {
+            string signature;
+            using (var asked = CancellationTokenSource.CreateLinkedTokenSource(cancel))
+            {
+                asked.CancelAfter(idleTimeout);
+                using var signed = await client.GetAsync(release.Signature, HttpCompletionOption.ResponseHeadersRead, asked.Token);
+                signed.EnsureSuccessStatusCode();
+                var bytes = await signed.Content.ReadAsByteArrayAsync(asked.Token);
+                if (bytes.Length > MaxSignatureBytes)
+                {
+                    throw new InvalidDataException("la firma publicada no es una firma");
+                }
+                signature = System.Text.Encoding.ASCII.GetString(bytes);
+            }
             using var response = await client.GetAsync(release.Installer, HttpCompletionOption.ResponseHeadersRead, cancel);
             response.EnsureSuccessStatusCode();
             using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -185,10 +215,16 @@ public static partial class Updater
                 }
             }
             idle.Token.ThrowIfCancellationRequested();
-            var actual = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+            var sum = hash.GetHashAndReset();
+            var actual = Convert.ToHexString(sum).ToLowerInvariant();
             if (done != release.Size || actual != release.Sha256)
             {
                 throw new InvalidDataException("el instalador descargado no coincide con el publicado");
+            }
+            // GitHub da el archivo y su huella; la firma la da solo quien tiene la clave, que no está en GitHub.
+            if (!Signed(release.FileName!, sum, signature, publicKey))
+            {
+                throw new InvalidDataException("el instalador no viene firmado por quien hace la app; no se instala");
             }
             return target;
         }
@@ -196,6 +232,28 @@ public static partial class Updater
         {
             TryDelete(target);
             throw;
+        }
+    }
+
+    /// <summary>Lo que se firma: el nombre del instalador (con su versión) y su huella. Así una versión
+    /// vieja, firmada en su día, no se puede volver a publicar como si fuera nueva.</summary>
+    internal static byte[] SignedText(string fileName, byte[] digest) =>
+        System.Text.Encoding.UTF8.GetBytes($"zendrhax-link-update\n{fileName}\n{Convert.ToHexString(digest).ToLowerInvariant()}");
+
+    /// <summary>Si <paramref name="signature"/> (base64) firma ese instalador, con ese nombre y esa huella
+    /// SHA-256, con la clave pública <paramref name="publicKey"/> (ECDSA P-256).</summary>
+    internal static bool Signed(string fileName, byte[] digest, string signature, string publicKey)
+    {
+        try
+        {
+            using var key = ECDsa.Create();
+            key.ImportSubjectPublicKeyInfo(Convert.FromBase64String(publicKey), out _);
+            return key.VerifyData(SignedText(fileName, digest), Convert.FromBase64String(signature.Trim()),
+                                  HashAlgorithmName.SHA256);
+        }
+        catch (Exception error) when (error is FormatException or CryptographicException)
+        {
+            return false;
         }
     }
 

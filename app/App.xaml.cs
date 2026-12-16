@@ -28,6 +28,14 @@ public partial class App : Application
         AppSettings.Load();
         Loc.Use(AppSettings.Language);
         Win32.LetMenusFollowTheTheme();
+        // Lo que WebView2 lee del entorno, y cualquier programa del usuario puede poner con setx: argumentos
+        // del navegador (un puerto de depuración abriría el chat de muse.ai a otros programas), otro navegador...
+        foreach (var name in new[] { "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER",
+                                     "WEBVIEW2_RELEASE_CHANNEL_PREFERENCE", "WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER",
+                                     "WEBVIEW2_WAIT_FOR_SCRIPT_DEBUGGER", "WEBVIEW2_CHANNEL_SEARCH_KIND" })
+        {
+            Environment.SetEnvironmentVariable(name, null);
+        }
         // muse.ai guarda su sesión aquí, no junto al .exe.
         Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Paths.WebViewData);
         InitializeComponent();

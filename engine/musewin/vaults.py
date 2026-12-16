@@ -156,12 +156,19 @@ def secret_name(name: str) -> bool:
 
 
 def _secret_path(path: str) -> bool:
-    plain = os.path.normcase(os.path.abspath(path)).replace("/", "\\")
-    parts = plain.split("\\")
-    if any(secret_name(part) for part in parts):
-        return True
-    # «Local State» guarda la llave con la que el navegador cifra las contraseñas.
-    return len(parts) >= 2 and parts[-1] == "local state" and parts[-2] == "user data"
+    from . import own_files
+    # Tal como viene y tal como es de verdad: LOGIND~1 es «Login Data», USERDA~1 es «User Data».
+    for form in (os.path.abspath(path), own_files.canonical(path)):
+        parts = [part.rstrip(". ") or part for part in os.path.normcase(form).replace("/", "\\").split("\\")]
+        if any(secret_name(part.split(":")[0].rstrip(". ")) for part in parts):
+            return True
+        # Un nombre corto que no se pudo alargar (el archivo aún no existe, o Windows no lo resolvió).
+        if _SHORT.search(parts[-1].split(":")[0].rstrip(". ")) and any(_SHORT.search(part) for part in parts[:-1]):
+            return True
+        # «Local State» guarda la llave con la que el navegador cifra las contraseñas.
+        if len(parts) >= 2 and parts[-1] == "local state" and parts[-2] == "user data":
+            return True
+    return False
 
 
 def guarded(path: object) -> bool:
@@ -179,7 +186,8 @@ def guarded(path: object) -> bool:
 
 def shut() -> tuple[str, ...]:
     """Las carpetas en las que una búsqueda no entra, para comparar con ``os.path.normcase``."""
-    return tuple(os.path.normcase(str(folder)) for folder in folders())
+    from . import own_files
+    return tuple({form for folder in folders() for form in (own_files._plain(str(folder)), own_files._real(str(folder)))})
 
 
 def _marks() -> set[str]:
@@ -191,9 +199,13 @@ def _marks() -> set[str]:
     return marks
 
 
+# Los nombres cortos (8.3) de los archivos de contraseñas de los navegadores: «Login Data» es LOGIND~1.
+_SHORT = re.compile(r"\b(logind|locals|userda|logins|cookie)~\d|\.kdb\b")
+
+
 def _names(text: str) -> bool:
     low = text.casefold().replace("`", "")
-    return any(mark in low for mark in _marks())
+    return any(mark in low for mark in _marks()) or _SHORT.search(low) is not None
 
 
 def refusal(command: str, params: dict, where=None) -> str | None:

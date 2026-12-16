@@ -156,6 +156,19 @@
                                      IsClosable="False"
                                      IsOpen="False"
                                      Severity="Informational" />
+                            <!-- El token SDK va al móvil al terminar: solo si el dueño dice que es el suyo. -->
+                            <InfoBar x:Name="ConfirmPhoneBar"
+                                     Title="¿Es tu móvil?"
+                                     IsClosable="False"
+                                     IsOpen="False"
+                                     Severity="Warning">
+                                <StackPanel Margin="0,0,0,12" Orientation="Horizontal" Spacing="8">
+                                    <Button Click="OnPhoneIsMine"
+                                            Content="Sí, lo estoy vinculando yo"
+                                            Style="{StaticResource AccentButtonStyle}" />
+                                    <Button Click="OnPhoneIsNotMine" Content="No" />
+                                </StackPanel>
+                            </InfoBar>
                             <InfoBar x:Name="PairProblem"
                                      IsClosable="False"
                                      IsOpen="False"

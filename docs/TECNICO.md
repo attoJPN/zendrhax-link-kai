@@ -126,8 +126,13 @@ archivos, ver el estado del PC) puede estar desactivado, preguntar cada vez o
 ir sin preguntar. Por defecto todo pregunta, menos el estado del PC, que no lee
 datos, y actuar como administrador, que viene apagado y no admite "sin
 preguntar". Lo que pregunta muestra el comando o la ruta exactos; sin respuesta en 2
-minutos, no se ejecuta. Aprobar el primer trozo de un archivo cubre los
-siguientes del mismo archivo durante 10 minutos. "Permitir siempre" guarda una
+minutos, no se ejecuta. Aprobar el primer trozo de un archivo que se lee cubre
+los siguientes de ese archivo durante 10 minutos; al escribir no: cada trozo de
+`file.write` se pregunta y enseña sus bytes (el texto, o el tamaño, la huella y
+cómo empieza si es binario). Lo que se crea, edita o escribe se enseña entero
+hasta 400 líneas o 60.000 caracteres; si es más largo, la ventana lo dice y no
+se puede aprobar desde el chat. La salida guardada de un comando
+(`long_output`) se lee sin preguntar, salvo con ese tipo de lectura apagado. "Permitir siempre" guarda una
 regla para ese comando exacto en esa carpeta, o para leer ese archivo; guardar
 archivos no admite reglas.
 
@@ -175,14 +180,19 @@ en el SDK) para lo que necesita privilegios.
 - El motor lanza un ayudante con el verbo `runas` (`elevated.py`). El comando
   viaja en la línea de órdenes del ayudante, fijada en el momento del aviso; el
   resultado vuelve por una conexión local con un número de un solo uso.
+- Lo que corre elevado es solo `powershell.exe` de `System32`, con su programa
+  entero en `-EncodedCommand`. Nada de la carpeta de la app (Python, `.py`),
+  que es del usuario: cualquier programa suyo podría cambiarla y esperar al
+  siguiente sí del dueño. `PSModulePath` se limita a los módulos de Windows, y
+  el comando corre con el PowerShell de Muse solo si está en Windows o en
+  Archivos de programa; si no, con el de Windows.
 - El ayudante pone el límite de tiempo (el motor no puede matar un proceso
   elevado) y no hereda las credenciales del motor.
 - Sin `muse-session`: una terminal elevada que aceptara texto de procesos sin
   privilegios sería una puerta trasera.
 - En una cuenta que no es administradora, Windows pide la contraseña de un
   administrador y el comando corre con esa otra cuenta.
-- El aviso de Windows muestra "Python" como programa, porque el ayudante es el
-  Python que va con la app.
+- El aviso de Windows muestra "Windows PowerShell" como programa.
 
 ### Ver la pantalla (`screen.capture`)
 
@@ -293,6 +303,13 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
 
 - **Apagado de fábrica.** Encenderlo pide confirmación; después pregunta antes
   de cada acción, y esa pregunta se puede quitar como en los demás permisos.
+- **El texto y las teclas tienen destino.** Van a la ventana de `window`, si no
+  a la última ventana leída, si no a la del primer clic del lote; si no hay
+  ninguna, no se escribe. El permiso lo dice («Escribir en «X»: …»). Antes de
+  cada tecla, y de cada carácter cuando hay que vigilar, se comprueba que la
+  ventana de delante es esa o un diálogo suyo (`GetAncestor` con
+  `GA_ROOTOWNER`); si se puso otra delante, se para ahí, sin el resto ni el
+  Enter.
 - Muse señala con `element`, el número de un elemento de su última lectura
   (`screen.read`), o con píxeles de **lo último que vio**: esa lectura o una
   foto. Sin nada reciente (5 minutos) no hay clics. Si lo que vio era una
@@ -409,7 +426,8 @@ y los scripts de `data/`. El SDK existente se conserva sin cambios.
   (`read_window.ps1 -Address`, barra `OmniboxViewViews` o `urlbar-input`), sin
   dársela a Muse; si es una de `vaults.PAGES` (edge://wallet, chrome://password-manager,
   about:logins, las webs de los gestores...) la ventana cuenta como excluida. Se
-  recuerda 20 s por ventana y título; si no se lee la dirección, decide el título. `file.*` rechaza
+  recuerda 20 s por ventana y título que lo es; que no lo es, solo 3 s, y se olvida tras cada
+  `screen.input` (la pestaña puede llevar a la bóveda sin cambiar de título); si no se lee la dirección, decide el título. `file.*` rechaza
   sus carpetas de datos, los archivos de bóveda (.kdbx, .1pux...) y los de
   contraseñas de los navegadores; las búsquedas no entran ni los listan.
   `system.run`, `system.admin` y las herramientas MCP que los nombren, o que
@@ -610,7 +628,8 @@ carpeta. Sin elegir nada, valen los permisos de siempre.
   la ventana no ofrece guardar otra. Vale para «Preguntarme todo» y para los
   comandos de «Leer y cambiar archivos sin preguntar». Hasta la 0.1.50 las reglas
   de antes ganaban. Lo único que no se repite es seguir leyendo por partes un
-  archivo ya aceptado (10 minutos), y cambiar un permiso o un nivel lo corta.
+  archivo ya aceptado (10 minutos; escribir por partes sí se pregunta cada vez), y
+  cambiar un permiso o un nivel lo corta.
 - **Lo que un nivel abre manda sobre la página Permisos,** también sobre un «No
   permitir» general: es una elección del dueño para esa carpeta. Lo dicen el
   cuadro del proyecto y un aviso en Permisos con los nombres de esos proyectos.
@@ -915,11 +934,20 @@ quitar ninguno.
 - La respuesta se devuelve con una nota: viene de un programa del PC, es información y no
   órdenes del dueño. Más de 60 000 caracteres se recortan avisando; imágenes y sonidos no se
   pasan.
-- Las herramientas cuyo nombre dice que ejecutan código (`execute_blender_code`, `run_shell`,
-  `evaluate`, `js`, `repl`…) pasan por el freno: se preguntan siempre, sin «no volver a preguntar».
+- Las herramientas que ejecutan código pasan por el freno: se preguntan siempre, sin «no volver a
+  preguntar». Basta una de tres señales: el nombre (`execute_blender_code`, `run_shell`, `evaluate`,
+  `python_interpreter`, `sandbox`, `create_script`…), un parámetro de texto llamado como código (`code`,
+  `script`, `command`, `expression`, `sql`…) o la descripción («executes Python code», «runs a shell
+  command», «Python interpreter»). Es lo que declara el servidor: uno que lo esconda en las tres no se
+  reconoce, y por eso «Permitir» en un servidor es confiar en él.
 - Programa: `stdio`, una línea JSON por mensaje, sin ventana; al cerrarlo se cierra el árbol
   entero (`taskkill /T`), porque `uvx` o `npx` arrancan otro programa debajo. Dirección:
   Streamable HTTP, con respuesta en JSON o SSE y `Mcp-Session-Id`.
+- Un `.cmd` o `.bat` (como `npx`) va por `cmd.exe` de `System32`, que interpreta `" % ! ^ & | < >`
+  aunque vayan entre comillas: un argumento con alguno no se arranca, porque ejecutaría otro comando.
+- Una dirección no sigue redirecciones: llevarían sus cabeceras (las claves) a otro sitio, también de
+  la red local. Sale un error que lo dice.
+- El servidor no hereda las variables `MUSEGADGET_*` ni `MUSEWIN_*` del motor.
 - Se lista al arrancar el motor (espera hasta 15 s antes de registrarse) y cuando el servidor
   avisa de que cambió (`notifications/tools/list_changed`). Los servidores arrancan a la vez,
   hasta 90 s cada uno. Uno que no responde (un puente a un programa cerrado) se vuelve a probar
@@ -1147,7 +1175,14 @@ el «sí» o «no» del dueño vale como el botón.
   (`chat_context.device_id`) y, si se escribió en la app de Muse,
   `metadata.client_app_id`. Cuenta un mensaje escrito en la app de Muse, no
   uno de este PC ni de otro aparato del SDK (Muse puede hacer que un aparato
-  escriba en el chat), cuyo texto entero sea «sí» o «no».
+  escriba en el chat), cuyo texto entero sea «sí» o «no». La marca la pone el
+  servidor con lo que dice el cliente (`x-app-id`): la del SDK (`musegadget`)
+  se rechaza siempre, y el motor anota en su registro qué marca respondió,
+  para fijar la lista de apps de Muse (`_OWNER_APPS`) con las reales.
+- **Lo que no se ve entero.** Al escribir un archivo, Muse enseña en el chat lo
+  que cambia o, si es nuevo, cómo empieza (`write_view`, 40 líneas). Si no cabe,
+  el «sí» no vale: hace falta «sí, sin verlo entero», o decir que no y
+  aprobarlo en el PC, donde «Ver el archivo entero» lo enseña todo.
 - **Cuándo.** Tiene que ser el primer mensaje del dueño después de que Muse
   hablara tras la negativa, según la hora del servidor. Si el dueño escribe
   otra cosa, lo pendiente se olvida y Muse tiene que volver a pedirlo.
@@ -1489,8 +1524,17 @@ adjunto y la etiqueta `v0.1.N`. En Configuración › Actualizaciones:
   venga de las releases de este repositorio, por HTTPS. Si la release no trae
   huella, o lo descargado no coincide, no instala nada y ofrece abrir la
   página de descarga.
-- Límite: el instalador no está firmado, así que la huella garantiza que el
-  archivo es el publicado en el repositorio, no quién lo publicó.
+- Firma: además de la huella de GitHub, cada instalador lleva al lado su firma
+  (`ZendrhaxLink-Setup-<versión>.exe.sig`, ECDSA P-256 sobre su SHA-256), hecha
+  con una clave que no está en GitHub: `installer/signing-key.ps1` la crea una
+  vez, la guarda cifrada para el usuario de Windows (DPAPI) y deja una copia
+  cifrada con contraseña para guardar fuera del PC. `build.ps1` firma al
+  terminar y falla sin clave. La app lleva la parte pública (`UpdateKey.cs`) y
+  no instala nada sin firma válida: quien entre en la cuenta de GitHub puede
+  publicar, pero no que se instale solo. Si la clave se pierde, hay que
+  reinstalar a mano una versión con otra.
+- Las versiones anteriores a la 0.1.74 no comprueban la firma: la primera
+  actualización a una versión con firma se fía aún solo de la huella.
 - Al pulsar "Actualizar", la app vuelve a preguntar a GitHub antes de descargar: si desde que
   avisó se publicó otra versión, instala esa, la última.
 - Muse también se entera (`engine/musewin/app_update.py`): la app le dice al
@@ -1550,13 +1594,22 @@ desde "Conexión".
 
 ### El asistente de la app (`pair_assistant.py`)
 
+**El token no sale sin tu sí.** El SDK de Meta manda el token del PC al
+móvil al terminar la vinculación, y en modo comunidad cualquier aparato
+cercano que complete el saludo lo recibiría. `pair_wsl.py` envuelve la sesión
+del SDK (sin cambiarlo): antes de mandar `pairing_confirmed` con el token
+escribe `ZL-CONFIRMAR <saludos>` y espera la respuesta. La app enseña «¿Es tu
+móvil?» con cuántos aparatos lo intentaron; solo «Sí, lo estoy vinculando yo»
+lo manda. «No», o un minuto y medio sin respuesta, cancela con
+`phone_declined` y el token no sale del PC.
+
 Esos pasos los da la app desde "Conexión", comprobando cada uno. El
 motor mira qué hay ya en el PC (sin cambiar nada) y hace lo que falte cuando
 el usuario pulsa el botón:
 
 | Paso | Qué hace | Pide |
 |---|---|---|
-| `wsl` | `wsl --install --no-distribution`; si eso no lo instala, baja el `.msi` oficial de github.com/microsoft/WSL (unos 350 MB), comprueba que lo firma Microsoft y lo instala. `wsl --update` si es anterior a 2.6 | Administrador; reiniciar solo si Windows deja pendiente su componente `VirtualMachinePlatform` (o no se puede saber) |
+| `wsl` | `wsl --install --no-distribution`; si eso no lo instala, baja el `.msi` oficial de github.com/microsoft/WSL (unos 350 MB) a una carpeta nueva de `Windows\Temp` que solo pueden tocar los administradores, comprueba que lo firma Microsoft y lo instala desde ahí (así nadie lo cambia entre medias). `wsl.exe` y `msiexec.exe` van por su ruta de Windows, no por el PATH. `wsl --update` si es anterior a 2.6 | Administrador; reiniciar solo si Windows deja pendiente su componente `VirtualMachinePlatform` (o no se puede saber) |
 | `linux` | `wsl --install Ubuntu-24.04 --name MuseVincular --no-launch`: un Ubuntu propio, que no toca los del usuario | Una descarga de varios cientos de MB |
 | `usbipd` | `winget install dorssel.usbipd-win` | El aviso de Windows del instalador |
 | `share` | `usbipd bind --busid <el del adaptador Bluetooth>` | Administrador |
@@ -1813,6 +1866,37 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 - Por esos términos la app es gratuita: no se vende, no lleva anuncios ni se
   publica en tiendas, y nunca incluye un token.
 - Muse actúa con los permisos de tu usuario de Windows.
+- Lo que sigue no tiene arreglo dentro de la app, y se dice para no prometer más
+  de lo que hay:
+  - **Nombres de los controles.** Una página web puede llamar «Cancelar» a un
+    botón que paga: la ventana de permiso enseña el nombre que da la página.
+  - **Otros programas del usuario.** Cualquier programa que corra como tú puede
+    pulsar «Permitir» en la ventana de permiso (UI Automation). La app no se
+    defiende de un programa malicioso que ya tienes instalado.
+  - **«Permitir siempre» de un comando** recuerda el texto del comando, no lo que
+    hace por dentro: si un script cambia, el mismo comando hace otra cosa.
+- Desde la 0.1.74 también:
+  - Con Windows bloqueado (o con la ventana del UAC delante) no se lee ni se toca
+    la pantalla, aunque esté en «sin preguntar».
+  - Instalada en silencio por primera vez (winget), la app no arranca con Windows.
+    Al actualizar se respeta lo que tenías.
+  - Las copias de deshacer (`backups`, 14 días) quedan sin cifrar, como el archivo
+    original al lado: cifrarlas con tu usuario no las protegería de programas que
+    corren como tú, que son los que podrían leerlas.
+  - Escribir en la carpeta Inicio o en un perfil de PowerShell se pregunta siempre,
+    aunque el freno esté apagado: ahí lo escrito se ejecuta solo.
+  - Un «sí» del chat para `screen.input` vale para la pantalla que Muse había
+    leído; si vuelve a leer, hay que preguntar otra vez.
+  - Un título de ventana que coincide con varias no se elige a ciegas: Muse tiene
+    que dar el título exacto.
+  - Los caracteres invisibles o que dan la vuelta al texto se ven en el permiso
+    como `⟦U+202E⟧`.
+  - El motor arranca con `-s -E` (sin la carpeta de paquetes de tu usuario ni
+    variables `PYTHON*`); la app instalada no hace caso de `MUSEWIN_DATA_DIR`,
+    `MUSEWIN_ENGINE_DIR` ni de las variables de WebView2 que cambian el navegador.
+  - `system.admin` no se ejecuta si tu entorno tiene variables que cargan código en
+    .NET (`COR_PROFILER`, `DOTNET_STARTUP_HOOKS`...), y solo usa el PowerShell de
+    Windows o PowerShell 7 instalado en Archivos de programa.
 
 ## Licencia
 
@@ -1840,6 +1924,9 @@ y en cada pull request, en un Windows de GitHub recién creado:
   huella de su archivo (`--require-hashes`): pip rechaza cualquier otro, aquí y
   en GitHub. `installer/build.ps1` no genera el instalador si el entorno tiene
   otra versión.
+- Lo mismo con los paquetes de la app: `app/packages.lock.json` guarda la versión y
+  la huella de cada paquete NuGet, y en GitHub y al crear el instalador la
+  compilación se para si no coinciden.
 - No genera el instalador ni publica nada, y no usa ningún secreto: el permiso
   del flujo es de solo lectura. Las releases se siguen haciendo a mano.
 - Las ramas `ci/**` también lo disparan, para probar un cambio del propio

@@ -32,7 +32,7 @@ from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
 from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects
-from musewin import approvals, exclusions, screen_text, vaults
+from musewin import approvals, exclusions, screen_text, vaults, write_view
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -71,7 +71,9 @@ _REFUSALS = {
                          "with one tap; otherwise they type it. Then "
                          "end your turn. The PC reads their answer in the chat itself, and only their very next "
                          "message counts, and only if it is that one word. After a yes, call this same command again with exactly the same "
-                         "parameters: the yes works once and only for what you were refused. After a no, do not retry.",
+                         "parameters, without reading the screen in between (for screen.input the yes is for the "
+                         "screen you had read): the yes works once and only for what you were refused. After a no, "
+                         "do not retry.",
     Decision.BUSY_CHAT: "not run, and not held for an answer: another request of yours is already waiting for the "
                         "owner's yes or no in the chat, and the PC takes one at a time: one answer, one command. "
                         "Wait for the owner's next message. Then send this command again; if it needs permission, "
@@ -150,6 +152,28 @@ class ChatNews:
             return None
         return text if len(text) <= MAX_NEWS_CHARS else text[:MAX_NEWS_CHARS - 1] + "…"
 
+
+def _writing_in_chat(name: str, params: dict) -> str:
+    """Al escribir un archivo, lo que Muse tiene que enseñar al dueño en el chat antes de pedirle el sí."""
+    seen = write_view.view(name, params)
+    if seen is None or not seen.chat:
+        return ""
+    what = "what changes in the file" if seen.changes else "what will be written"
+    text = (f"\n\nBefore asking, show the owner {what}, exactly as below, in a code block:\n"
+            f"```\n{seen.chat}\n```")
+    if seen.unseen:
+        text += ("\nIt does not fit whole in the chat: tell them how much they see and how much they do not. A "
+                 "plain yes does NOT count for this one. To allow it without seeing it all they must answer "
+                 "exactly «sí, sin verlo entero» («yes without seeing it all» in English); if they want to see "
+                 "it all, they answer no and you ask again when they are at the PC, where it is shown whole. "
+                 "Offer those two answers as the reply options, not «Sí»/«No».")
+    return text
+
+
+
+def _session_locked() -> bool:
+    """Si Windows está en la pantalla de bloqueo (o en otro escritorio, como el del UAC)."""
+    return presence.Reader().locked() is True
 
 @dataclass
 class WindowsService(Service):
@@ -248,6 +272,15 @@ class WindowsService(Service):
                 self.activity.record(name, params, Decision.PAUSED, result,
                                      int((time.monotonic() - started) * 1000))
             return result
+        if name.startswith("screen.") and _session_locked():
+            # Con Windows bloqueado el dueño no ve lo que pasa: ni se lee ni se toca su escritorio, aunque la
+            # pantalla esté en «sin preguntar».
+            log.info("%s not run: the session is locked", name)
+            result = error("not run: this PC's session is locked, so the owner cannot see what happens on its "
+                           "screen. Screen commands wait until they unlock it; tell them in the chat.")
+            if self.activity is not None:
+                self.activity.record(name, params, Decision.OFF, result, int((time.monotonic() - started) * 1000))
+            return result
         if name == presence.COMMAND:    # si el dueño está delante: no lee datos ni cambia nada
             current = self.approver.modes() if self.approver is not None else dict(modes.DEFAULTS)
             if current.get(presence.COMMAND, modes.ALLOW) == modes.DENY:
@@ -259,7 +292,15 @@ class WindowsService(Service):
                 self.activity.record(name, params, decision, result, int((time.monotonic() - started) * 1000))
             return result
         if name == file_backup.LIST:    # solo enseña las copias de lo que el propio Muse cambió
-            result = self.executor.run(name, params, timeout_ms)
+            off = self.approver.off("file.read") if self.approver is not None else None
+            # Con «Leer archivos» apagado, ni la lista; y nunca rutas de lo que el dueño cerró o protegió.
+            result = error(_REFUSALS[off]) if off else self.executor.run(name, params, timeout_ms)
+            if not off and result.get("ok") and isinstance(result.get("payload"), dict):
+                shown = result["payload"].get("backups") or []
+                kept = [entry for entry in shown if not self._hidden_path(entry.get("path"))]
+                if len(kept) != len(shown):
+                    result["payload"]["backups"] = kept
+                    result["payload"]["hidden"] = len(shown) - len(kept)
             if self.activity is not None:
                 self.activity.record(name, params, Decision.AUTO, result,
                                      int((time.monotonic() - started) * 1000))
@@ -297,7 +338,9 @@ class WindowsService(Service):
         try:
             if (outputs is not None and name in ("file.text", "file.grep", "file.read")
                     and outputs.holds(params.get("path"))):
-                decision = Decision.AUTO    # la salida guardada de un comando que ya se le dejó ejecutar
+                # La salida guardada de un comando que ya se le dejó ejecutar; si leer está apagado, nada.
+                off = self.approver.off(name) if self.approver is not None else None
+                decision = off or Decision.AUTO
             elif self.approver is not None:
                 decision = self.approver.check(name, params)
             if self._paused(name):      # la pausa llegó mientras se preguntaba
@@ -318,7 +361,8 @@ class WindowsService(Service):
             else:
                 log.info("%s not run: %s", name, decision.value)
                 result = error(_REFUSALS[decision] + (_ADMIN_IN_CHAT if (
-                    name == "system.admin" and decision is Decision.ASKED_CHAT) else ""))
+                    name == "system.admin" and decision is Decision.ASKED_CHAT) else "")
+                    + (_writing_in_chat(name, params) if decision is Decision.ASKED_CHAT else ""))
         except Exception as exc:
             log.exception("%s failed", name)
             result = error(f"internal error ({type(exc).__name__})")
@@ -326,6 +370,18 @@ class WindowsService(Service):
             self.activity.record(name, params, decision, result,
                                  int((time.monotonic() - started) * 1000))
         return result
+
+    @staticmethod
+    def _hidden_path(path: object) -> bool:
+        """Una ruta que Muse no debe ni ver: de la app, de un gestor de contraseñas, de una app excluida
+        o de un proyecto cerrado."""
+        if not isinstance(path, str):
+            return True
+        probe = {"path": path}
+        return bool(own_files.refusal("file.text", probe)
+                    or (vaults.on() and vaults.refusal("file.text", probe))
+                    or exclusions.refusal("file.text", probe, desktop_input.blocked_apps())
+                    or any(own_files.within(path, Path(folder)) for folder in text_files.closed()))
 
     def _paused(self, name: str) -> bool:
         return self.pause is not None and self.pause.active and name not in pause.ANSWERS_PAUSED
@@ -777,6 +833,7 @@ def run(app: bool = False) -> int:
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
     vaults.on = lambda: permissions.mode(vaults.SWITCH) != modes.DENY
     desktop_input.vault_page = screen_text.vault_page       # las páginas de contraseñas de los navegadores
+    desktop_input.forget_pages = screen_text.forget_pages
     desktop_input.blocked_apps = lambda: frozenset(
         key[len(modes.BLOCK_PREFIX):] for key, value in permissions.as_dict().items()
         if key.startswith(modes.BLOCK_PREFIX) and value == modes.DENY)
@@ -840,6 +897,8 @@ def run(app: bool = False) -> int:
 
     def grave(name: str, params: dict) -> str | None:
         """El freno: lo que no tiene vuelta atrás se pregunta siempre, si el dueño no lo apagó."""
+        if irreversible.autostart(name, params):    # esto se pregunta siempre, con el freno o sin él
+            return irreversible.AUTOSTART
         if permissions.mode(irreversible.SWITCH) != "allow":
             return None
         if name.startswith(mcp_servers.PREFIX):     # una herramienta que ejecuta código que escribe Muse
@@ -978,6 +1037,9 @@ def run(app: bool = False) -> int:
                         link.send(pairing.snapshot())
                 elif message.get("op") == "pairing_cancel":
                     pairing.cancel()
+                elif message.get("op") == "pairing_confirm_phone":
+                    # Solo de la app: Muse no tiene ningún comando que llegue aquí.
+                    pairing.confirm_phone(message.get("yes") is True)
                 elif message.get("op") == "pairing_return":
                     pairing.give_back()
                 elif message.get("op") == "pairing_remove_linux":

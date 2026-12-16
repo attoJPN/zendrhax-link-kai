@@ -11,6 +11,11 @@ static void Check(bool condition, string label)
 var data = "sample"u8.ToArray();
 var digest = "sha256:" + Convert.ToHexString(SHA256.HashData(data));
 const string expected = "ZendrhaxLink-Setup-0.1.35.exe";
+using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+var testKey = Convert.ToBase64String(signer.ExportSubjectPublicKeyInfo());
+string Sign(ECDsa key, string name, byte[] bytes) =>
+    Convert.ToBase64String(key.SignData(Updater.SignedText(name, SHA256.HashData(bytes)), HashAlgorithmName.SHA256));
+var goodSignature = Sign(signer, expected, data);
 object Asset(string name = expected, string tag = "v0.1.35", bool hash = true) => new
 {
     name,
@@ -18,9 +23,27 @@ object Asset(string name = expected, string tag = "v0.1.35", bool hash = true) =
     size = data.Length,
     digest = hash ? digest : null
 };
+object SignatureAsset(string tag = "v0.1.35") => new
+{
+    name = expected + ".sig",
+    browser_download_url = $"https://github.com/{Updater.Repository}/releases/download/{tag}/{expected}.sig",
+    size = 88,
+};
 Release Parse(params object[] assets) => Updater.Parse(JsonSerializer.Serialize(new { tag_name = "v0.1.35", assets }))!;
-var release = Parse(Asset());
-Check(release.CanInstall, "versión coherente");
+var release = Parse(Asset(), SignatureAsset());
+Check(release.CanInstall, "versión coherente y firmada");
+Check(!Parse(Asset()).CanInstall, "exige firma");
+Check(!Parse(Asset(), SignatureAsset("v0.1.30")).CanInstall, "rechaza firma de otra ruta");
+Check(Updater.Signed(expected, SHA256.HashData(data), goodSignature, testKey), "firma buena se acepta");
+Check(!Updater.Signed(expected, SHA256.HashData("otro"u8.ToArray()), goodSignature, testKey), "firma de otro archivo se rechaza");
+Check(!Updater.Signed("ZendrhaxLink-Setup-9.9.9.exe", SHA256.HashData(data), goodSignature, testKey),
+      "una versión vieja firmada no pasa por nueva");
+using (var stranger = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+{
+    var forged = Sign(stranger, expected, data);
+    Check(!Updater.Signed(expected, SHA256.HashData(data), forged, testKey), "firma con otra clave se rechaza");
+}
+Check(!Updater.Signed(expected, SHA256.HashData(data), "no-es-base64", testKey), "firma rota se rechaza");
 Check(!Parse(Asset("ZendrhaxLink-Setup-0.1.32.exe")).CanInstall, "rechaza versión cruzada");
 Check(!Parse(Asset(tag: "v0.1.30")).CanInstall, "rechaza ruta distinta");
 Check(!Parse(Asset(), Asset()).CanInstall, "rechaza duplicados");
@@ -31,7 +54,7 @@ try
     using var stalled = new HttpClient(new FakeHandler(new StalledStream()));
     try
     {
-        await Updater.DownloadAsync(release, stalled, temp.FullName, TimeSpan.FromMilliseconds(100))
+        await Updater.DownloadAsync(release, stalled, temp.FullName, TimeSpan.FromMilliseconds(100), testKey)
             .WaitAsync(TimeSpan.FromSeconds(5));
         throw new Exception("descarga sin límite");
     }
@@ -39,9 +62,25 @@ try
     {
         Check(!temp.GetFiles().Any(), "inactividad cancela y retira el parcial");
     }
-    using var client = new HttpClient(new FakeHandler(new MemoryStream(data)));
-    var target = await Updater.DownloadAsync(release, client, temp.FullName, TimeSpan.FromSeconds(3));
-    Check(File.ReadAllBytes(target).SequenceEqual(data), "descarga simulada íntegra");
+    using var client = new HttpClient(new RoutedHandler(uri => new MemoryStream(
+        uri.AbsolutePath.EndsWith(".sig") ? System.Text.Encoding.ASCII.GetBytes(goodSignature) : data)));
+    var target = await Updater.DownloadAsync(release, client, temp.FullName, TimeSpan.FromSeconds(3), testKey);
+    Check(File.ReadAllBytes(target).SequenceEqual(data), "descarga simulada íntegra y firmada");
+    using (var forger = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+    {
+        var forged = Sign(forger, expected, data);
+        using var evil = new HttpClient(new RoutedHandler(uri => new MemoryStream(
+            uri.AbsolutePath.EndsWith(".sig") ? System.Text.Encoding.ASCII.GetBytes(forged) : data)));
+        try
+        {
+            await Updater.DownloadAsync(release, evil, temp.FullName, TimeSpan.FromSeconds(3), testKey);
+            throw new Exception("instaló algo firmado con otra clave");
+        }
+        catch (InvalidDataException)
+        {
+            Check(!File.Exists(Path.Combine(temp.FullName, expected)), "firma ajena: no se instala y se borra");
+        }
+    }
     var history = Path.Combine(temp.FullName, "activity.jsonl");
     File.WriteAllLines(history, Enumerable.Range(0, 100000).Select(i =>
         JsonSerializer.Serialize(new { command = "file.edit", summary = i.ToString(), backup = "aa1020" })));

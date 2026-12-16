@@ -191,6 +191,8 @@ function WantsStartup: Boolean;
 begin
   if WizardSilent and Upgrading then
     Result := HadStartup
+  else if WizardSilent then
+    Result := False     { instalación silenciosa nueva (winget): nadie eligió arrancar con Windows }
   else
     Result := WizardIsTaskSelected('startup');
 end;

@@ -72,11 +72,16 @@ AWAKE_S = 3600              # lo más que se mantiene despierto el Linux de vinc
 # Instalar WSL como administrador. El wsl.exe que trae Windows a veces solo dice que no está
 # instalado (visto el 2026-12-11 en un PC nuevo, lanzado sin ventana): si no lo instala él, se
 # baja el instalador oficial de Microsoft, se comprueba su firma y se instala. Sin comillas dobles.
+# Se baja a una carpeta nueva que solo pueden tocar los administradores: en la del usuario, otro
+# programa suyo podría cambiar el archivo entre la comprobación y la instalación. Los programas de
+# Windows van por su ruta, no por el PATH, que es del usuario.
 WSL_RELEASE = "https://api.github.com/repos/microsoft/WSL/releases/latest"
 _INSTALL_WSL = r"""
 $ProgressPreference = 'SilentlyContinue'
-$real = Join-Path $env:ProgramFiles 'WSL\wsl.exe'
-if (-not (Test-Path $real)) { wsl.exe --install --no-distribution }
+$windows = [Environment]::GetFolderPath('Windows')
+$system = [Environment]::GetFolderPath('System')
+$real = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'WSL\wsl.exe'
+if (-not (Test-Path $real)) { & (Join-Path $system 'wsl.exe') --install --no-distribution }
 if (-not (Test-Path $real)) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
@@ -84,15 +89,26 @@ if (-not (Test-Path $real)) {
         Where-Object { $_.name -like ('wsl.*.' + $arch + '.msi') } | Select-Object -First 1
     if (-not $asset) { 'No hay instalador de WSL para este equipo.'; exit 21 }
     'Descargando ' + $asset.name + ' de github.com/microsoft/WSL (' + [int]($asset.size / 1MB) + ' MB)'
-    $msi = Join-Path $env:TEMP $asset.name
-    Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $msi
-    $signed = Get-AuthenticodeSignature $msi
-    if ($signed.Status -ne 'Valid' -or $signed.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
-        Remove-Item $msi -Force
-        'El instalador de WSL descargado no lleva la firma de Microsoft: no se instala.'; exit 22
+    $box = Join-Path $windows ('Temp\zendrhax-wsl-' + [guid]::NewGuid().ToString('N'))
+    $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in 'S-1-5-32-544', 'S-1-5-18') {
+        $who = New-Object Security.Principal.SecurityIdentifier $sid
+        $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($who, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
     }
-    $done = Start-Process msiexec.exe -Wait -PassThru -ArgumentList ('/i ' + [char]34 + $msi + [char]34 + ' /quiet /norestart')
-    Remove-Item $msi -Force -ErrorAction SilentlyContinue
+    $folder = New-Object IO.DirectoryInfo $box
+    if ($PSVersionTable.PSEdition -eq 'Core') { [IO.FileSystemAclExtensions]::Create($folder, $acl) } else { $folder.Create($acl) }
+    try {
+        $msi = Join-Path $box $asset.name
+        Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $msi
+        $signed = Get-AuthenticodeSignature $msi
+        if ($signed.Status -ne 'Valid' -or $signed.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            'El instalador de WSL descargado no lleva la firma de Microsoft: no se instala.'; exit 22
+        }
+        $done = Start-Process (Join-Path $system 'msiexec.exe') -Wait -PassThru -ArgumentList ('/i ' + [char]34 + $msi + [char]34 + ' /quiet /norestart')
+    } finally {
+        Remove-Item $box -Recurse -Force -ErrorAction SilentlyContinue
+    }
     'Instalador de WSL: codigo ' + $done.ExitCode
 }
 if (-not (Test-Path $real)) { 'WSL sigue sin instalarse.'; exit 23 }
@@ -157,6 +173,8 @@ _BUSID = re.compile(r"\d+-\d+(\.\d+)*\Z")
 _VID_PID = re.compile(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", re.IGNORECASE)
 _OPEN = re.compile(r"como (MuseGadget[\w-]*)")
 _RESULT = re.compile(r"Resultado: (\w+)")
+_ASK = re.compile(r"^ZL-CONFIRMAR (\d+)")         # pair_wsl.py: el token espera el sí del dueño
+CONFIRM_TIMEOUT_S = 85
 _CONTROL = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f]")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -236,7 +254,8 @@ class Tools:
         return done.returncode, _text(done.stdout + done.stderr)
 
     def stream(self, argv: list[str], timeout_s: float, on_line: Callable[[str], None],
-               stop: threading.Event, secret: dict[str, str] | None = None) -> int:
+               stop: threading.Event, secret: dict[str, str] | None = None,
+               answer: Callable[[str], str | None] | None = None) -> int:
         """Como ``run``, pero entrega cada línea según sale. ``Stopped`` si el dueño cancela.
 
         ``secret``: variables de entorno solo para ese programa, que WSL pasa al Linux (``WSLENV``): ni en la
@@ -248,7 +267,8 @@ class Tools:
             env["WSLENV"] = ":".join(filter(None, [env.get("WSLENV", ""), *(f"{name}/u" for name in secret)]))
         try:
             child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     stdin=subprocess.DEVNULL, env=env, creationflags=_NO_WINDOW)
+                                     stdin=subprocess.PIPE if answer else subprocess.DEVNULL,
+                                     env=env, creationflags=_NO_WINDOW)
         except OSError as exc:
             on_line(f"{argv[0]}: {exc}")
             return -1
@@ -278,6 +298,11 @@ class Tools:
                 line = _clean(_text(raw))
                 if any(char.isalnum() for char in line):    # sin las barras de progreso
                     on_line(line)
+                reply = answer(line) if answer else None
+                if reply is not None:
+                    with contextlib.suppress(OSError, ValueError):
+                        child.stdin.write(reply.encode("ascii") + b"\n")
+                        child.stdin.flush()
             if not ended and (stop.is_set() or time.monotonic() > deadline):
                 subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"], capture_output=True,
                                creationflags=_NO_WINDOW)
@@ -404,6 +429,9 @@ class Assistant:
         self._running: str | None = None
         self._failed: str | None = None
         self._stage: str | None = None
+        self._confirm: bool | None = None       # «¿es tu móvil?»: lo que respondió el dueño
+        self._confirmed = threading.Event()
+        self._hellos = 0
         self._problem: dict | None = None
         self._closing = False
         self._ready = False
@@ -443,7 +471,7 @@ class Assistant:
             "known": self._facts is not None,
             "steps": [{"id": step, "state": self._state(step)} for step in STEPS],
             "busy": self._busy, "stage": self._stage, "ready": self._ready, "problem": self._problem,
-            "phone_name": self._phone_name, "adapter": adapter.get("name") or "",
+            "phone_name": self._phone_name, "adapter": adapter.get("name") or "", "hellos": self._hellos,
             "restart": self._restart, "bluetooth": self._bluetooth, "linux": bool(facts.get("linux")),
             "wsl_current": bool(facts.get("wsl", {}).get("current")), "vm": facts.get("vm", {}).get("cause", ""),
             "paired": bool(facts.get("paired")), "just_paired": self._just_paired,
@@ -630,6 +658,34 @@ class Assistant:
         if self._marker() is None:
             return (self.folder / COPY).exists() and self._begin_task(self._clean_linux)
         return self._begin_task(self._return_now)
+
+    def _ask_owner(self, line: str) -> str | None:
+        """El token está a punto de ir al móvil: solo con el sí del dueño en la app. Sin él, no sale."""
+        asked = _ASK.match(line)
+        if asked is None:
+            return None
+        with self._lock:
+            self._confirm, self._hellos = None, int(asked.group(1))
+            self._stage = "confirm_phone"
+        self._emit()
+        deadline = time.monotonic() + CONFIRM_TIMEOUT_S
+        while self._confirm is None and not self._stop.is_set() and time.monotonic() < deadline:
+            self._confirmed.wait(0.2)
+        yes = self._confirm is True and not self._stop.is_set()
+        log.info("pairing assistant: the owner %s sending the token to the phone (%d hello(s))",
+                 "allowed" if yes else "did not allow", self._hellos)
+        with self._lock:
+            self._stage, self._confirm = "phone", None
+            self._confirmed.clear()
+        self._emit()
+        return "si" if yes else "no"
+
+    def confirm_phone(self, yes: bool) -> None:
+        """La respuesta del dueño a «¿es tu móvil?», desde la app."""
+        with self._lock:
+            if self._stage == "confirm_phone":
+                self._confirm = bool(yes)
+                self._confirmed.set()
 
     def cancel(self, closing: bool = False) -> None:
         """``closing``: la app se está cerrando; no es momento de que Windows pida permisos."""
@@ -974,7 +1030,9 @@ class Assistant:
             self._stage = "phone"
             self._emit()
             code = self.tools.stream(self._in_linux("sh", pair, state, *(["--force"] if force else [])), 900,
-                                     on_line, self._stop, self._token_for_linux())
+                                     on_line, self._stop, self._token_for_linux(), self._ask_owner)
+            if outcome == "declined":
+                raise Problem("phone_declined")
             if outcome == "invalid_sdk_token":
                 raise Problem("invalid_token")
             if outcome == "window_closed":

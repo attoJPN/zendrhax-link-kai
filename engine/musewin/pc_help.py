@@ -145,7 +145,9 @@ How approvals work on this PC.
   project, formatting or wiping a disk, boot settings, deleting registry keys, uninstalling
   programs, deleting a user account, emptying the Recycle Bin, and `git reset --hard`,
   `git clean -f` or a forced `git push`, and MCP tools that run code you write inside their
-  program (like `execute_blender_code`). Say in `reason` what will be lost. Take the way
+  program (like `execute_blender_code`). Writing a file into the Startup folder or a PowerShell
+  profile is always asked too, even with that off: it would run by itself later. Say in
+  `reason` what will be lost. Take the way
   back when there is one; sending a folder to the Recycle Bin is not asked:
   `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($folder, 'OnlyErrorDialogs', 'SendToRecycleBin')`
   (`DeleteFile` for one file). Never reword a command to get past the question.
@@ -461,6 +463,8 @@ def _overview(state: State) -> str:
         if state.modes.get("pause.terminals") == modes.ALLOW:
             lines[-2] += (" The owner chose to close your muse-session terminals when pausing: they are gone, "
                           "with whatever was running in them.")
+        # En pausa, nada de cómo está el PC: ni permisos, ni proyectos, ni lo último que hizo.
+        return "\n".join([*lines, WORKING]).strip()
     lines += [WORKING, ""]
     if state.commands:
         lines += [
@@ -619,6 +623,10 @@ def answer(params: dict, state: State) -> dict:
     if not isinstance(topic, str) or topic.strip().lower() not in TOPICS:
         return error("unknown topic; topics: " + ", ".join(TOPICS) + ". Call device.help without a topic for the overview.")
     name = topic.strip().lower()
+    if state.paused and name in ("done", "projects"):
+        return ok({"format": "markdown", "topic": name, "topics": list(TOPICS), "paused": True,
+                   "text": "PAUSED: the owner has paused Zendrhax Link on this PC; this topic tells nothing until "
+                           "they resume it."})
     if name == "done":      # lo que el PC anotó, no lo que Muse recuerda
         recent = getattr(state.done, "recent", None)
         entries = recent(DONE_COUNT, _yours) if recent is not None else []

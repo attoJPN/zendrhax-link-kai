@@ -24,7 +24,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import subprocess
 import threading
 from pathlib import Path
 
@@ -36,7 +35,6 @@ MAX_PROJECTS = 40
 MAX_NAME_CHARS = 60
 MAX_NOTE_CHARS = 600
 NOTES_FILES = ("AGENTS.md", "CLAUDE.md")    # el primero que exista; si no hay, Muse crea AGENTS.md
-GIT_TIMEOUT_S = 6
 
 TOPIC = """\
 Projects: the folders the owner works in, listed by them in the app (Projects page).
@@ -240,35 +238,41 @@ class Projects:
         return "\n".join(lines)
 
 
-def git_state(folder: str) -> str:
-    """La rama y si hay cambios sin confirmar, en una frase. Nunca lanza."""
+def _git_dir(folder: str) -> str | None:
+    """La carpeta ``.git`` del proyecto (o la de su worktree, si ``.git`` es un archivo ``gitdir:``)."""
+    dot = os.path.join(folder, ".git")
+    if os.path.isdir(dot):
+        return dot
     try:
-        done = subprocess.run(
-            ["git", "-C", folder, "status", "--porcelain=v1", "--branch"],
-            capture_output=True, timeout=GIT_TIMEOUT_S, stdin=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"})
-    except FileNotFoundError:
-        return "git is not installed on this PC"
-    except subprocess.TimeoutExpired:
-        return "git took too long to answer here; run `git status` yourself"
+        with open(dot, encoding="utf-8", errors="replace") as file:
+            line = file.read(4096).strip()
+    except OSError:
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    target = line[len("gitdir:"):].strip()
+    target = target if os.path.isabs(target) else os.path.join(folder, target)
+    return target if os.path.isdir(target) else None
+
+
+def git_state(folder: str) -> str:
+    """La rama, leída del archivo ``HEAD``. Nunca lanza.
+
+    No ejecuta git: ``git status`` en una carpeta donde Muse puede escribir ejecutaría lo que ponga en
+    ``.git/config`` (``core.fsmonitor``, filtros), sin preguntar, aunque los comandos estén en Preguntar.
+    Para ver los cambios, Muse ejecuta ``git status`` él mismo, con su permiso de comandos."""
+    where = _git_dir(folder)
+    if where is None:
+        return "not a git repository"
+    try:
+        with open(os.path.join(where, "HEAD"), encoding="utf-8", errors="replace") as file:
+            head = file.read(4096).strip()
     except OSError:
         return "could not be checked"
-    text = done.stdout.decode("utf-8", errors="replace")
-    if done.returncode != 0:
-        problem = done.stderr.decode("utf-8", errors="replace").lower()
-        return ("not a git repository" if "not a git repository" in problem
-                else "could not be checked; run `git status` yourself")
-    lines = text.splitlines()
-    head = lines[0][3:] if lines and lines[0].startswith("## ") else ""
-    branch = head.split("...")[0] if head else "unknown"
-    if branch.startswith("No commits yet on "):
-        branch = branch[len("No commits yet on "):] + " (no commits yet)"
-    elif branch.startswith("HEAD (no branch)"):
+    if head.startswith("ref: refs/heads/"):
+        branch = head[len("ref: refs/heads/"):]
+    elif head.startswith("ref: "):
+        branch = head[len("ref: "):]
+    else:
         branch = "no branch (detached)"
-    extra = head[head.index("["):] if "[" in head else ""
-    changed = [line for line in lines[1:] if line.strip()]
-    untracked = sum(1 for line in changed if line.startswith("??"))
-    state = ("clean, nothing uncommitted" if not changed else
-             f"{len(changed) - untracked} changed and {untracked} new files not committed")
-    return f"branch {branch}{' ' + extra if extra else ''}; {state}"
+    return f"branch {branch}; for uncommitted changes run `git status` yourself"
