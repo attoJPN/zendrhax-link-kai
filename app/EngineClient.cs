@@ -389,6 +389,34 @@ public sealed class PairingState
     public string Running => StepIds.FirstOrDefault(id => Step(id) == "running") ?? "";
 }
 
+/// <summary>«Volver a vincular» con el PC ya vinculado: el asistente sigue abierto hasta que se vincule otra vez.</summary>
+/// Estar vinculado no basta para cerrarlo: ya lo estaba al pulsar el botón.
+public sealed class PairAgain
+{
+    private bool _tried;        // este intento llegó al paso de vincular
+
+    public bool Open { get; private set; }
+
+    public void Start() => (Open, _tried) = (true, false);
+
+    /// <summary>El dueño pulsó el botón del asistente: lo de un intento anterior no cuenta para este.</summary>
+    public void Act() => _tried = false;
+
+    public void Close() => (Open, _tried) = (false, false);
+
+    public void See(PairingState pairing, bool paired)
+    {
+        if (pairing.Busy)
+        {
+            _tried |= pairing.Running == "pair";
+        }
+        else if (_tried && paired && pairing.Bluetooth == "ok" && pairing.Problem is "" or "cleanup_failed")
+        {
+            Close();            // vinculado y sin nada a medias: vuelve la vista de «listo»
+        }
+    }
+}
+
 /// <summary>Un servidor MCP que el dueño añadió: sus herramientas son comandos de Muse, con su interruptor.</summary>
 public sealed class McpServer
 {

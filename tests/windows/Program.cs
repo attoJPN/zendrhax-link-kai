@@ -120,6 +120,31 @@ Check(pairing.ReturnState(false) == "running", "devolución de Bluetooth en curs
 var paired = new PairingState { Known = true, Steps = new Dictionary<string,string> { ["pair"] = "done" } };
 Check(paired.ReturnState(false) == "done" && paired.ReturnState(true) == "todo", "nueva vinculación reinicia la devolución");
 Check(new PairingState { Known = true, Bluetooth = "unknown" }.ReturnState(false) == "failed", "adaptador sin verificar");
+// «Volver a vincular» con el PC ya vinculado: el asistente no se cierra solo hasta vincular otra vez.
+var pairSteps = new Dictionary<string, string> { ["wsl"] = "done", ["pair"] = "done" };
+var restPair = new PairingState { Known = true, Steps = pairSteps };
+var runPair = new PairingState { Known = true, Busy = true, Steps = new Dictionary<string, string> { ["pair"] = "running" } };
+var failedPair = new PairingState { Known = true, Steps = pairSteps, Problem = "window_closed" };
+var again = new PairAgain();
+again.See(restPair, true);
+Check(!again.Open, "vincular otra vez: cerrado de entrada");
+again.Start();
+again.See(restPair, true);
+Check(again.Open, "vincular otra vez: el botón abre el asistente aunque ya esté vinculado");
+again.Act();
+again.See(new PairingState { Known = true, Busy = true, Steps = new Dictionary<string, string> { ["linux"] = "running" } }, true);
+again.See(restPair, true);
+Check(again.Open, "vincular otra vez: preparar el PC no lo cierra");
+again.Act();
+again.See(runPair, true);
+again.See(failedPair, true);
+Check(again.Open, "vincular otra vez: si falla, sigue abierto");
+again.Act();
+again.See(restPair, true);
+Check(again.Open, "vincular otra vez: lo de un intento fallido no cuenta");
+again.See(runPair, true);
+again.See(restPair, true);
+Check(!again.Open, "vincular otra vez: al terminar bien, vuelve la vista de listo");
 Check(new PairingState { Known = true, Problem = "unshare_failed" }.ReturnState(false) == "failed", "compartición pendiente");
 
 var engine = new EngineClient(new());

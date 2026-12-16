@@ -21,7 +21,7 @@ public sealed partial class SetupView : UserControl
     private bool _savingToken;
     private bool _checking;
     private string _pairProblem = "";
-    private bool _again;            // ya vinculado, pero el dueño quiere vincular otra vez
+    private readonly PairAgain _again = new();     // ya vinculado, pero el dueño quiere vincular otra vez
     private bool _asked;            // el dueño ya pulsó algo: los problemas que salgan son de ahora
 
     public SetupView()
@@ -69,11 +69,8 @@ public sealed partial class SetupView : UserControl
         // Paso 2
         var pairing = _engine.Pairing;
         var done = _engine.Paired;
-        if (done && !pairing.Busy && pairing.Bluetooth == "ok" && pairing.Problem is "" or "cleanup_failed")
-        {
-            _again = false;     // vinculado y sin nada a medias: vuelve la vista de «listo»
-        }
-        var assistant = pairing.Problem is "linux_identity" || !done || _again || pairing.Busy || pairing.Bluetooth != "ok";
+        _again.See(pairing, done);
+        var assistant = pairing.Problem is "linux_identity" || !done || _again.Open || pairing.Busy || pairing.Bluetooth != "ok";
         Badge(PairBadge, PairBadgeText, "2", done);
         PairDonePanel.Visibility = ShowIf(ready && !assistant);
         PairIdlePanel.Visibility = ShowIf(ready && assistant);
@@ -157,7 +154,7 @@ public sealed partial class SetupView : UserControl
         GuideButton.Visibility = ShowIf(Paths.PairingGuide() is not null && !pairing.Busy);
         CheckButton.Visibility = ShowIf(!_engine.Paired && !pairing.Busy);
         CheckButton.IsEnabled = !_checking;
-        BackLink.Visibility = ShowIf(_engine.Paired && _again && !pairing.Busy && pairing.Bluetooth == "ok");
+        BackLink.Visibility = ShowIf(_engine.Paired && _again.Open && !pairing.Busy && pairing.Bluetooth == "ok");
     }
 
     /// <summary>Una barra cerrada tampoco ocupa su hueco entre las demás.</summary>
@@ -173,9 +170,9 @@ public sealed partial class SetupView : UserControl
         foreach (var id in PairingState.StepIds.Append("return"))
         {
             // La devolución forma parte de «pair» en el motor. No inferir éxito solo por estar vinculado.
-            var state = id == "return" ? pairing.ReturnState(_again)
+            var state = id == "return" ? pairing.ReturnState(_again.Open)
                 : pairing.Known ? pairing.Step(id) : "todo";
-            if (id == "pair" && _again && state == "done")
+            if (id == "pair" && _again.Open && state == "done")
             {
                 state = "todo";         // vincular otra vez: este paso está por hacer
             }
@@ -312,6 +309,7 @@ public sealed partial class SetupView : UserControl
         var pairing = _engine.Pairing;
         _pairProblem = "";
         _asked = true;
+        _again.Act();
         if (!pairing.Prepared)
         {
             _engine.StartPairing(lend: false, force: false);     // se para antes de prestar el Bluetooth
@@ -319,7 +317,7 @@ public sealed partial class SetupView : UserControl
         }
         if (await ConfirmLending())
         {
-            _engine.StartPairing(lend: true, force: _again);
+            _engine.StartPairing(lend: true, force: _again.Open);
         }
     }
 
@@ -358,7 +356,7 @@ public sealed partial class SetupView : UserControl
 
     private void OnPairAgain(object sender, RoutedEventArgs e)
     {
-        _again = true;
+        _again.Start();
         _asked = false;
         _pairProblem = "";
         _engine.RefreshPairing();
@@ -367,7 +365,7 @@ public sealed partial class SetupView : UserControl
 
     private void OnBackFromPairing(object sender, RoutedEventArgs e)
     {
-        _again = false;
+        _again.Close();
         Show();
     }
 
