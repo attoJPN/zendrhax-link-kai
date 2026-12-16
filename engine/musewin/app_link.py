@@ -22,7 +22,7 @@ Del motor a la app:
   "removed", "size_before", "size_now"}``: una copia frente al archivo de ahora
   (``Backups.compare``). ``{"event": "backup_restored", "asked": id, "ok", "code", "path",
   "removed"}``: cómo acabó el deshacer del dueño.
-- ``{"event": "setup", "has_token", "paired", "node_id", "ble_name", "advertised_name"}``:
+- ``{"event": "setup", "has_token", "paired", "node_id", "ble_name", "advertised_name"[, "renewed"]}``:
   qué falta para que el PC esté listo; al arrancar y cuando cambia.
 - ``{"event": "token", "ok", "problem"}``: resultado de guardar el token SDK.
 - ``{"event": "pairing", "known", "steps": [{"id", "state"}], "busy", "stage", "ready", "problem",

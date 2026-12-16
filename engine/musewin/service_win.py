@@ -978,7 +978,8 @@ def run(app: bool = False) -> int:
             paired=lambda: secret_store.has_pairing(config),
             on_change=link.send,
             on_log=lambda lines: link.send({"event": "pairing_log", "lines": lines}),
-            on_paired=lambda: link.send(first_setup.state(identity)))
+            # «renewed»: aunque ya estuviera vinculado, la conexión abierta es de la vinculación anterior.
+            on_paired=lambda: link.send({**first_setup.state(identity), "renewed": True}))
 
     doctor = diagnosis.Diagnosis(
         journal, token_problem=first_setup.token_problem, paused=lambda: brake.active,

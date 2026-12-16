@@ -600,6 +600,7 @@ public sealed class EngineClient
     private Process? _process;
     private volatile bool _stopping;
     private bool _restartPending;
+    internal bool RestartPending => _restartPending;
     private string? _permissionRequest;
     private bool _permissionTimedOut;
     private (string Command, string Mode)? _failedChange;
@@ -998,9 +999,9 @@ public sealed class EngineClient
                     BleName = ActivityEntry.Text(message, "ble_name");
                     AdvertisedName = ActivityEntry.Text(message, "advertised_name");
                     SetupChanged?.Invoke();
-                    if (known && wasPaired != Paired)
+                    if (known && (wasPaired != Paired || Flag(message, "renewed")))
                     {
-                        // Recién vinculado o desvinculado: el motor empieza de cero con lo que hay ahora.
+                        // Vinculado (también otra vez) o desvinculado: el motor empieza de cero con lo que hay ahora.
                         Restart();
                     }
                     break;

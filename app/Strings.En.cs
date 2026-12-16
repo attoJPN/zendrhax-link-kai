@@ -177,8 +177,8 @@ internal static class Strings
         ["Sí, lo estoy vinculando yo"] = "Yes, I am pairing it",
         ["¿Tu móvil enseña este código?"] = "Does your phone show this code?",
         ["Sí, es el mismo"] = "Yes, it is the same",
-        ["Tu móvil debe enseñar ahora este mismo código. Si coincide, acéptalo aquí y en el móvil: tienes unos 25 segundos. Si es otro, o tu móvil no enseña ninguno, di que no."] =
-            "Your phone must be showing this same code right now. If it matches, accept it here and on the phone: you have about 25 seconds. If it is different, or your phone shows none, say no.",
+        ["Tu móvil debe enseñar ahora este mismo código. Si coincide, acéptalo primero aquí y luego en el móvil: tienes unos 25 segundos. Si es otro, o tu móvil no enseña ninguno, di que no."] =
+            "Your phone must be showing this same code right now. If it matches, accept it here first and then on the phone: you have about 25 seconds. If it is different, or your phone shows none, say no.",
         ["Un móvil que ya vinculaste antes con un código quiere volver a vincularse. Si dices que sí, recibe tu token de Muse. Di que sí solo si lo estás haciendo tú ahora."] =
             "A phone you paired before with a code wants to pair again. If you say yes, it receives your Muse token. Say yes only if you are doing it right now.",
         ["Esperando tu respuesta: ¿es tu móvil?"] = "Waiting for your answer: is it your phone?",

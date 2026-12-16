@@ -122,7 +122,7 @@ public sealed partial class SetupView : UserControl
         ConfirmPhoneBar.Title = _phoneCode.Length > 0 ? Loc.T("¿Tu móvil enseña este código?") : Loc.T("¿Es tu móvil?");
         PhoneIsMineButton.Content = _phoneCode.Length > 0 ? Loc.T("Sí, es el mismo") : Loc.T("Sí, lo estoy vinculando yo");
         ConfirmPhoneBar.Message = _phoneCode.Length > 0
-            ? Loc.T("Tu móvil debe enseñar ahora este mismo código. Si coincide, acéptalo aquí y en el móvil: tienes unos 25 segundos. Si es otro, o tu móvil no enseña ninguno, di que no.")
+            ? Loc.T("Tu móvil debe enseñar ahora este mismo código. Si coincide, acéptalo primero aquí y luego en el móvil: tienes unos 25 segundos. Si es otro, o tu móvil no enseña ninguno, di que no.")
             : Loc.T("Un móvil que ya vinculaste antes con un código quiere volver a vincularse. Si dices que sí, recibe tu token de Muse. Di que sí solo si lo estás haciendo tú ahora.");
         Open(ConfirmPhoneBar, confirm);
 

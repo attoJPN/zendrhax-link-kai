@@ -152,6 +152,16 @@ Check(!engine.CanChangePermissions, "no hay selector de permisos activo sin moto
 var pending = new HashSet<string>();
 engine.Asked += question => pending.Add(question.Id);
 engine.ApprovalsInvalidated += pending.Clear;
+// Volver a vincular un PC ya vinculado: el motor se reinicia con la vinculación nueva, al acabar el asistente.
+var pairedAgain = new EngineClient(new());
+pairedAgain.Handle("""{"event":"setup","has_token":true,"paired":true}""");
+pairedAgain.Handle("""{"event":"pairing","known":true,"busy":true}""");
+pairedAgain.Handle("""{"event":"setup","has_token":true,"paired":true}""");
+Check(!pairedAgain.RestartPending, "sin vinculación nueva no se reinicia el motor");
+pairedAgain.Handle("""{"event":"setup","has_token":true,"paired":true,"renewed":true}""");
+Check(pairedAgain.RestartPending, "vinculado otra vez: el motor se reiniciará al terminar");
+pairedAgain.Handle("""{"event":"pairing","known":true,"busy":false}""");
+Check(!pairedAgain.RestartPending, "vinculado otra vez: al terminar se reinicia");
 engine.Handle("""{"event":"ask","id":"abc","command":"file.read","timeout_s":120}""");
 Check(pending.Count == 1, "pregunta recibida");
 engine.Restart();
