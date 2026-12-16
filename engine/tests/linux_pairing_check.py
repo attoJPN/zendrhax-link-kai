@@ -41,7 +41,10 @@ def main() -> int:
     bus = dbus.SystemBus()
     name = dbus.service.BusName("org.bluez", bus)
     props = {"Alias": "PC", "Pairable": dbus.Boolean(False), "Powered": True}
-    seen = {"agent": None, "app": None, "paired": []}
+    seen = {"agent": None, "app": None, "paired": [], "busy": 0}
+
+    class Busy(dbus.DBusException):
+        _dbus_error_name = "org.bluez.Error.Busy"
 
     class Root(dbus.service.Object):
         @dbus.service.method("org.freedesktop.DBus.ObjectManager", out_signature="a{oa{sa{sv}}}")
@@ -64,6 +67,9 @@ def main() -> int:
 
         @dbus.service.method("org.freedesktop.DBus.Properties", in_signature="ssv")
         def Set(self, interface, key, value):
+            if key == "Pairable" and value and seen["busy"] < 4:     # como BlueZ, aún con el cambio anterior
+                seen["busy"] += 1
+                raise Busy("")
             props[str(key)] = value
 
         @dbus.service.method("org.bluez.GattManager1", in_signature="oa{sv}", sender_keyword="sender")
@@ -136,7 +142,8 @@ def main() -> int:
     try:
         check("hay agente del código y es el de por defecto", until(lambda: seen["agent"] and seen.get("default")))
         check("DisplayYesNo", seen["agent"][2] == "DisplayYesNo")
-        check("se puede crear vínculo", until(lambda: props["Pairable"]))
+        check("se puede crear vínculo, aunque el adaptador esté ocupado al principio",
+              until(lambda: props["Pairable"]) and seen["busy"] == 4)
         sender, path, _ = seen["agent"]
         agent = dbus.Interface(bus.get_object(sender, path, introspect=False), "org.bluez.Agent1")
         app = dbus.Interface(bus.get_object(sender, "/org/musegadget/app0", introspect=False),

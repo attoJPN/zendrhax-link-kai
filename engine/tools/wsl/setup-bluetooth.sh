@@ -112,7 +112,13 @@ if [ ! -e /sys/class/bluetooth/hci0 ]; then
     exit 12
 fi
 
-# --- 5. El servicio
+# --- 5. El servicio. Otro Linux encendido no debe quedarse con el adaptador (lo explica take_adapter.py).
+if [ -d /run/systemd/system ]; then
+    systemctl stop bluetooth 2>/dev/null
+else
+    pkill -x bluetoothd 2>/dev/null
+fi
+python3 "$(dirname "$0")/take_adapter.py" || echo "no se pudo reservar el adaptador; se sigue"
 if [ -d /run/systemd/system ]; then
     systemctl restart bluetooth
 else
@@ -128,7 +134,12 @@ dmesg | grep -iE 'hci0' | tail -6
 if [ -d /run/systemd/system ]; then
     echo "--- bluetooth: $(systemctl is-active bluetooth)"
 fi
-if ! bluetoothctl show 2>&1 | grep -E 'Controller|Powered|Roles|SupportedInstances'; then
+seen=1
+for _ in 1 2 3 4 5; do
+    bluetoothctl show 2>&1 | grep -E 'Controller|Powered|Roles|SupportedInstances' && seen=0 && break
+    sleep 2
+done
+if [ "$seen" != 0 ]; then
     echo "ERROR: el servicio de Bluetooth no ve el adaptador"
     exit 13
 fi

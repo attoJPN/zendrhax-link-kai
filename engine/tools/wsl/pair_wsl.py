@@ -43,6 +43,8 @@ CODE = "ZL-CODIGO"          # «ZL-CODIGO <n> <código>»: el asistente de Windo
 ASK = "ZL-CONFIRMAR"        # «ZL-CONFIRMAR <n>»: un móvil aceptado con código en otra ocasión
 AGENT_PATH = "/org/musegadget/agent0"
 AGENT_IFACE = "org.bluez.Agent1"
+BUSY = "org.bluez.Error.Busy"
+BUSY_TRIES = 50             # de 200 ms
 # Lo que el SDK deja abierto a cualquiera, aquí solo por una conexión autenticada con el código.
 SECURE_FLAGS = {"read": ("secure-read",), "write": ("secure-write",), "notify": ("notify", "secure-notify"),
                 "write-without-response": ("write-without-response",)}
@@ -197,7 +199,13 @@ def secure_server():
         def __init__(self, *args, **kwargs) -> None:
             global _server
             super().__init__(*args, **kwargs)
+            self.broken = False
+            self._tries = 0
             _server = self
+
+        def _fatal(self, what: str, err: Exception) -> None:
+            self.broken = True          # no es que se acabara el tiempo
+            super()._fatal(what, err)
 
         def device(self) -> str | None:
             with self._lock:
@@ -214,10 +222,24 @@ def secure_server():
                                          "org.bluez.AgentManager1")
                 manager.RegisterAgent(AGENT_PATH, "DisplayYesNo")
                 manager.RequestDefaultAgent(AGENT_PATH)
-                dbus.Interface(self._bus.get_object(ble_server.BLUEZ_SERVICE, self._adapter_path),
-                               ble_server.DBUS_PROP_IFACE).Set(ble_server.ADAPTER_IFACE, "Pairable", dbus.Boolean(True))
             except dbus.DBusException as err:
                 self._fatal("the pairing code could not be set up", err)
+                return False
+            if self._allow_bonds():
+                GLib.timeout_add(200, self._allow_bonds)
+            return False
+
+        def _allow_bonds(self) -> bool:
+            """Permite crear vínculos. ``True``: BlueZ aún aplica el «no» que acaba de poner el SDK; se repite."""
+            adapter = dbus.Interface(self._bus.get_object(ble_server.BLUEZ_SERVICE, self._adapter_path),
+                                     ble_server.DBUS_PROP_IFACE)
+            try:
+                adapter.Set(ble_server.ADAPTER_IFACE, "Pairable", dbus.Boolean(True))
+            except dbus.DBusException as err:
+                self._tries += 1
+                if err.get_dbus_name() == BUSY and self._tries < BUSY_TRIES:
+                    return True
+                self._fatal("pairing could not be turned on", err)
             return False
 
         def _handle_write(self, value: bytes, options: dict) -> None:
@@ -272,7 +294,8 @@ def main(windows_state: Path, force: bool) -> int:
     pair_module.PairingSession = _AskedSession
     secure_server()
     result = pair(on_open=on_open, force=force)
-    print(f"Resultado: {result.outcome.value}", flush=True)
+    broken = result.outcome is PairOutcome.WINDOW_CLOSED and _server is not None and _server.broken
+    print(f"Resultado: {'failed' if broken else result.outcome.value}", flush=True)
     if result.outcome is not PairOutcome.PAIRED:
         return 1
     shutil.copyfile(state / config.PAIRING_FILE, windows_state / config.PAIRING_FILE)
