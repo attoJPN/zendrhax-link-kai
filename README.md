@@ -150,7 +150,8 @@ first.
 Pairing happens once, over Bluetooth, with the Muse app on your phone
 (Settings › Devices, with "Allow community devices" on). Windows cannot send
 the Bluetooth announcement the phone looks for, so the app does it through a
-small Linux of its own:
+small Linux of its own. The phone and the app show the same six-digit code:
+you compare them, so only your phone can pair:
 
 - It installs WSL, its own Ubuntu and usbipd-win from their official sources
   (several hundred MB), only when you press the button. Windows asks for

@@ -980,7 +980,8 @@ class WindowsExecutor(base.Executor):
                 raise screen.CaptureError(desktop_input.BLOCKED)
             return desktop_input.own(info)
 
-        shot = screen.capture(monitor, window, skip=skip)
+        shot = screen.capture(monitor, window, skip=skip, hide=desktop.own_areas)
+        desktop_input.forget_pages()        # la pestaña pudo cambiar mientras tanto: se mira otra vez, sin recordar
         if (not shot.handle and desktop_input.whole_screen_blocked(desktop)) or (shot.handle and skip(shot.handle)):
             raise screen.CaptureError("Screen access changed during capture.")
         return shot
@@ -1141,7 +1142,7 @@ def _feed(pipe, data: bytes) -> None:
 def _kill_tree(proc: subprocess.Popen) -> None:
     try:
         subprocess.run(
-            ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+            [os.path.join(elevated.system_folder(), "taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"],
             capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
         )
     except (OSError, subprocess.TimeoutExpired):

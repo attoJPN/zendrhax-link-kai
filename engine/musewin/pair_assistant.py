@@ -30,15 +30,16 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import ctypes
 import json
 import logging
 import os
 import queue
 import re
-import shutil
 import subprocess
 import threading
 import time
+from ctypes import wintypes
 from pathlib import Path
 from typing import Callable
 
@@ -177,8 +178,10 @@ _BUSID = re.compile(r"\d+-\d+(\.\d+)*\Z")
 _VID_PID = re.compile(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", re.IGNORECASE)
 _OPEN = re.compile(r"como (MuseGadget[\w-]*)")
 _RESULT = re.compile(r"Resultado: (\w+)")
-_ASK = re.compile(r"^ZL-CONFIRMAR (\d+)")         # pair_wsl.py: el token espera el sí del dueño
+# pair_wsl.py espera al dueño: el código que enseñan los dos aparatos, o un móvil que ya lo pasó otra vez.
+_ASK = re.compile(r"^ZL-(?:CONFIRMAR (\d+)|CODIGO (\d+) (\d{6}))$")
 CONFIRM_TIMEOUT_S = 85
+CODE_TIMEOUT_S = 25             # el Bluetooth corta un emparejado parado 30 s
 _CONTROL = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f]")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -214,7 +217,35 @@ def _system_program(argv: list[str]) -> list[str]:
     if argv and argv[0].lower() in ("wsl.exe", "taskkill", "taskkill.exe"):
         name = argv[0] if argv[0].lower().endswith(".exe") else argv[0] + ".exe"
         return [os.path.join(elevated.system_folder(), name), *argv[1:]]
+    if argv and argv[0].lower() == "winget":
+        return [_winget() or os.path.join(elevated.system_folder(), "winget.exe"), *argv[1:]]
     return argv
+
+
+def _winget() -> str | None:
+    """El winget de Microsoft, en la carpeta de su paquete, que solo Windows cambia: el del PATH es un alias en
+    una carpeta del usuario, y cualquiera puede poner otro delante."""
+    count, size = wintypes.UINT(0), wintypes.UINT(0)
+    family = "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe"
+    try:
+        kernel = ctypes.windll.kernel32
+        kernel.GetPackagesByPackageFamily(family, ctypes.byref(count), None, ctypes.byref(size), None)
+        if not count.value:
+            return None
+        names, text = (ctypes.c_wchar_p * count.value)(), ctypes.create_unicode_buffer(size.value)
+        if kernel.GetPackagesByPackageFamily(family, ctypes.byref(count), names, ctypes.byref(size), text):
+            return None
+        for name in names:
+            room = wintypes.UINT(1024)
+            folder = ctypes.create_unicode_buffer(room.value)
+            if kernel.GetPackagePathByFullName(name, ctypes.byref(room), folder):
+                continue
+            program = os.path.join(folder.value, "winget.exe")
+            if os.path.isfile(program):
+                return program
+    except (AttributeError, OSError):
+        pass
+    return None
 
 
 class Tools:
@@ -363,7 +394,7 @@ class Tools:
         return str(usual) if usual.is_file() else None
 
     def has_winget(self) -> bool:
-        return shutil.which("winget") is not None
+        return _winget() is not None
 
     def _powershell(self, script: str) -> str:
         code, out = self.run([self.shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
@@ -440,7 +471,7 @@ class Assistant:
         self._stage: str | None = None
         self._confirm: bool | None = None       # «¿es tu móvil?»: lo que respondió el dueño
         self._confirmed = threading.Event()
-        self._hellos = 0
+        self._code = ""
         self._problem: dict | None = None
         self._closing = False
         self._ready = False
@@ -480,7 +511,7 @@ class Assistant:
             "known": self._facts is not None,
             "steps": [{"id": step, "state": self._state(step)} for step in STEPS],
             "busy": self._busy, "stage": self._stage, "ready": self._ready, "problem": self._problem,
-            "phone_name": self._phone_name, "adapter": adapter.get("name") or "", "hellos": self._hellos,
+            "phone_name": self._phone_name, "adapter": adapter.get("name") or "", "phone_code": self._code,
             "restart": self._restart, "bluetooth": self._bluetooth, "linux": bool(facts.get("linux")),
             "wsl_current": bool(facts.get("wsl", {}).get("current")), "vm": facts.get("vm", {}).get("cause", ""),
             "paired": bool(facts.get("paired")), "just_paired": self._just_paired,
@@ -533,32 +564,15 @@ class Assistant:
             return None
         return value if isinstance(value, dict) and _BUSID.match(str(value.get("busid", ""))) else None
 
-    def _adopt(self, listed: set[str]) -> None:
-        """Deja constancia, una sola vez, de si el Linux de una versión anterior es de la app.
-
-        Hasta la 0.1.34 la app creaba «MuseVincular» sin apuntar que era suyo. La primera vez que
-        mira un PC sin constancia, si esa distribución existe la da por suya (si no, se quedaría
-        ocupando disco sin poder usarse ni quitarse desde aquí). También apunta que no la había:
-        así una distribución con ese nombre que aparezca más tarde ya no se adopta.
-        """
+    def _no_owner_yet(self) -> None:
+        """Apunta que la app no tiene todavía ningún Linux suyo. Uno que ya se llame así no se da por suyo: el
+        nombre lo pone cualquiera, y ahí dentro se pasa el token."""
         if self._owner.exists():
             return
-        present = DISTRO.lower() in listed
-        found = self.tools.distro_id(DISTRO) if present else None
-        if present and not found:
-            return          # está, pero no se pudo leer su identidad: se mira otra vez la próxima
-        record = {"name": DISTRO, "id": found, "adopted": True} if found else {"name": "", "id": ""}
         try:
-            self.folder.mkdir(parents=True, exist_ok=True)
-            temp = self._owner.with_suffix(".tmp")
-            temp.write_text(json.dumps(record), encoding="utf-8")
-            os.replace(temp, self._owner)
+            self._record({"name": "", "id": ""})
         except OSError as exc:
             log.warning("pairing assistant: could not record the Linux owner: %s", type(exc).__name__)
-            return
-        if found:
-            self.distro = DISTRO
-            log.info("pairing assistant: adopted the pairing Linux made by an earlier version")
 
     def look(self) -> dict:
         """Qué hay ya en este PC. Solo apunta, la primera vez, de quién es el Linux de vinculación."""
@@ -573,7 +587,7 @@ class Assistant:
             code, out = tools.run(["wsl.exe", "--list", "--quiet"], 30)
             listed = {line.strip().lower() for line in out.splitlines()} if code == 0 else set()
             if code == 0:
-                self._adopt(listed)
+                self._no_owner_yet()
             linux = self.distro.lower() in listed and self._owned()
         usbipd, devices = tools.usbipd(), []
         if usbipd:
@@ -669,30 +683,34 @@ class Assistant:
         return self._begin_task(self._return_now)
 
     def _ask_owner(self, line: str) -> str | None:
-        """El token está a punto de ir al móvil: solo con el sí del dueño en la app. Sin él, no sale."""
+        """El móvil quiere entrar: solo con el sí del dueño en la app. Sin él, ni hay vínculo ni sale el token."""
         asked = _ASK.match(line)
         if asked is None:
             return None
+        number, code = asked.group(1) or asked.group(2), asked.group(3) or ""
         with self._lock:
-            self._confirm, self._hellos = None, int(asked.group(1))
+            self._confirm, self._code = None, code
+            self._confirmed.clear()
             self._stage = "confirm_phone"
         self._emit()
-        deadline = time.monotonic() + CONFIRM_TIMEOUT_S
+        deadline = time.monotonic() + (CODE_TIMEOUT_S if code else CONFIRM_TIMEOUT_S)
         while self._confirm is None and not self._stop.is_set() and time.monotonic() < deadline:
             self._confirmed.wait(0.2)
-        yes = self._confirm is True and not self._stop.is_set()
-        log.info("pairing assistant: the owner %s sending the token to the phone (%d hello(s))",
-                 "allowed" if yes else "did not allow", self._hellos)
         with self._lock:
-            self._stage, self._confirm = "phone", None
+            answer = False if self._stop.is_set() else self._confirm
+            self._stage, self._confirm, self._code = "phone", None, ""
             self._confirmed.clear()
+        log.info("pairing assistant: the owner %s the phone (%s)",
+                 "accepted" if answer else "did not accept" if answer is False else "did not answer about",
+                 "code compared" if code else "known from before")
         self._emit()
-        return "si" if yes else "no"
+        # Sin respuesta al código no se da por perdido: el móvil puede volver a intentarlo.
+        return f"{'si' if answer else 'no' if answer is False or not code else 'tarde'} {number}"
 
-    def confirm_phone(self, yes: bool) -> None:
-        """La respuesta del dueño a «¿es tu móvil?», desde la app."""
+    def confirm_phone(self, yes: bool, code: str = "") -> None:
+        """La respuesta del dueño, desde la app. ``code``: el que tenía delante; para otro no vale."""
         with self._lock:
-            if self._stage == "confirm_phone":
+            if self._stage == "confirm_phone" and code == self._code:
                 self._confirm = bool(yes)
                 self._confirmed.set()
 
@@ -896,33 +914,38 @@ class Assistant:
         temp.write_text(json.dumps(record), encoding="utf-8")
         os.replace(temp, self._owner)
 
-    def _pending(self) -> str:
-        """El nombre con el que esta app empezó a crear su Linux sin llegar a apuntar su identidad."""
+    def _pending(self) -> list[str] | None:
+        """Si la app empezó a crear su Linux sin llegar a apuntar su identidad: las que ya existían antes."""
         try:
             owner = json.loads(self._owner.read_text(encoding="utf-8"))
-            if owner.get("pending") is True and owner["name"] == self.distro:
-                return self.distro
+            if owner.get("pending") is True and owner["name"] == self.distro and isinstance(owner["before"], list):
+                return [str(one) for one in owner["before"]]
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             pass
-        return ""
+        return None
 
     def _do_linux(self) -> None:
         mark = self._said
         listed = self._listed()
         if self.distro.lower() in listed and self._owned():
             return          # es el de la app: antes WSL no respondió, pero no hay nada que descargar
-        if self.distro.lower() in listed and not self._pending() and self.tools.registered() is None:
+        known = self.tools.registered()
+        before = self._pending()
+        if self.distro.lower() in listed and before is None and known is None:
             raise Problem("linux_unreadable")       # puede ser el de la app: no se descarga otro sin saberlo
-        if self._pending() and self.distro.lower() in listed:
-            # Un intento anterior la creó: wsl.exe terminó bien con ese nombre, que antes no existía (si fallaba,
-            # la marca se borra, abajo). No se descarga otra; solo se vuelve a mirar.
+        if before is not None and self.distro.lower() in listed:
+            # Un intento anterior la creó: wsl.exe terminó bien con ese nombre (si fallaba, la marca se borra,
+            # abajo). No se descarga otra; abajo se mira que su identidad sea nueva de entonces.
             self._say(f"'{self.distro}' was already downloaded by an earlier attempt; checking it again.")
         else:
             if self.distro.lower() in listed:
                 # Una instalación anterior sin identificador queda intacta.
                 self.distro = f"{DISTRO}-{os.urandom(4).hex()}"
             # Se apunta antes de crearla, y solo porque ese nombre no existe todavía.
-            self._record({"name": self.distro, "id": "", "pending": True})
+            if known is None and listed:
+                raise Problem("linux_unreadable")   # sin saber cuáles había, no se sabría cuál es la nueva
+            before = list(known or {})
+            self._record({"name": self.distro, "id": "", "pending": True, "before": before})
             code = self.tools.stream(["wsl.exe", "--install", UBUNTU, "--name", self.distro, "--no-launch"], 3600,
                                      self._say, self._stop)
             if code != 0:
@@ -935,6 +958,8 @@ class Assistant:
         registration = None
         for _ in range(IDENTITY_WAIT_S):    # Windows puede tardar un momento en apuntarla
             registration = self.tools.distro_id(self.distro)
+            if registration in before:
+                registration = None     # ya estaba antes de crearla: se llama igual, pero no es la de la app
             if registration:
                 break
             self.tools.sleep(1)
@@ -987,7 +1012,18 @@ class Assistant:
     def _in_linux(self, *command: str) -> list[str]:
         if not self._owned():
             raise Problem("linux_identity")
-        return ["wsl.exe", "-d", self.distro, "-u", "root", "--exec", *command]
+        # Por su identidad, nunca por el nombre: entre mirarlo y usarlo, otro programa podría poner otro Linux que
+        # se llame igual, y aquí dentro se pasa el token. (``MIN_WSL`` ya la admite.)
+        identity = self._identity()
+        if not identity:
+            raise Problem("linux_identity")
+        return ["wsl.exe", "--distribution-id", identity, "-u", "root", "--exec", *command]
+
+    def _identity(self) -> str:
+        try:
+            return str(json.loads(self._owner.read_text(encoding="utf-8"))["id"])
+        except (OSError, ValueError, TypeError, KeyError):
+            return ""
 
     def _do_pair(self, force: bool, before: bytes | None) -> None:
         adapter, usbipd = self._facts["adapter"], self._facts["usbipd"]
@@ -1014,6 +1050,8 @@ class Assistant:
             if not current["known"] or not current["busid"] or current["lent"]:
                 raise Problem("lend_failed")
             adapter = current
+            if not self._owned():       # usbipd solo entiende nombres: que siga siendo el de la app
+                raise Problem("linux_identity")
             code, out = self.tools.run([usbipd, "attach", "--wsl", self.distro, "--busid", adapter["busid"]], 180)
             self._say(out)
             if code != 0:
@@ -1032,7 +1070,8 @@ class Assistant:
 
             def on_line(line: str) -> None:
                 nonlocal outcome
-                self._say(line)
+                if not line.startswith("ZL-"):
+                    self._say(line)
                 opened, result = _OPEN.search(line), _RESULT.search(line)
                 if opened:
                     self._phone_name = opened.group(1).rstrip(".")

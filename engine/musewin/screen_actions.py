@@ -39,9 +39,9 @@ def task_scope(params, desktop):
         raise di.InputError("task must be a short single-line description (up to 100 characters)")
     info, mark = target(steps[0], di.window_of(params), desktop)
     # El nombre de la tarea por sí solo nunca concede permiso. «Activar» (un botón: Enviar, Eliminar...)
-    # no tiene vuelta atrás: el permiso vale solo para ese mismo control. Marcar, elegir, desplegar o
-    # contraer se deshacen igual: valen para cualquier control de la ventana.
-    return info, task, steps[0].do, mark.identity if steps[0].do == "invoke" else ""
+    # no tiene vuelta atrás, y una casilla puede ser «Compartir con todos»: el permiso vale solo para ese mismo
+    # control. Elegir, desplegar o contraer: para cualquier control de la ventana.
+    return info, task, steps[0].do, mark.identity if steps[0].do in ("invoke", "toggle") else ""
 
 
 def run_direct(step, window, desktop, run):

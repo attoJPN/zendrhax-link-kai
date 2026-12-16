@@ -49,7 +49,7 @@ public sealed record AskRequest(string Id, string Command, string Title, string 
 /// Un paso de Muse con el ratón o el teclado: qué hace ("click", "type", "key", "focus"...),
 /// en qué ventana, y el texto o las teclas.
 /// </summary>
-public sealed record AskStep(string Do, string Where, string Text, string Keys, int Amount);
+public sealed record AskStep(string Do, string Where, string Text, string Keys, int Amount, string Paste = "");
 
 internal static class ApprovalAction
 {
@@ -285,8 +285,11 @@ public sealed class AllowRule
     {
         "file.read" => Loc.T("Leer este archivo"),
         "file.search" => Loc.T("Buscar aquí archivos y textos"),
+        _ when Command.StartsWith("mcp.", StringComparison.Ordinal) => Loc.T("Usar esta herramienta"),
         _ => Loc.T("Ejecutar este comando"),
     };
+    /// <summary>Sin la huella de la herramienta MCP, que solo le sirve al motor.</summary>
+    public string Shown => Command.StartsWith("mcp.", StringComparison.Ordinal) ? Text.Split(" #")[0] : Text;
     public string Where => string.IsNullOrEmpty(Cwd) ? "" : Loc.T("En la carpeta {0}", Cwd);
     public bool HasWhere => !string.IsNullOrEmpty(Cwd);
 }
@@ -349,8 +352,8 @@ public sealed class PairingState
     /// <summary>El nombre que hay que elegir en la app de Muse del móvil, cuando ya se anuncia.</summary>
     public string PhoneName { get; init; } = "";
 
-    /// <summary>Cuántas veces un aparato saludó para vincularse en esta ventana.</summary>
-    public int Hellos { get; init; }
+    /// <summary>El código que el móvil debe enseñar igual. Vacío: un móvil que ya lo pasó otra vez.</summary>
+    public string PhoneCode { get; init; } = "";
     public string Adapter { get; init; } = "";
 
     public string Distro { get; init; } = "";
@@ -937,7 +940,8 @@ public sealed class EngineClient
                                 .Select(step => new AskStep(
                                     ActivityEntry.Text(step, "do"), ActivityEntry.Text(step, "where"),
                                     ActivityEntry.Text(step, "text"), ActivityEntry.Text(step, "keys"),
-                                    step.TryGetProperty("amount", out var amount) && amount.TryGetInt32(out var notches) ? notches : 0))
+                                    step.TryGetProperty("amount", out var amount) && amount.TryGetInt32(out var notches) ? notches : 0,
+                                    ActivityEntry.Text(step, "paste")))
                                 .ToList()
                             : [],
                     });
@@ -991,7 +995,7 @@ public sealed class EngineClient
                         Problem = failed ? ActivityEntry.Text(pairProblem, "code") : "",
                         ProblemDetail = failed ? ActivityEntry.Text(pairProblem, "detail") : "",
                         PhoneName = ActivityEntry.Text(message, "phone_name"),
-                        Hellos = message.TryGetProperty("hellos", out var hellos) && hellos.TryGetInt32(out var h) ? h : 0,
+                        PhoneCode = ActivityEntry.Text(message, "phone_code"),
                         Adapter = ActivityEntry.Text(message, "adapter"),
                         Bluetooth = ActivityEntry.Text(message, "bluetooth") is { Length: > 0 } bluetooth ? bluetooth : "ok",
                         Linux = Flag(message, "linux"),
@@ -1469,7 +1473,7 @@ public sealed class EngineClient
     public void CancelPairing() => Send(new { op = "pairing_cancel" });
 
     /// <summary>La respuesta del dueño a «¿es tu móvil?»: sin su sí, el token no va al móvil.</summary>
-    public void ConfirmPhone(bool yes) => Send(new { op = "pairing_confirm_phone", yes });
+    public void ConfirmPhone(bool yes, string code) => Send(new { op = "pairing_confirm_phone", yes, code });
 
     /// <summary>Devuelve a Windows el Bluetooth que se quedó prestado al Linux.</summary>
     public void ReturnBluetooth() => Send(new { op = "pairing_return" });

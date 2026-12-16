@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import base64
+import bisect
+import collections
 import difflib
 import os
 from dataclasses import dataclass
@@ -33,12 +35,21 @@ class View:
     lines: int = 0          # líneas del archivo como quedaría
     blind: bool = False     # el chat no lleva nada del archivo de ahora: Muse no puede leerlo sin permiso
     binary: bool = False    # datos que no son texto: solo se ve su tamaño y cómo empiezan
+    replaces: bool = False  # pisa un archivo cuyo contenido de ahora no se enseña
 
 
 def _numbered(text: str) -> str:
     rows = text.replace("\r\n", "\n").split("\n")
     width = len(str(len(rows)))
     return "\n".join(f"{at:>{width}}  {row}" for at, row in enumerate(rows, 1))[:MAX_FULL_CHARS]
+
+
+def _exists(params: dict) -> bool:
+    path = params.get("path")
+    try:
+        return isinstance(path, str) and os.path.lexists(path)
+    except (OSError, ValueError):
+        return True
 
 
 def _old_text(path: object) -> str | None:
@@ -49,7 +60,7 @@ def _old_text(path: object) -> str | None:
             return None
         with open(path, "rb") as file:
             return file.read().decode(text_files.encoding_of(path))
-    except (OSError, UnicodeDecodeError, LookupError, ValueError):
+    except (OSError, UnicodeDecodeError, LookupError, ValueError, text_files.Problem):
         return None
 
 
@@ -71,11 +82,91 @@ def _after_edit(old: str, params: dict) -> str | None:
     return text
 
 
+# Comparar línea con línea crece con el producto de las dos: un archivo hecho para eso tendría al motor horas.
+_PAIRS_EACH = 40_000        # un hueco de 200 × 200 líneas
+_PAIRS_TOTAL = 1_000_000
+
+
+def _opcodes(a: list[str], b: list[str]) -> list[tuple[str, int, int, int, int]]:
+    """Lo mismo que ``SequenceMatcher.get_opcodes``, con un tope de trabajo.
+
+    Las líneas que aparecen una sola vez en cada lado parten el archivo en huecos, y solo los huecos pequeños se
+    comparan a fondo. Uno demasiado grande sale como quitado y puesto entero: correcto, aunque menos fino."""
+    left = _PAIRS_TOTAL
+    blocks: list[tuple[int, int, int]] = []
+
+    def gap(a1: int, a2: int, b1: int, b2: int) -> None:
+        nonlocal left
+        start = 0
+        while a1 + start < a2 and b1 + start < b2 and a[a1 + start] == b[b1 + start]:
+            start += 1
+        if start:
+            blocks.append((a1, b1, start))
+            a1, b1 = a1 + start, b1 + start
+        end = 0
+        while a2 - end > a1 and b2 - end > b1 and a[a2 - end - 1] == b[b2 - end - 1]:
+            end += 1
+        pairs = (a2 - end - a1) * (b2 - end - b1)
+        if 0 < pairs <= min(_PAIRS_EACH, left):
+            left -= pairs
+            inner = difflib.SequenceMatcher(None, a[a1:a2 - end], b[b1:b2 - end], autojunk=False)
+            blocks.extend((a1 + i, b1 + j, size) for i, j, size in inner.get_matching_blocks() if size)
+        if end:
+            blocks.append((a2 - end, b2 - end, end))
+
+    if len(a) * len(b) <= _PAIRS_EACH:
+        gap(0, len(a), 0, len(b))
+    else:
+        at_a, at_b = 0, 0
+        for i, j in _anchors(a, b):
+            gap(at_a, i, at_b, j)
+            blocks.append((i, j, 1))
+            at_a, at_b = i + 1, j + 1
+        gap(at_a, len(a), at_b, len(b))
+    codes: list[tuple[str, int, int, int, int]] = []
+    i = j = 0
+    for x, y, size in [*blocks, (len(a), len(b), 0)]:
+        if i < x or j < y:
+            codes.append(("replace" if i < x and j < y else "delete" if i < x else "insert", i, x, j, y))
+        if size:
+            if codes and codes[-1][0] == "equal":
+                codes[-1] = ("equal", codes[-1][1], x + size, codes[-1][3], y + size)
+            else:
+                codes.append(("equal", x, x + size, y, y + size))
+        i, j = x + size, y + size
+    return codes
+
+
+def _anchors(a: list[str], b: list[str]) -> list[tuple[int, int]]:
+    """Las líneas únicas en los dos lados que siguen el mismo orden (la subsecuencia creciente más larga)."""
+    times_a, times_b = collections.Counter(a), collections.Counter(b)
+    where = {row: at for at, row in enumerate(b) if times_b[row] == 1}
+    pairs = [(at, where[row]) for at, row in enumerate(a) if times_a[row] == 1 and row in where]
+    tops: list[int] = []
+    ends: list[int] = []
+    before: list[int] = []
+    for index, (_, at) in enumerate(pairs):
+        spot = bisect.bisect_left(tops, at)
+        before.append(ends[spot - 1] if spot else -1)
+        if spot == len(tops):
+            tops.append(at)
+            ends.append(index)
+        else:
+            tops[spot], ends[spot] = at, index
+    chain, index = [], ends[-1] if ends else -1
+    while index >= 0:
+        chain.append(pairs[index])
+        index = before[index]
+    return chain[::-1]
+
+
 def diff(old: str, new: str) -> str:
     """Lo que cambia, como lo lee una persona: «Línea N», y debajo «- » lo que se quita y «+ » lo que se pone."""
     before, after = old.replace("\r\n", "\n").split("\n"), new.replace("\r\n", "\n").split("\n")
     blocks = []
-    for group in difflib.SequenceMatcher(None, before, after, autojunk=False).get_grouped_opcodes(CONTEXT):
+    matcher = difflib.SequenceMatcher(None, [], [])
+    matcher.opcodes = _opcodes(before, after)
+    for group in matcher.get_grouped_opcodes(CONTEXT):
         first = group[0][3] + 1
         block = [f"── línea {first} · line {first} ──"]
         for tag, a1, a2, b1, b2 in group:
@@ -123,8 +214,9 @@ def view(name: str, params: dict, reveal: bool = True) -> View | None:
             except (ValueError, UnicodeDecodeError):
                 own = text_files.bytes_shown(params)
         chat, unseen = _for_chat(own, own.count("\n") + 1)
-        return View(full=seen.full, changes=seen.changes, chat=chat, unseen=unseen or seen.binary, lines=seen.lines,
-                    blind=True, binary=seen.binary)
+        replaces = name != "file.edit" and _exists(params)      # en el chat no se ve lo que se pierde
+        return View(full=seen.full, changes=seen.changes, chat=chat, unseen=unseen or seen.binary or replaces, lines=seen.lines,
+                    blind=True, binary=seen.binary, replaces=replaces)
     if name == "file.write":
         try:
             data = base64.b64decode(str(params.get("data_b64") or ""), validate=True)
@@ -134,9 +226,10 @@ def view(name: str, params: dict, reveal: bool = True) -> View | None:
         whole = text_files.bytes_shown(params) if text is None else text
         chat, unseen = _for_chat(whole, whole.count("\n") + 1)
         # Binario: lo que se enseña es su tamaño y cómo empieza, no lo que es. Nunca cuenta como visto.
-        unseen = unseen or text is None
+        replaces = _exists(params)      # aquí solo se enseña lo que llega, no lo que había
+        unseen = unseen or text is None or replaces
         return View(full=whole if text is None else _numbered(text), chat=chat, unseen=unseen, binary=text is None,
-                    lines=whole.count("\n") + 1)
+                    lines=whole.count("\n") + 1, replaces=replaces)
     old = _old_text(params.get("path"))
     if name == "file.create":
         new = params.get("text")
@@ -151,4 +244,7 @@ def view(name: str, params: dict, reveal: bool = True) -> View | None:
     lines = new.replace("\r\n", "\n").count("\n") + 1
     changes = diff(old, new) if old is not None else ""
     chat, unseen = _for_chat(changes if old is not None else new.replace("\r\n", "\n"), lines)
-    return View(full=_numbered(new), changes=changes, chat=chat, unseen=unseen, lines=lines)
+    # Lo que hay no se puede leer como texto (binario, demasiado grande, sin acceso): se pisa sin verlo.
+    replaces = old is None and _exists(params)
+    return View(full=_numbered(new), changes=changes, chat=chat, unseen=unseen or replaces, lines=lines,
+                replaces=replaces)

@@ -29,7 +29,7 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Callable, NamedTuple
 
-from musewin import screen, vaults
+from musewin import clipboard, screen, vaults
 
 MAX_STEPS = 20
 MAX_TEXT_CHARS = 2000
@@ -410,6 +410,8 @@ def plan(params: dict, desktop: "Desktop | None" = None) -> list[dict]:
         elif step.do == "key":
             line["keys"] = shown_keys(step.keys)
             line["where"] = destination
+            if clipboard.pastes(step.keys):
+                line["paste"], line["text"] = clipboard.peek()
         else:
             line["seconds"] = step.seconds
         lines.append(line)
@@ -585,7 +587,7 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                     if spot is not None:
                         under = desktop.at(*spot)
                         _guard(under, index)
-                        if expected and under.pid != expected:
+                        if expected and (under.pid != expected or not desktop.related(target or view.handle, under.handle)):
                             raise InputError(f"step {index}: another window ({under.title or under.process}) "
                                              "covers that spot; use screen.read again")
                 if not destination and step.do in PRESS_STEPS:
@@ -841,8 +843,49 @@ class Desktop:
     def minimized(self, handle: int) -> bool:
         return bool(self._user32.IsIconic(handle))
 
+    def related(self, handle: int, other: int) -> bool:
+        """Si ``other`` es la misma ventana, un diálogo suyo o un menú abierto del mismo programa; no otra de sus
+        ventanas (un navegador tiene muchas, y cada una es otra cosa)."""
+        if not handle or not other:
+            return False
+        if handle == other or self.root_owner(handle) == self.root_owner(other):
+            return True
+        user32, pids = self._user32, []
+        for window in (handle, other):
+            pid = wintypes.DWORD(0)
+            user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+            pids.append(pid.value)
+        style = user32.GetWindowLongW(other, -16)
+        # Un menú o un desplegable: emergente, sin barra de título ni título.
+        return (pids[0] == pids[1] and bool(style & 0x80000000) and style & 0x00C00000 != 0x00C00000
+                and user32.GetWindowTextLengthW(other) == 0)
+
+    def own_areas(self) -> list[tuple[int, int, int, int]]:
+        """Los trozos de pantalla en los que se ve la propia app, para taparlos en una foto de la pantalla."""
+        seen: list[tuple[int, int, int, int]] = []
+        front: list[tuple[int, int, int, int]] = []
+        user32 = self._user32
+
+        def visit(window, _data) -> int:
+            if not user32.IsWindowVisible(window) or user32.IsIconic(window) or screen.cloaked(window):
+                return 1
+            area = screen.frame(user32, window)
+            if area[2] <= area[0] or area[3] <= area[1]:
+                return 1
+            if own(self.info(window)):
+                pieces = [area]
+                for cover in front:
+                    pieces = [left for piece in pieces for left in screen.minus(piece, cover)]
+                seen.extend(pieces)
+            elif not user32.GetWindowLongW(window, -20) & (0x80000 | 0x20):     # una transparente no tapa nada
+                front.append(area)
+            return 1
+
+        user32.EnumWindows(screen._WindowProc(visit), None)     # de delante hacia atrás
+        return seen
+
     def family(self, handle: int, limit: int = 5) -> list[int]:
-        """Las otras ventanas visibles del mismo programa: sus menús y desplegables."""
+        """Las otras ventanas visibles que son suyas: sus diálogos, menús y desplegables."""
         user32 = self._user32
         owner = wintypes.DWORD(0)
         user32.GetWindowThreadProcessId(handle, ctypes.byref(owner))
@@ -852,7 +895,7 @@ class Desktop:
             if window != handle and user32.IsWindowVisible(window):
                 pid = wintypes.DWORD(0)
                 user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
-                if pid.value == owner.value:
+                if pid.value == owner.value and self.related(handle, int(window)):
                     found.append(int(window))
             return len(found) < limit
 

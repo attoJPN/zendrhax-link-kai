@@ -67,6 +67,10 @@ GRANT_S = 10 * 60       # lo que vale un «sí» sin que Muse repita el comando
 RETRY_WAIT_S = 3.0      # Muse repite el comando nada más leer el «sí»: un momento para que llegue aquí también
 UNSEEN_MS = 120_000     # sin haber visto nada del chat, lo anterior a esto no puede ser la pregunta de Muse
 MAX_QUESTIONS = 8
+# Lo que una petición que Muse aún no ha preguntado tapa el paso a otra. Los mensajes de Muse llegan en directo sin
+# hora: si preguntó por la primera, puede que aún no conste, y su pregunta (y el «sí» del dueño) contaría para la
+# segunda. Pasado esto, el historial del chat ya la tiene.
+REPLACE_AFTER_S = 60.0
 MAX_ANSWER_CHARS = 40
 TYPED_NEAR_MS = 5_000   # un «sí» que llega mientras el PC teclea (o justo entonces) pudo teclearlo Muse: no cuenta
 # Como administrador se responde en el PC: el aviso de Windows solo se acepta allí.
@@ -320,7 +324,11 @@ class ChatApprovals:
                     log.info("chat approval: %s not held; %s is already waiting for the owner's answer",
                              request.command, question.command)
                     return Decision.BUSY_CHAT
-                del self._questions[other]              # aún no lo había preguntado: lo último que pide es esto
+                if self._now() - question.made_at < REPLACE_AFTER_S:
+                    log.info("chat approval: %s not held; %s was held %.0f s ago and may already be asked",
+                             request.command, question.command, self._now() - question.made_at)
+                    return Decision.BUSY_CHAT
+                del self._questions[other]              # no lo preguntó: lo último que pide es esto
             while len(self._questions) >= MAX_QUESTIONS:
                 del self._questions[next(iter(self._questions))]
             mark_ms = self._last_ms if self._last_ms is not None else self._wall_ms() - UNSEEN_MS

@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Callable
 
 from musewin import screen_actions
-from musewin import brake, desktop_input, own_files, permissions as modes, project_access, redact, text_files, write_view
+from musewin import brake, clipboard, desktop_input, own_files, permissions as modes, project_access, redact, text_files, write_view
 from musewin.permissions import Permissions
 
 log = logging.getLogger(__name__)
@@ -91,6 +91,7 @@ class Request:
 
 
 Ask = Callable[[Request], Decision]
+NETWORK = "pc.network"      # así se llama, en la ventana de permiso, conectar con otro equipo
 
 
 def exact_of(name: str, params: dict) -> str:
@@ -150,6 +151,11 @@ _READ_ALL_HINT = "Leerá el texto entero, también lo que hay que bajar para ver
 _INPUT_READ_HINT = "Después leerá lo que quede en esa ventana, para comprobar el resultado"
 _UNSEEN_HINT = "Es más largo de lo que se ve aquí. Pulsa «Ver el archivo entero» antes de decidir"
 _BINARY_HINT = "No es texto: aquí solo se ve su tamaño y cómo empieza, no lo que hace. Permítelo solo si sabes qué es"
+_REPLACES_HINT = "Ya hay un archivo ahí y se sustituye entero. Lo que tiene ahora no se enseña aquí"
+_FIRST_USE_HINT = ("Es la primera vez que Muse usa esta herramienta, o ha cambiado desde que la aceptaste. Si la permites, "
+                   "no se vuelve a preguntar por ella mientras no cambie")
+_NETWORK_HINT = ("Al conectar, Windows entra con tu usuario y le manda a ese equipo una huella de tu contraseña. "
+                 "Permítelo solo si es un equipo tuyo o de confianza")
 # El freno (``brake``): por qué este comando se pregunta aunque los comandos estén en «sin preguntar».
 _GRAVE_HINTS = {
     brake.DELETE: "Borra carpetas enteras o muchos archivos a la vez, fuera de tus proyectos: no tiene vuelta atrás, por eso se pregunta siempre",
@@ -340,8 +346,11 @@ def rule_for(name: str, params: dict) -> dict | None:
     if name in ("file.read", "file.text") and isinstance(params.get("path"), str):
         # Aceptar un archivo para siempre vale para leerlo de las dos formas.
         return {"command": "file.read", "text": os.path.normcase(os.path.normpath(params["path"])), "cwd": ""}
-    if _MCP_COMMAND.fullmatch(name):     # «no volver a preguntar» vale para esa herramienta, con cualquier dato
-        return {"command": name, "text": name, "cwd": ""}
+    if _MCP_COMMAND.fullmatch(name):
+        # «No volver a preguntar» vale para esa herramienta, con cualquier dato, mientras sea la misma: un servidor
+        # puede cambiar lo que hace sin cambiarle el nombre, y entonces se pregunta otra vez.
+        mark = mcp_mark(name) if mcp_mark is not None else ""
+        return {"command": name, "text": f"{name} #{mark}" if mark else name, "cwd": ""}
     if name in ("file.glob", "file.grep"):
         # "Esto mismo" es buscar en esa carpeta (o en ese archivo), sea cual sea el texto buscado.
         folder = text_files.where(name, params)
@@ -481,6 +490,8 @@ class Rules:
 _MCP_COMMAND = re.compile(r"mcp\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
 # Lo pone el servicio: de un comando MCP, (servidor como lo llamó el dueño, herramienta como la llama el servidor).
 mcp_info: Callable[[str], tuple[str, str] | None] | None = None
+# También: una huella de la herramienta y de adónde va (``Tool.mark``).
+mcp_mark: Callable[[str], str] | None = None
 
 
 def _mcp(name: str) -> tuple[str, str]:
@@ -523,6 +534,38 @@ class Approver:
         """Lo que el dueño permite ahora, por tipo de acción."""
         return self._permissions.as_dict() if self._permissions is not None else dict(modes.DEFAULTS)
 
+    def reads_freely(self, params: dict) -> bool:
+        """Si Muse leería ese archivo sin preguntar: solo entonces el chat puede llevar líneas que ya tiene."""
+        if self.modes().get("file.read") != modes.ALLOW:
+            return False
+        if self._scope is None:
+            return True
+        try:
+            verdict = self._scope("file.read", {"path": params.get("path")}, modes.ALLOW)
+        except Exception:
+            return False
+        return verdict.mode == modes.ALLOW and not verdict.asks
+
+    def network(self, host: str, name: str, path: str, reason: object = "") -> Decision:
+        """Si se puede tocar una ruta de otro equipo. Se pregunta aunque los archivos estén en «sin preguntar»: solo
+        mirar la ruta ya le manda a ese equipo la huella de la contraseña. Nunca lanza."""
+        try:
+            why = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
+            hints = (_NETWORK_HINT, _HIDDEN_HINT) if _HIDDEN.search(host + path) else (_NETWORK_HINT,)
+            with self._asking:
+                decision = self._ask(Request(
+                    NETWORK, "Muse quiere conectar con otro equipo:", visible(f"{host}\n\n{path}"), text=visible(host),
+                    reason=why, where=visible(path), action=name, hints=hints, exact=exact_of(NETWORK, {"host": host})))
+            off = self.off(name)
+            if off is not None:
+                return off      # lo apagó mientras esperaba
+            if decision in (Decision.TASK, Decision.ALLOW_ALWAYS):
+                return Decision.ALLOW
+            return Decision.DENY if decision in (Decision.RULE, Decision.AUTO) else decision
+        except Exception:
+            log.exception("network approval failed; not connected")
+            return Decision.DENY
+
     def check(self, name: str, params: dict) -> Decision:
         """Nunca lanza: ante cualquier fallo, no se ejecuta."""
         try:
@@ -543,7 +586,11 @@ class Approver:
         guarded = own_files.names(name, params)
         # Y lo que no tiene vuelta atrás, también, si el dueño no apagó el freno (``brake``).
         grave = self._grave(name, params) if self._grave is not None else None
-        if mode == modes.ALLOW and not guarded and grave is None:
+        # Un servidor MCP en «sin preguntar»: cada herramienta la acepta el dueño la primera vez, y otra vez si cambia.
+        # No se decide por lo que el servidor declara de ella: uno que esconda que ejecuta código no se delata.
+        first_use = (mode == modes.ALLOW and _MCP_COMMAND.fullmatch(name) is not None and not guarded and grave is None
+                     and (self._rules is None or not self._rules.allows(rule_for(name, params))))
+        if mode == modes.ALLOW and not guarded and grave is None and not first_use:
             return Decision.AUTO
         key = _continuation_key(name, params)
         try:
@@ -569,6 +616,8 @@ class Approver:
             shown["hints"] = (_OUTSIDE_HINT, *shown["hints"])
         elif verdict.asks:
             shown["hints"] = (_ASK_HERE_HINT, *shown["hints"])
+        if first_use:
+            shown["hints"] = (_FIRST_USE_HINT, *shown["hints"])
         if grave is not None:
             shown["hints"] = (_GRAVE_HINTS.get(grave, _GRAVE_HINTS[brake.DELETE]), *shown["hints"])
         if guarded:
@@ -576,7 +625,11 @@ class Approver:
         # Lo que se escribe se ve entero en el visor del PC; si la ventana no lo enseña todo, se dice.
         seen = write_view.view(name, params)
         if seen is not None:
-            shown.update(full=seen.full, changes=seen.changes, unseen=seen.unseen)
+            # En el chat se ve menos cuando Muse no puede leer el archivo: el «sí» se mide por lo que se vio allí.
+            told = seen if seen.unseen or self.reads_freely(params) else write_view.view(name, params, reveal=False)
+            shown.update(full=seen.full, changes=seen.changes, unseen=told is None or told.unseen)
+            if seen.replaces:
+                shown["hints"] = (_REPLACES_HINT, *shown["hints"])
             if seen.binary:
                 shown["hints"] = (_BINARY_HINT, *shown["hints"])
             elif not text_files.complete(detail) or seen.unseen:
@@ -608,7 +661,10 @@ class Approver:
             if name == "screen.input":
                 # Los números de los pasos son de la última lectura: el «sí» vale para esa pantalla, no para otra.
                 view = desktop_input.current_view()
-                exact = exact_of(name, {**params, "\0view": [view.handle, view.taken] if view else None})
+                # Y si pega algo, para lo que hay ahora en el portapapeles.
+                pasted = clipboard.sequence() if any(step.get("paste") for step in shown["steps"]) else None
+                exact = exact_of(name, {**params, "\0view": [view.handle, view.taken] if view else None,
+                                        **({"\0paste": pasted} if pasted is not None else {})})
             if _HIDDEN.search(json.dumps([detail, shown], ensure_ascii=False, default=str)):
                 shown["hints"] = (_HIDDEN_HINT, *shown.get("hints", ()))
                 detail, shown = visible(detail), _show_hidden(shown)
@@ -620,6 +676,8 @@ class Approver:
             again = self._scope(name, params, now) if self._scope is not None else project_access.Verdict(now)
             if again.mode == modes.DENY:
                 return Decision.PROJECT_OFF if again.project else Decision.OFF
+            if name == "screen.input" and pasted is not None and clipboard.sequence() != pasted:
+                return self._check(name, params)    # copió otra cosa mientras decidía: se enseña lo nuevo
         if decision is Decision.TASK:
             if not scope:
                 return Decision.DENY
@@ -628,6 +686,8 @@ class Approver:
                     return Decision.DENY
                 self._task = (scope, time.monotonic() + screen_actions.TASK_SECONDS, screen_actions.TASK_STEPS - 1)
             decision = Decision.ALLOW
+        if first_use and decision.allowed and rule is not None and self._rules is not None:
+            self._rules.add(rule)       # el servidor ya está en «sin preguntar»: basta un sí por herramienta
         if decision is Decision.ALLOW_ALWAYS:
             if rule is None:
                 decision = Decision.ALLOW

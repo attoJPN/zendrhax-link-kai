@@ -66,6 +66,22 @@ try
         uri.AbsolutePath.EndsWith(".sig") ? System.Text.Encoding.ASCII.GetBytes(goodSignature) : data)));
     var target = await Updater.DownloadAsync(release, client, temp.FullName, TimeSpan.FromSeconds(3), testKey);
     Check(File.ReadAllBytes(target).SequenceEqual(data), "descarga simulada íntegra y firmada");
+    using (Updater.OpenChecked(target))
+    {
+        var locked = false;
+        try { File.WriteAllBytes(target, data); } catch (IOException) { locked = true; }
+        Check(locked, "el instalador no se puede cambiar mientras se lanza");
+    }
+    File.AppendAllText(target, "x");
+    try
+    {
+        Updater.OpenChecked(target).Dispose();
+        throw new Exception("instaló un archivo cambiado");
+    }
+    catch (InvalidDataException)
+    {
+        Check(true, "instalador cambiado después de comprobarlo: no se lanza");
+    }
     using (var forger = ECDsa.Create(ECCurve.NamedCurves.nistP256))
     {
         var forged = Sign(forger, expected, data);

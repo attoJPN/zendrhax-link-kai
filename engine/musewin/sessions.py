@@ -240,11 +240,18 @@ def _pid_alive(pid: object) -> bool:
         kernel32.CloseHandle(handle)
 
 
+def _taskkill() -> str:
+    """El de Windows, por su carpeta, no el primero del PATH. (Este archivo corre solo: no importa ``elevated``.)"""
+    room = ctypes.create_unicode_buffer(260)
+    ctypes.WinDLL("kernel32").GetSystemDirectoryW(room, 260)
+    return os.path.join(room.value or r"C:\Windows\System32", "taskkill.exe")
+
+
 def _kill_tree(pid: object) -> None:
     if not isinstance(pid, int) or pid <= 0:
         return
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
+        subprocess.run([_taskkill(), "/PID", str(pid), "/T", "/F"], capture_output=True,
                        timeout=10, creationflags=_NO_WINDOW)
 
 

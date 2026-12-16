@@ -10,9 +10,13 @@ El token de Windows está cifrado y aquí no se puede leer: la app lo pasa en
 
 El SDK manda el token al móvil en cuanto la vinculación se confirma, y en el
 modo de la comunidad la confirma cualquier aparato cercano que complete el
-saludo: no hay botón ni código. Aquí no sale sin el sí del dueño en el PC
-(una línea ``si`` por la entrada estándar). La pregunta dice cuántos saludos
-hubo: la app de Muse puede repetir el suyo, pero más de uno es una señal.
+saludo. Aquí el móvil se identifica antes con el propio Bluetooth: la conexión
+tiene que ir cifrada y autenticada (``secure-*``, LE Secure Connections), y
+para eso los dos aparatos enseñan el mismo código de seis cifras. El dueño
+lo compara con el de su móvil; el de otro aparato, o el de alguien en medio,
+no coincide. Sin ese sí no hay vínculo, y sin vínculo el servicio no acepta
+ni un byte. Un aparato que el dueño ya aceptó así otra vez conserva su clave:
+entonces no hay código nuevo y se le pregunta antes de soltar el token.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ import queue
 import shutil
 import sys
 import threading
+import time
 from pathlib import Path
 
 from musegadget import config
@@ -31,9 +36,20 @@ from musegadget import pair as pair_module
 from musegadget.pair import PairOutcome, pair
 from musegadget.pairing import PairingSession
 
+# El Bluetooth corta un emparejado que lleva 30 s parado: se contesta antes, o se vuelve a intentar.
+CODE_TIMEOUT_S = 27
 CONFIRM_TIMEOUT_S = 90
-ASK = "ZL-CONFIRMAR"        # el asistente de Windows lo reconoce y pregunta al dueño
+CODE = "ZL-CODIGO"          # «ZL-CODIGO <n> <código>»: el asistente de Windows se lo enseña al dueño
+ASK = "ZL-CONFIRMAR"        # «ZL-CONFIRMAR <n>»: un móvil aceptado con código en otra ocasión
+AGENT_PATH = "/org/musegadget/agent0"
+AGENT_IFACE = "org.bluez.Agent1"
+# Lo que el SDK deja abierto a cualquiera, aquí solo por una conexión autenticada con el código.
+SECURE_FLAGS = {"read": ("secure-read",), "write": ("secure-write",), "notify": ("notify", "secure-notify"),
+                "write-without-response": ("write-without-response",)}
+log = logging.getLogger("pair_wsl")
 _answers: "queue.Queue[str]" = queue.Queue()
+_asking = threading.Lock()
+_asked = 0
 
 
 def _read_answers() -> None:
@@ -42,26 +58,187 @@ def _read_answers() -> None:
     _answers.put("")
 
 
+def ask_owner(what: str, detail: str, timeout_s: float) -> bool | None:
+    """Una pregunta numerada: un «sí» que llega tarde, para otra pregunta, no vale. ``None``: no contestó."""
+    global _asked
+    with _asking:
+        _asked += 1
+        number = _asked
+        print(f"{what} {number} {detail}".rstrip(), flush=True)
+        deadline = time.monotonic() + timeout_s
+        while (left := deadline - time.monotonic()) > 0:
+            try:
+                answer = _answers.get(timeout=left).split()
+            except queue.Empty:
+                break
+            if not answer:          # la app se fue
+                return False
+            if answer[1:] == [str(number)]:
+                return {"si": True, "no": False}.get(answer[0])     # otra cosa: no contestó a tiempo
+        return None
+
+
+def _declined() -> None:
+    print("Resultado: declined", flush=True)
+    os._exit(4)
+
+
+class Gate:
+    """Qué aparato aceptó el dueño comparando el código. Solo uno por vinculación."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._busy = False
+        self._bonded = False
+        self.device: str | None = None
+
+    def bonded(self, device: str) -> None:
+        """El vínculo con ese aparato quedó hecho: ya no se acepta otro."""
+        with self._lock:
+            self._bonded = self._bonded or device == self.device
+
+    def compare(self, device: str, code: int) -> bool:
+        with self._lock:
+            if self._busy or self._bonded:      # aceptado pero sin vínculo (el móvil dijo que no): se puede repetir
+                return False
+            self._busy = True
+        try:
+            yes = ask_owner(CODE, f"{code:06d}", CODE_TIMEOUT_S)
+            if yes:
+                self.device = device
+        finally:
+            self._busy = False
+        if yes is False:
+            _declined()
+        return bool(yes)
+
+    def may_send_token(self, device: str | None) -> bool:
+        if device is None:
+            return False
+        if device == self.device:
+            return True
+        if self.device is not None:     # el dueño aceptó otro
+            return False
+        return ask_owner(ASK, "", CONFIRM_TIMEOUT_S) is True
+
+
+gate = Gate()
+_server = None
+
+
 class _AskedSession(PairingSession):
-    """La sesión del SDK, pero el token solo sale con el sí del dueño."""
-
-    hellos = 0
-
-    def handle_hello(self, message: dict) -> dict:
-        type(self).hellos += 1
-        return super().handle_hello(message)
+    """La sesión del SDK, pero el token solo sale hacia el móvil que aceptó el dueño."""
 
     def encrypt_status(self, status: str, generation: int = 0) -> dict | None:
         if status == "pairing_confirmed" and self._sdk_token:
-            print(f"{ASK} {type(self).hellos}", flush=True)
-            try:
-                answer = _answers.get(timeout=CONFIRM_TIMEOUT_S)
-            except queue.Empty:
-                answer = ""
-            if answer != "si":
-                print("Resultado: declined", flush=True)
-                os._exit(4)
+            if _server is None or not gate.may_send_token(_server.device()):
+                _declined()
         return super().encrypt_status(status, generation)
+
+
+def secure_server():
+    """``BleServer`` del SDK, sin tocar su archivo: exige la conexión autenticada y pone el agente del código."""
+    import dbus
+    import dbus.service
+    from gi.repository import GLib
+    from musegadget import ble_server
+
+    class Rejected(dbus.DBusException):
+        _dbus_error_name = "org.bluez.Error.Rejected"
+
+    class Agent(dbus.service.Object):
+        """Solo vale comparar el código: cualquier otra forma de emparejar se rechaza."""
+
+        @dbus.service.method(AGENT_IFACE, in_signature="ou", out_signature="", async_callbacks=("done", "failed"))
+        def RequestConfirmation(self, device, passkey, done, failed):
+            def work() -> None:
+                yes = gate.compare(str(device), int(passkey))
+                GLib.idle_add(lambda: (done() if yes else failed(Rejected("the owner did not accept")), False)[1])
+            threading.Thread(target=work, name="compare-code", daemon=True).start()
+
+        @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="")
+        def RequestAuthorization(self, device):
+            raise Rejected("a code is required")
+
+        @dbus.service.method(AGENT_IFACE, in_signature="os", out_signature="")
+        def AuthorizeService(self, device, uuid):
+            raise Rejected("not offered here")
+
+        @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="s")
+        def RequestPinCode(self, device):
+            raise Rejected("a code is required")
+
+        @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="u")
+        def RequestPasskey(self, device):
+            raise Rejected("a code is required")
+
+        @dbus.service.method(AGENT_IFACE, in_signature="ouq", out_signature="")
+        def DisplayPasskey(self, device, passkey, entered):
+            raise Rejected("a code is required")
+
+        @dbus.service.method(AGENT_IFACE, in_signature="os", out_signature="")
+        def DisplayPinCode(self, device, pincode):
+            raise Rejected("a code is required")
+
+        @dbus.service.method(AGENT_IFACE, in_signature="", out_signature="")
+        def Cancel(self):
+            pass
+
+        @dbus.service.method(AGENT_IFACE, in_signature="", out_signature="")
+        def Release(self):
+            pass
+
+    class SecureCharacteristic(ble_server.Characteristic):
+        def __init__(self, bus, service, index, uuid, flags, on_write=None) -> None:
+            secured = [name for flag in flags for name in SECURE_FLAGS[flag]]   # una nueva en el SDK: se para aquí
+            super().__init__(bus, service, index, uuid, secured, on_write)
+
+    class SecureServer(ble_server.BleServer):
+        def __init__(self, *args, **kwargs) -> None:
+            global _server
+            super().__init__(*args, **kwargs)
+            _server = self
+
+        def device(self) -> str | None:
+            with self._lock:
+                return self._device_path
+
+        def run(self) -> None:
+            GLib.idle_add(self._open_pairing)       # con el bucle en marcha, después de que el SDK lo cierre
+            super().run()
+
+        def _open_pairing(self) -> bool:
+            try:
+                self._agent = Agent(self._bus, AGENT_PATH)
+                manager = dbus.Interface(self._bus.get_object(ble_server.BLUEZ_SERVICE, "/org/bluez"),
+                                         "org.bluez.AgentManager1")
+                manager.RegisterAgent(AGENT_PATH, "DisplayYesNo")
+                manager.RequestDefaultAgent(AGENT_PATH)
+                dbus.Interface(self._bus.get_object(ble_server.BLUEZ_SERVICE, self._adapter_path),
+                               ble_server.DBUS_PROP_IFACE).Set(ble_server.ADAPTER_IFACE, "Pairable", dbus.Boolean(True))
+            except dbus.DBusException as err:
+                self._fatal("the pairing code could not be set up", err)
+            return False
+
+        def _handle_write(self, value: bytes, options: dict) -> None:
+            writer = str(options.get("device", ""))
+            if not writer or self.device() not in (None, writer) or gate.device not in (None, writer):
+                log.warning("a write from another device was ignored")
+                return
+            super()._handle_write(value, options)
+
+        def _handle_device_change(self, interface, changed, invalidated, path=None):
+            super()._handle_device_change(interface, changed, invalidated, path=path)
+            if changed.get("Paired"):
+                gate.bonded(str(path))
+            if changed.get("Connected"):
+                # Se pide el código al conectar, sin esperar a que el móvil tropiece con el servicio cerrado.
+                device = dbus.Interface(self._bus.get_object(ble_server.BLUEZ_SERVICE, path), ble_server.DEVICE_IFACE)
+                device.Pair(timeout=60, reply_handler=lambda: log.info("the phone is bonded"),
+                            error_handler=lambda err: log.info("pairing request: %s", err.get_dbus_name()))
+
+    ble_server.Characteristic = SecureCharacteristic
+    ble_server.BleServer = SecureServer
 
 
 def main(windows_state: Path, force: bool) -> int:
@@ -93,6 +270,7 @@ def main(windows_state: Path, force: bool) -> int:
 
     threading.Thread(target=_read_answers, daemon=True).start()
     pair_module.PairingSession = _AskedSession
+    secure_server()
     result = pair(on_open=on_open, force=force)
     print(f"Resultado: {result.outcome.value}", flush=True)
     if result.outcome is not PairOutcome.PAIRED:

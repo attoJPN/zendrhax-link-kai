@@ -171,7 +171,7 @@
             <StackPanel x:Name="McpPanel" Spacing="8" Visibility="Collapsed">
                 <TextBlock Margin="0,0,0,4"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           Text="Algunos programas, como Blender o Unity, ofrecen sus propias herramientas por MCP. Añade aquí los que quieras: Muse verá sus herramientas junto a las demás, cada servidor con su permiso. Entran apagados."
+                           Text="Algunos programas, como Blender o Unity, ofrecen sus propias herramientas por MCP. Añade aquí los que quieras: Muse verá sus herramientas junto a las demás, cada servidor con su permiso. Entran apagados. Aunque un servidor esté en «sin preguntar», cada herramienta se pregunta la primera vez, y otra vez si cambia."
                            TextWrapping="Wrap" />
                 <InfoBar x:Name="McpProblemBar"
                          Margin="0"
@@ -292,7 +292,7 @@
                                         <TextBlock FontFamily="Cascadia Mono, Consolas"
                                                    IsTextSelectionEnabled="True"
                                                    MaxLines="6"
-                                                   Text="{x:Bind Text}"
+                                                   Text="{x:Bind Shown}"
                                                    TextTrimming="CharacterEllipsis"
                                                    TextWrapping="Wrap" />
                                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"

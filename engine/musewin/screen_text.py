@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from musewin import desktop_input, screen, vaults
+from musewin import desktop_input, elevated, screen, vaults
 from musewin.desktop_input import Desktop, own
 
 SCRIPT = Path(__file__).with_name("data") / "read_window.ps1"
@@ -186,9 +186,7 @@ def render_page(page: Page, find: str | None = None) -> str:
 
 
 def _command(*arguments: str) -> list[str]:
-    system = os.environ.get("SystemRoot", r"C:\Windows")
-    shell = Path(system) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-    return [str(shell), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    return [elevated.windows_powershell(), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
             "-File", str(SCRIPT), *arguments]
 
 
@@ -393,6 +391,7 @@ def page(window: str | None, wait: float, desktop: Desktop | None, run) -> Page:
     if code != 0 or len(fields) != 4 or fields[0] != "#":
         raise ReadError("the window reader failed")
     info = desktop.info(handle)
+    forget_pages()      # la pestaña pudo cambiar mientras se leía: se mira otra vez, sin lo recordado
     if desktop_input.blocked(info) or (info.pid and info.pid != pid):
         raise ReadError("window changed or blocked during reading")
     return Page(title, text, fields[1] == "cut", fields[2], handle, fields[3])
@@ -411,6 +410,7 @@ def read(window: str | int | None = None, desktop: Desktop | None = None, run=_r
         if len(again) > len(elements):
             elements, cut = again, again_cut
     info = desktop.info(handle)
+    forget_pages()      # la pestaña pudo cambiar mientras se leía: se mira otra vez, sin lo recordado
     if pid != info.pid or desktop_input.blocked(info):
         raise ReadError("window changed or blocked during reading")
     return Reading(handle, title, area, tuple(elements), cut, pid)

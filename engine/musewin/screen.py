@@ -16,6 +16,7 @@ PNG con ``zlib``: no añade dependencias.
 from __future__ import annotations
 
 import ctypes
+import math
 import struct
 import zlib
 from ctypes import wintypes
@@ -246,12 +247,67 @@ def _shrunk(grab, sw: int, sh: int) -> tuple[bytes, int, int, float]:
     raise CaptureError("the picture is too large to send even after shrinking it")
 
 
+def cloaked(window) -> bool:
+    """Si Windows la tiene escondida aunque cuente como visible (otro escritorio, una app suspendida)."""
+    value = wintypes.DWORD(0)
+    try:
+        ctypes.WinDLL("dwmapi").DwmGetWindowAttribute(ctypes.c_void_p(window), 14, ctypes.byref(value), 4)
+    except (AttributeError, OSError):
+        return False
+    return bool(value.value)
+
+
+def frame(user32, window) -> tuple[int, int, int, int]:
+    """Lo que ocupa de verdad, sin los bordes invisibles que Windows le suma."""
+    rect = _Rect()
+    try:
+        failed = ctypes.WinDLL("dwmapi").DwmGetWindowAttribute(ctypes.c_void_p(window), 9, ctypes.byref(rect),
+                                                               ctypes.sizeof(rect))
+    except (AttributeError, OSError):
+        failed = True
+    if failed:
+        user32.GetWindowRect(window, ctypes.byref(rect))
+    return rect.left, rect.top, rect.right, rect.bottom
+
+
+def minus(area: tuple[int, int, int, int], cover: tuple[int, int, int, int]) -> list[tuple[int, int, int, int]]:
+    """Lo que queda a la vista de ``area`` con ``cover`` encima."""
+    left, top, right, bottom = area
+    x1, y1, x2, y2 = max(left, cover[0]), max(top, cover[1]), min(right, cover[2]), min(bottom, cover[3])
+    if x1 >= x2 or y1 >= y2:
+        return [area]
+    pieces = [(left, top, right, y1), (left, y2, right, bottom), (left, y1, x1, y2), (x2, y1, right, y2)]
+    return [piece for piece in pieces if piece[0] < piece[2] and piece[1] < piece[3]]
+
+
+def blacked(bgra: bytes, width: int, height: int, area: dict, hidden: list[tuple[int, int, int, int]]) -> bytes:
+    """La foto con esos trozos de pantalla en negro."""
+    if not hidden:
+        return bgra
+    data = bytearray(bgra)
+    across, down = width / area["width"], height / area["height"]
+    for left, top, right, bottom in hidden:
+        x1 = max(0, math.floor((left - area["x"]) * across) - 1)
+        x2 = min(width, math.ceil((right - area["x"]) * across) + 1)
+        y1 = max(0, math.floor((top - area["y"]) * down) - 1)
+        y2 = min(height, math.ceil((bottom - area["y"]) * down) + 1)
+        if x1 >= x2:
+            continue
+        row = bytes((0, 0, 0, 255)) * (x2 - x1)
+        for y in range(y1, y2):
+            at = (y * width + x1) * 4
+            data[at:at + len(row)] = row
+    return bytes(data)
+
+
 def capture(monitor: int | None = None, window: str | None = None,
-            skip: Callable[[int], bool] | None = None) -> Capture:
+            skip: Callable[[int], bool] | None = None,
+            hide: Callable[[], list[tuple[int, int, int, int]]] | None = None) -> Capture:
     """La pantalla principal, la número ``monitor`` (0: todas juntas) o la ventana cuyo título contiene ``window``.
 
     ``skip`` dice qué ventana no se fotografía por su nombre: la de la propia app. Si es la que toca, no se
-    pasa a otra con un título parecido: se dice que no, igual que al leerla.
+    pasa a otra con un título parecido: se dice que no, igual que al leerla. ``hide`` dice qué trozos salen en
+    negro en una foto de la pantalla: donde se ve la propia app.
     """
     user32, gdi32 = _api()
     with _RealPixels():
@@ -276,8 +332,11 @@ def capture(monitor: int | None = None, window: str | None = None,
             what = "the screen" if len(screens) == 1 else f"screen {index}"
 
         def grab(width: int, height: int) -> bytes:
-            return _pixels(user32, gdi32, None, area["x"], area["y"], area["width"], area["height"],
+            before = hide() if hide is not None else []
+            data = _pixels(user32, gdi32, None, area["x"], area["y"], area["width"], area["height"],
                            width, height, _SRCCOPY | _CAPTUREBLT)
+            # Antes y después: la ventana pudo aparecer o moverse mientras se copiaba.
+            return blacked(data, width, height, area, before + (hide() if hide is not None else []))
 
         png, width, height, scale = _shrunk(grab, area["width"], area["height"])
         return Capture(png, width, height, what, area, scale)

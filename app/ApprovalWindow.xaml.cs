@@ -36,7 +36,7 @@ public sealed partial class ApprovalWindow : Window
         Loc.Apply(Content);
         Explain(request);
         _task = request.Command == "screen.input" && request.Action == "task";
-        _sameControl = _task && request.Steps.Any(step => step.Do == "invoke");
+        _sameControl = _task && request.Steps.Any(step => step.Do is "invoke" or "toggle");
         RememberBox.Visibility = ShowIf(request.CanRemember || _task);
         if (_task)
         {
@@ -143,6 +143,7 @@ public sealed partial class ApprovalWindow : Window
             "file.restore" when request.Action == "remove" =>
                 (Loc.T("Muse quiere deshacer un cambio quitando un archivo que creó"), "\uE7A7"),
             "file.restore" => (Loc.T("Muse quiere devolver un archivo a como estaba antes"), "\uE7A7"),
+            "pc.network" => (Loc.T("Muse quiere conectar con otro equipo"), "\uE968"),
             _ when isMcp => (Loc.T("Muse quiere usar una herramienta de «{0}»", request.Where), "\uE943"),
             _ => (request.Title, "\uE9CE"),
         };
@@ -166,6 +167,14 @@ public sealed partial class ApprovalWindow : Window
             var folder = Path.GetDirectoryName(request.Text) ?? "";
             FileFolderText.Text = folder.Length > 0 ? Loc.T("En {0}", folder) : "";
             FileFolderText.Visibility = ShowIf(folder.Length > 0);
+        }
+        if (request.Command == "pc.network")
+        {
+            FileCard.Visibility = Visibility.Visible;
+            FileIcon.Glyph = "\uE968";
+            FileNameText.Text = request.Text;
+            FileFolderText.Text = Loc.T("Para abrir {0}", request.Where);
+            FileFolderText.Visibility = Visibility.Visible;
         }
         if (isMcp)
         {
@@ -288,10 +297,23 @@ public sealed partial class ApprovalWindow : Window
         "scroll" => In(Loc.T("Desplazar hacia abajo"), step),
         "type" when step.Where.Length > 0 => Loc.T("Escribir en «{0}»: {1}", step.Where, step.Text.Replace("\n", " ↵ ")),
         "type" => Loc.T("Escribir: {0}", step.Text.Replace("\n", " ↵ ")),
+        "key" when step.Paste.Length > 0 => Loc.T("Pulsar {0} en «{1}». {2}", step.Keys,
+            step.Where.Length > 0 ? step.Where : "?", Pasted(step)),
         "key" when step.Where.Length > 0 => Loc.T("Pulsar {0} en «{1}»", step.Keys, step.Where),
         "key" => Loc.T("Pulsar {0}", step.Keys),
         "wait" => Loc.T("Esperar un momento"),
         _ => step.Do,
+    };
+
+    /// <summary>Lo que se pegaría: Ctrl+V por sí solo no dice qué va a salir.</summary>
+    private static string Pasted(AskStep step) => step.Paste switch
+    {
+        "text" => Loc.T("Pega: {0}", step.Text.Replace("\r", "").Replace("\n", " ↵ ")),
+        "files" => Loc.T("Pega archivos: {0}", step.Text),
+        "image" => Loc.T("Pega una imagen"),
+        "empty" => Loc.T("El portapapeles está vacío"),
+        "private" => Loc.T("Pega algo que tu gestor de contraseñas marcó como privado"),
+        _ => Loc.T("No se pudo ver qué hay en el portapapeles"),
     };
 
     private static string In(string action, AskStep step) =>

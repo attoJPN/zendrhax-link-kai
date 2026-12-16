@@ -160,11 +160,27 @@ internal static class Strings
         ["¿Es tu móvil?"] = "Is it your phone?",
         ["Escribir en «{0}»: {1}"] = "Type in “{0}”: {1}",
         ["Pulsar {0} en «{1}»"] = "Press {0} in “{1}”",
+        ["Pulsar {0} en «{1}». {2}"] = "Press {0} in “{1}”. {2}",
+        ["Muse quiere conectar con otro equipo"] = "Muse wants to connect to another computer",
+        ["Para abrir {0}"] = "To open {0}",
+        ["Al conectar, Windows entra con tu usuario y le manda a ese equipo una huella de tu contraseña. Permítelo solo si es un equipo tuyo o de confianza"] =
+            "When it connects, Windows signs in as you and sends that computer a fingerprint of your password. Allow it only if it is your own computer or one you trust",
+        ["Es la primera vez que Muse usa esta herramienta, o ha cambiado desde que la aceptaste. Si la permites, no se vuelve a preguntar por ella mientras no cambie"] =
+            "This is the first time Muse uses this tool, or it changed since you accepted it. If you allow it, you will not be asked about it again while it stays the same",
+        ["Usar esta herramienta"] = "Use this tool",
+        ["Pega: {0}"] = "Pastes: {0}",
+        ["Pega archivos: {0}"] = "Pastes files: {0}",
+        ["Pega una imagen"] = "Pastes a picture",
+        ["El portapapeles está vacío"] = "The clipboard is empty",
+        ["Pega algo que tu gestor de contraseñas marcó como privado"] = "Pastes something your password manager marked as private",
+        ["No se pudo ver qué hay en el portapapeles"] = "Could not see what is in the clipboard",
         ["Sí, lo estoy vinculando yo"] = "Yes, I am pairing it",
-        ["Un móvil acaba de vincularse por Bluetooth. Si dices que sí, recibe tu token de Muse. Di que sí solo si lo estás haciendo tú ahora, desde tu móvil. Si no respondes en un minuto, se cancela."] =
-            "A phone has just paired over Bluetooth. If you say yes, it receives your Muse token. Say yes only if you are doing this now, from your phone. If you don't answer within a minute, it is cancelled.",
-        ["Ojo: lo intentaron {0} veces. Si no fueron todas tuyas, di que no."] =
-            "Careful: it was tried {0} times. If they were not all yours, say no.",
+        ["¿Tu móvil enseña este código?"] = "Does your phone show this code?",
+        ["Sí, es el mismo"] = "Yes, it is the same",
+        ["Tu móvil debe enseñar ahora este mismo código. Si coincide, acéptalo aquí y en el móvil: tienes unos 25 segundos. Si es otro, o tu móvil no enseña ninguno, di que no."] =
+            "Your phone must be showing this same code right now. If it matches, accept it here and on the phone: you have about 25 seconds. If it is different, or your phone shows none, say no.",
+        ["Un móvil que ya vinculaste antes con un código quiere volver a vincularse. Si dices que sí, recibe tu token de Muse. Di que sí solo si lo estás haciendo tú ahora."] =
+            "A phone you paired before with a code wants to pair again. If you say yes, it receives your Muse token. Say yes only if you are doing it right now.",
         ["Esperando tu respuesta: ¿es tu móvil?"] = "Waiting for your answer: is it your phone?",
         ["No se vinculó: dijiste que no era tu móvil, o no respondiste a tiempo. Tu token no salió de este PC. Vuelve a intentarlo cuando quieras."] =
             "Not paired: you said it was not your phone, or did not answer in time. Your token did not leave this PC. Try again whenever you like.",
@@ -707,11 +723,11 @@ internal static class Strings
             "The Muse app on your phone looks for new devices with a Bluetooth signal that Windows cannot send. This assistant handles it for you: it sets up a small Linux inside Windows, lends it Bluetooth for a few minutes to pair, and gives it back. You only do it once.",
         ["Guarda antes el token del paso 1: la vinculación lo necesita."] = "Save the token from step 1 first: pairing needs it.",
         ["Ahora, en el móvil"] = "Now, on your phone",
-        ["Abre la app de Muse › Ajustes › Dispositivos › Añadir dispositivo y elige «{0}». Si no aparece, activa «Allow community devices» en esa pantalla. Tienes unos minutos."] =
+        ["Abre la app de Muse › Ajustes › Dispositivos › Añadir dispositivo y elige «{0}». Si no aparece, activa «Allow community devices» en esa pantalla. Tienes unos minutos. El móvil pedirá emparejarse por Bluetooth y enseñará un código: compáralo con el que saldrá aquí."] =
             "Open the Muse app › Settings › Devices › Add device and choose “{0}”. If it does not show up, turn on “Allow community devices” on that screen. You have a few minutes.",
         ["El Bluetooth de este PC sigue prestado al Linux, así que Windows no lo tiene."] =
             "This PC's Bluetooth is still lent to the Linux, so Windows does not have it.",
-        ["Devolverlo a Windows"] = "Give it back to Windows",
+        ["Devolverlo a Windows"] = "Give it back to Windows The phone will ask to pair over Bluetooth and show a code: compare it with the one that will appear here.",
         ["El Bluetooth no ha vuelto"] = "Bluetooth has not come back",
         ["Windows tiene el adaptador pero no consigue arrancarlo. Se arregla apagando el PC del todo (Apagar, no Reiniciar), desenchufándolo un minuto y encendiéndolo de nuevo."] =
             "Windows has the adapter but cannot start it. To fix it, shut the PC down completely (Shut down, not Restart), unplug it for a minute and turn it on again.",
@@ -780,7 +796,7 @@ internal static class Strings
             "The Linux built into this Windows does not include the Bluetooth driver. Update WSL and try again.",
         ["El Linux no consiguió poner en marcha este adaptador Bluetooth. Puede que no sea compatible: prueba con otro adaptador USB."] =
             "The Linux could not start this Bluetooth adapter. It may not be compatible: try another USB adapter.",
-        ["Se acabó el tiempo sin que el móvil vinculara este PC. Ten la app de Muse abierta en «Añadir dispositivo» y vuelve a intentarlo."] =
+        ["Se acabó el tiempo sin que el móvil vinculara este PC. Ten la app de Muse abierta en «Añadir dispositivo» y vuelve a intentarlo. Si el móvil ya tenía este PC en sus ajustes de Bluetooth, olvídalo allí antes."] =
             "Time ran out before the phone paired this PC. Keep the Muse app open on “Add device” and try again.",
         ["Muse no aceptó el token. Crea uno nuevo, guárdalo en el paso 1 y vuelve a intentarlo."] =
             "Muse did not accept the token. Create a new one, save it in step 1 and try again.",
@@ -788,7 +804,7 @@ internal static class Strings
             "Pairing did not finish. Try again; if it keeps happening, see “Technical details”.",
         ["La app está en una carpeta que el Linux no puede leer. Instálala en un disco de este PC."] =
             "The app is in a folder the Linux cannot read. Install it on a disk of this PC.",
-        ["Algo no salió bien. Mira «Detalles técnicos» y vuelve a intentarlo."] = "Something went wrong. See “Technical details” and try again.",
+        ["Algo no salió bien. Mira «Detalles técnicos» y vuelve a intentarlo."] = "Something went wrong. See “Technical details” and try again. If the phone already had this PC in its Bluetooth settings, forget it there first.",
         ["¿Prestar el Bluetooth unos minutos?"] = "Lend Bluetooth for a few minutes?",
         ["Mientras dura la vinculación, Windows se queda sin Bluetooth: un ratón, teclado o auriculares Bluetooth dejarán de funcionar hasta que termine.\n\nTen el móvil a mano, con su Bluetooth encendido y la app de Muse abierta.\n\nEn algunos PC el Bluetooth no vuelve solo al terminar. Si pasa, se arregla apagando el equipo del todo y desenchufándolo un minuto."] =
             "While pairing lasts, Windows has no Bluetooth: a Bluetooth mouse, keyboard or headphones will stop working until it finishes.\n\nKeep your phone at hand, with its Bluetooth on and the Muse app open.\n\nOn some PCs Bluetooth does not come back by itself afterwards. If that happens, shutting the computer down completely and unplugging it for a minute fixes it.",
@@ -1116,6 +1132,8 @@ internal static class Strings
             "It deletes a Windows user account: it cannot be undone, so it is always asked",
         ["Escribe en la carpeta Inicio de Windows o en un perfil de PowerShell: lo que quede ahí se ejecutará solo, al entrar en Windows o al abrir PowerShell. Por eso se pregunta siempre"] =
             "Writes to Windows' Startup folder or a PowerShell profile: whatever is left there runs by itself, when you sign in to Windows or open PowerShell. That's why it always asks",
+        ["Ya hay un archivo ahí y se sustituye entero. Lo que tiene ahora no se enseña aquí"] =
+            "There is already a file there and it is replaced whole. What it has now is not shown here",
         ["No es texto: aquí solo se ve su tamaño y cómo empieza, no lo que hace. Permítelo solo si sabes qué es"] =
             "It isn't text: here you only see its size and how it starts, not what it does. Only allow it if you know what it is",
         ["Tiene caracteres invisibles o que cambian el orden del texto, marcados como ⟦U+…⟧: lo que se ve podría no ser lo que se hace"] =
@@ -1141,7 +1159,7 @@ internal static class Strings
         ["Pasa con cualquier IA que actúa sin revisión: mira Actividad de vez en cuando."] =
             "This happens with any AI that acts without review: look at Activity from time to time.",
         ["A mano"] = "By hand",
-        ["Algunos programas, como Blender o Unity, ofrecen sus propias herramientas por MCP. Añade aquí los que quieras: Muse verá sus herramientas junto a las demás, cada servidor con su permiso. Entran apagados."] = "Some programs, like Blender or Unity, offer their own tools over MCP. Add the ones you want here: Muse will see their tools next to the others, each server with its own permission. They start off.",
+        ["Algunos programas, como Blender o Unity, ofrecen sus propias herramientas por MCP. Añade aquí los que quieras: Muse verá sus herramientas junto a las demás, cada servidor con su permiso. Entran apagados. Aunque un servidor esté en «sin preguntar», cada herramienta se pregunta la primera vez, y otra vez si cambia."] = "Some programs, like Blender or Unity, offer their own tools over MCP. Add the ones you want here: Muse will see their tools next to the others, each server with its own permission. They start off. Even when a server is set to not ask, each tool is asked about the first time, and again if it changes.",
         ["Apagado: no se arranca y Muse no ve sus herramientas."] = "Off: it is not started and Muse does not see its tools.",
         ["Argumentos"] = "Arguments",
         ["Arrancando…"] = "Starting…",

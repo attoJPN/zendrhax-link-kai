@@ -28,13 +28,13 @@ solo se lee el texto, y un script del proyecto puede hacer por dentro lo que qui
 
 from __future__ import annotations
 
-import glob
+import fnmatch
 import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from musewin import brake, own_files, text_files
+from musewin import brake, local_paths, own_files, text_files
 from musewin.permissions import ALLOW, ASK, DENY, SAME_AS
 
 GENERAL = "general"
@@ -75,12 +75,18 @@ def _stricter(one: str, other: str) -> str:
 
 
 def _plain(path: str) -> str:
-    return os.path.normcase(os.path.realpath(path)).rstrip("\\")
+    return os.path.normcase(local_paths.real(path)).rstrip("\\")
 
 
 def really_inside(path: str, folder: str) -> bool:
     """La ruta de verdad, con los enlaces resueltos, es la carpeta o está dentro. Para dar permiso."""
     try:
+        if local_paths.on_this_pc(folder):
+            # En un proyecto de este PC, algo que lleve a otro equipo no está dentro: y ni se sigue para mirarlo.
+            spot = path[4:] if path.startswith("\\\\?\\") else path
+            spot = os.path.abspath(spot)
+            if not local_paths.on_this_pc(spot) or not local_paths.stays_local(spot):
+                return False
         real, base = _plain(path), _plain(folder)
     except (OSError, ValueError):
         return False
@@ -161,7 +167,9 @@ def stays_inside(command: str, cwd: str, folder: str) -> bool:
             return False
         if any(re.sub(r"\.(exe|com)$", "", name) in _SHELLS for name in names):
             return False
-        if not all(_word_inside(word, quoted, cwd, folder) for word, quoted in words):
+        # «a,enlace\\b»: en PowerShell la coma hace una lista y cada trozo es una ruta aparte.
+        if not all(_word_inside(piece, quoted, cwd, folder)
+                   for word, quoted in words for piece in (word.split(",") if "," in word else [word]) if piece):
             return False
         cwd = _moved(words, cwd)
     return True
@@ -238,31 +246,51 @@ def _word_inside(word: str, quoted: bool, cwd: str, folder: str) -> bool:
         word = value
     # Relativa: dentro, salvo que pase por un enlace que lleve fuera.
     part = re.split(r'[*?\[:<>|"]', word)[0]
-    if len(part) > 1000:
-        return True
+    if len(part) > 1000:        # texto largo; si lleva barras o comodines, puede ser una ruta que no se miraría
+        return not re.search(r"[\\/*?\[]", word)
     return really_inside(os.path.join(cwd, part), folder) and _wildcards_inside(os.path.join(cwd, word), folder)
 
 
 _MAX_MATCHES = 500
+_MAX_SEEN = 5000
 
 
 def _wildcards_inside(path: str, folder: str) -> bool:
     """Con comodines (``enl*\\b.txt``), lo que encajan de verdad: uno puede ser un junction que lleva fuera.
 
-    Se mira cada trozo con comodín por separado, para que cuente también una carpeta que encaja aunque lo de
-    dentro todavía no exista."""
+    Trozo a trozo, y cada carpeta se comprueba antes de abrirla: una que lleve a otro equipo ni se toca. Con
+    demasiado que mirar, se pregunta."""
     if not re.search(r"[*?\[]", path):
         return True
-    pieces = re.split(r"[\\/]", path)
-    for index, piece in enumerate(pieces):
-        if not re.search(r"[*?\[]", piece):
+    pieces = re.split(r"[\\/]+", path)
+    first = next(index for index, piece in enumerate(pieces) if re.search(r"[*?\[]", piece))
+    if ".." in pieces[first:]:
+        return False            # «x*\\..\\..\\fuera»: Windows lo deshace sobre el texto, encaje algo o no
+    spots, seen = ["\\".join(pieces[:first]) + "\\"], 0
+    for piece in pieces[first:]:
+        if not piece:
             continue
-        pattern = "\\".join(pieces[:index + 1])
-        try:
-            matches = glob.glob(pattern)
-        except (OSError, ValueError, re.error):
-            return False
-        if len(matches) > _MAX_MATCHES or not all(really_inside(match, folder) for match in matches):
+        if not re.search(r"[*?\[]", piece):
+            spots = [os.path.join(spot, piece) for spot in spots]
+        else:
+            found = []
+            for spot in spots:
+                if not really_inside(spot, folder):
+                    return False
+                try:
+                    with os.scandir(spot) as entries:
+                        for entry in entries:
+                            seen += 1
+                            if seen > _MAX_SEEN or len(found) > _MAX_MATCHES:
+                                return False
+                            if fnmatch.fnmatch(entry.name, piece):
+                                found.append(os.path.join(spot, entry.name))
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                except (OSError, ValueError, re.error):
+                    return False
+            spots = found
+        if not all(really_inside(spot, folder) for spot in spots):
             return False
     return True
 

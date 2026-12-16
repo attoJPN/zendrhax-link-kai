@@ -29,7 +29,7 @@ import re
 import threading
 from pathlib import Path
 
-from musewin import own_files, project_access
+from musewin import local_paths, own_files, project_access
 
 log = logging.getLogger(__name__)
 
@@ -255,7 +255,8 @@ def _git_dir(folder: str) -> str | None:
     if not line.startswith("gitdir:"):
         return None
     target = line[len("gitdir:"):].strip()
-    target = target if os.path.isabs(target) else os.path.join(folder, target)
+    # Los «..» se deshacen aquí, sobre el texto: así nadie pasa por «enlace» en «enlace/../x».
+    target = os.path.normpath(target if os.path.isabs(target) else os.path.join(folder, target))
     # Solo en un disco de este PC: abrir \\equipo\carpeta haría que Windows mande tu usuario (y la huella de
     # tu contraseña, NTLM) a ese equipo, y el archivo .git lo puede escribir cualquiera que escriba en el proyecto.
     if not _on_this_pc(target) or not _stays_local(target):
@@ -263,47 +264,7 @@ def _git_dir(folder: str) -> str | None:
     return target if os.path.isdir(target) else None
 
 
-def _stays_local(path: str, depth: int = 0) -> bool:
-    """Si ``path`` no pasa por un enlace o junction que lleve a otro equipo. Mira cada trozo sin seguirlo
-    (``lstat``, ``readlink``): seguirlo ya mandaría tu usuario al otro equipo."""
-    if depth > 8:
-        return False
-    current = os.path.abspath(path)
-    parts = []
-    while True:
-        head, tail = os.path.split(current)
-        if not tail:
-            parts.append(head)
-            break
-        parts.append(tail)
-        current = head
-    walked = ""
-    for part in reversed(parts):
-        walked = os.path.join(walked, part) if walked else part
-        try:
-            info = os.lstat(walked)
-        except OSError:
-            return True         # no existe: nada que seguir (y quien lo use después no encontrará nada)
-        if getattr(info, "st_file_attributes", 0) & 0x400:          # FILE_ATTRIBUTE_REPARSE_POINT
-            try:
-                target = os.readlink(walked)
-            except OSError:
-                return False    # un enlace que no se sabe adónde va
-            if target.startswith("\\\\?\\") and not target.startswith("\\\\?\\UNC"):
-                target = target[4:]
-            if not _on_this_pc(target) or not _stays_local(target, depth + 1):
-                return False
-    return True
-
-
-def _on_this_pc(path: str) -> bool:
-    if not re.match(r"^[A-Za-z]:[\\/]", path) or path[2:].startswith(("\\\\", "//")):
-        return False
-    try:
-        kind = ctypes.windll.kernel32.GetDriveTypeW(path[:3])
-    except (AttributeError, OSError):
-        return True
-    return kind not in (4, 1)       # DRIVE_REMOTE, DRIVE_NO_ROOT_DIR
+_stays_local, _on_this_pc = local_paths.stays_local, local_paths.on_this_pc
 
 
 def git_state(folder: str) -> str:
@@ -315,6 +276,8 @@ def git_state(folder: str) -> str:
     where = _git_dir(folder)
     if where is None:
         return "not a git repository"
+    if not _stays_local(os.path.join(where, "HEAD")):
+        return "could not be checked"       # HEAD es un enlace a otro equipo: abrirlo mandaría tu usuario
     try:
         with open(os.path.join(where, "HEAD"), encoding="utf-8", errors="replace") as file:
             head = file.read(4096).strip()

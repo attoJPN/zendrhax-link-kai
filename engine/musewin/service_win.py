@@ -14,10 +14,12 @@ from __future__ import annotations
 import asyncio
 import collections
 import ctypes
+import hashlib
 import json
 import logging
 import os
 import platform
+import re
 import sys
 import threading
 import time
@@ -32,7 +34,7 @@ from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
 from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects
-from musewin import approvals, exclusions, screen_text, vaults, write_view
+from musewin import approvals, exclusions, local_paths, screen_text, vaults, write_view
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -165,14 +167,24 @@ def _writing_in_chat(name: str, params: dict, may_read: bool = False) -> str:
             f"```\n{seen.chat}\n```")
     if seen.binary:
         text += "\nIt is binary data, not text: tell the owner they only see its size and how it starts."
+    if seen.replaces:
+        text += ("\nThere is already a file there, and what it has now is NOT shown: tell the owner it would be "
+                 "replaced and that they do not see what is lost (the PC keeps a backup if it can).")
     if seen.unseen:
-        text += ("\nIt does not fit whole in the chat: tell them how much they see and how much they do not. A "
-                 "plain yes does NOT count for this one. To allow it without seeing it all they must answer "
+        if not seen.replaces:
+            text += "\nIt does not fit whole in the chat: tell them how much they see and how much they do not."
+        text += (" A plain yes does NOT count for this one. To allow it without seeing it all they must answer "
                  "exactly «sí, sin verlo entero» («yes without seeing it all» in English); if they want to see "
                  "it all, they answer no and you ask again when they are at the PC, where it is shown whole. "
                  "Offer those two answers as the reply options, not «Sí»/«No».")
     return text
 
+
+
+_NETWORK_IN_CHAT = ("\n\nWhat needs the yes now is only connecting to another computer, \"{host}\": nothing was "
+                    "opened there yet. Tell the owner its name, and that Windows signs in with their account and sends "
+                    "it a fingerprint of their password just by connecting, so they should say yes only if they know "
+                    "and trust it. The command itself may need its own permission after that.")
 
 
 def _session_locked() -> bool:
@@ -295,6 +307,12 @@ class WindowsService(Service):
             if self.activity is not None:
                 self.activity.record(name, params, decision, result, int((time.monotonic() - started) * 1000))
             return result
+        refused = self._network(name, params)
+        if refused is not None:         # lleva a otro equipo, y el dueño no lo ha aceptado: no se toca nada más
+            decision, result = refused
+            if self.activity is not None:
+                self.activity.record(name, params, decision, result, int((time.monotonic() - started) * 1000))
+            return result
         if name == file_backup.LIST:    # solo enseña las copias de lo que el propio Muse cambió
             off = self.approver.off("file.read") if self.approver is not None else None
             # Con «Leer archivos» apagado, ni la lista; y nunca rutas de lo que el dueño cerró o protegió.
@@ -314,13 +332,7 @@ class WindowsService(Service):
         outputs = getattr(self.executor, "outputs", None)
         # Lo que es de la propia app no se lee ni se cambia, diga lo que diga el permiso (``own_files``).
         aimed = backups.resolved(params) if name == file_backup.RESTORE and backups is not None else params
-        shut = own_files.refusal(name, aimed, text_files.where, outputs.holds if outputs is not None else None)
-        # Y lo de los gestores de contraseñas, mientras el bloqueo de fábrica esté puesto (``vaults``).
-        if not shut and vaults.on():
-            shut = vaults.refusal(name, aimed, text_files.where)
-        # Y lo de las apps que el dueño excluyó: tampoco por archivos, comandos ni MCP (``exclusions``).
-        if not shut:
-            shut = exclusions.refusal(name, aimed, desktop_input.blocked_apps(), text_files.where)
+        shut = self._shut(name, aimed, outputs)
         waits = (name == "screen.input" and self.chat_approvals is not None and self.approver is not None
                  and (self.approver.modes().get("screen.input") == modes.ALLOW or params.get("task"))
                  and self.chat_approvals.waiting())
@@ -350,6 +362,10 @@ class WindowsService(Service):
             if self._paused(name):      # la pausa llegó mientras se preguntaba
                 decision, result = Decision.PAUSED, error(pause.REFUSAL)
                 log.info("%s not run: paused", name)
+            elif decision.allowed and (shut := self._shut(name, params, outputs)):
+                # Mientras se esperaba el «sí», el dueño excluyó esa app o encendió el bloqueo de contraseñas.
+                decision, result = Decision.PROTECTED, error(shut)
+                log.info("%s not run: protected while its permission was awaited", name)
             elif decision.allowed:
                 began_ms = int(time.time() * 1000)
                 with self.screen_use.during(name):
@@ -387,18 +403,62 @@ class WindowsService(Service):
                     or exclusions.refusal("file.text", probe, desktop_input.blocked_apps())
                     or any(own_files.within(path, Path(folder)) for folder in text_files.closed()))
 
+    def _network(self, name: str, params: dict) -> tuple[Decision, dict] | None:
+        """Antes de mirar nada: si la ruta lleva a otro equipo, hace falta el sí del dueño para ese equipo.
+
+        Hasta las comprobaciones de aquí (si existe, qué carpeta es de verdad) harían que Windows le mandara su
+        usuario y la huella de su contraseña. Vale hasta que se cierre la app; los equipos de sus proyectos, ya."""
+        if not isinstance(params, dict) or name.startswith("mcp."):
+            return None
+        aimed = params
+        if name == file_backup.RESTORE and getattr(self.executor, "backups", None) is not None:
+            aimed = self.executor.backups.resolved(params)
+        places = [aimed.get("path"), aimed.get("cwd")]
+        if name == "file.glob" and isinstance(params.get("pattern"), str):
+            # La parte del patrón anterior al primer comodín también es una carpeta en la que se entra.
+            fixed = re.split(r"[*?\[]", params["pattern"].strip(), maxsplit=1)[0]
+            base = params.get("path") if isinstance(params.get("path"), str) else ""
+            places.append(os.path.join(base.strip() or str(Path.home()), fixed))
+        for place in places:
+            host = local_paths.foreign(place)
+            if host is None or host in local_paths._granted:
+                continue
+            if host == local_paths.UNKNOWN:
+                log.info("%s not run: the path leads somewhere that cannot be told", name)
+                return Decision.PROTECTED, error("that path goes through a link or a device name whose destination "
+                                                 "cannot be told, so it is not opened. Use the plain path of the file")
+            if any(local_paths.foreign(item.get("path")) == host for item in self._project_items()):
+                local_paths.grant(host)
+                continue
+            off = self.approver.off(name) if self.approver is not None else Decision.DENY
+            decision = off or self.approver.network(host, name, str(place), params.get("reason"))
+            if self._paused(name):
+                return Decision.PAUSED, error(pause.REFUSAL)
+            if decision.allowed:
+                log.info("%s: the owner allowed connecting to another computer", name)
+                local_paths.grant(host)
+                continue
+            log.info("%s not run: it leads to another computer: %s", name, decision.value)
+            return decision, error(_REFUSALS[decision] + (_NETWORK_IN_CHAT.format(host=host)
+                                                          if decision is Decision.ASKED_CHAT else ""))
+        return None
+
+    def _project_items(self) -> list[dict]:
+        return self.projects.rules() if self.projects is not None else []
+
+    @staticmethod
+    def _shut(name: str, params: dict, outputs) -> str | None:
+        """Por qué esto no se hace, diga lo que diga el permiso; None si nada lo protege."""
+        shut = own_files.refusal(name, params, text_files.where, outputs.holds if outputs is not None else None)
+        # Y lo de los gestores de contraseñas, mientras el bloqueo de fábrica esté puesto (``vaults``).
+        if not shut and vaults.on():
+            shut = vaults.refusal(name, params, text_files.where)
+        # Y lo de las apps que el dueño excluyó: tampoco por archivos, comandos ni MCP (``exclusions``).
+        return shut or exclusions.refusal(name, params, desktop_input.blocked_apps(), text_files.where)
+
     def _reads_freely(self, params: dict) -> bool:
         """Si Muse leería ese archivo sin preguntar: solo entonces el chat puede llevar líneas que ya tiene."""
-        if self.approver is None or self.approver.modes().get("file.read") != modes.ALLOW:
-            return False
-        scope = getattr(self.approver, "_scope", None)
-        if scope is None:
-            return True
-        try:
-            verdict = scope("file.read", {"path": params.get("path")}, modes.ALLOW)
-        except Exception:
-            return False
-        return verdict.mode == modes.ALLOW and not verdict.asks
+        return self.approver is not None and self.approver.reads_freely(params)
 
     def _paused(self, name: str) -> bool:
         return self.pause is not None and self.pause.active and name not in pause.ANSWERS_PAUSED
@@ -891,7 +951,13 @@ def run(app: bool = False) -> int:
         where = hub.where(tool.server)      # que el dueño vea adónde va, no solo el nombre que le puso
         return (f"{tool.server_name} ({where})" if where else tool.server_name, tool.original)
 
+    def mcp_mark(name: str) -> str:
+        tool = hub.tool(name)
+        return "" if tool is None else hashlib.sha256(
+            f"{tool.mark()} {hub.where(tool.server)}".encode("utf-8", "replace")).hexdigest()[:12]
+
     approvals.mcp_info = mcp_info
+    approvals.mcp_mark = mcp_mark
     found_mcp: list[dict] = []          # lo último que la app pidió importar o pegar, para añadir lo marcado
     # Mientras Muse trabaja, el PC no se suspende por inactividad; el dueño puede apagarlo.
     keeper = awake.Awake(
@@ -1062,7 +1128,7 @@ def run(app: bool = False) -> int:
                     pairing.cancel()
                 elif message.get("op") == "pairing_confirm_phone":
                     # Solo de la app: Muse no tiene ningún comando que llegue aquí.
-                    pairing.confirm_phone(message.get("yes") is True)
+                    pairing.confirm_phone(message.get("yes") is True, str(message.get("code") or ""))
                 elif message.get("op") == "pairing_return":
                     pairing.give_back()
                 elif message.get("op") == "pairing_remove_linux":

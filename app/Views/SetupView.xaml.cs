@@ -115,12 +115,18 @@ public sealed partial class SetupView : UserControl
 
         var phone = pairing.Stage == "phone" && pairing.PhoneName.Length > 0;
         PhoneBar.Message = phone
-            ? Loc.T("Abre la app de Muse › Ajustes › Dispositivos › Añadir dispositivo y elige «{0}». Si no aparece, activa «Allow community devices» en esa pantalla. Tienes unos minutos.", pairing.PhoneName)
+            ? Loc.T("Abre la app de Muse › Ajustes › Dispositivos › Añadir dispositivo y elige «{0}». Si no aparece, activa «Allow community devices» en esa pantalla. Tienes unos minutos. El móvil pedirá emparejarse por Bluetooth y enseñará un código: compáralo con el que saldrá aquí.", pairing.PhoneName)
             : "";
         Open(PhoneBar, phone);
         var confirm = pairing.Busy && pairing.Stage == "confirm_phone";
-        ConfirmPhoneBar.Message = Loc.T("Un móvil acaba de vincularse por Bluetooth. Si dices que sí, recibe tu token de Muse. Di que sí solo si lo estás haciendo tú ahora, desde tu móvil. Si no respondes en un minuto, se cancela.")
-            + (pairing.Hellos > 1 ? "\n" + Loc.T("Ojo: lo intentaron {0} veces. Si no fueron todas tuyas, di que no.", pairing.Hellos) : "");
+        _phoneCode = confirm ? pairing.PhoneCode : "";
+        PhoneCodeText.Text = _phoneCode.Length == 6 ? $"{_phoneCode[..3]} {_phoneCode[3..]}" : "";
+        PhoneCodeText.Visibility = ShowIf(_phoneCode.Length > 0);
+        ConfirmPhoneBar.Title = _phoneCode.Length > 0 ? Loc.T("¿Tu móvil enseña este código?") : Loc.T("¿Es tu móvil?");
+        PhoneIsMineButton.Content = _phoneCode.Length > 0 ? Loc.T("Sí, es el mismo") : Loc.T("Sí, lo estoy vinculando yo");
+        ConfirmPhoneBar.Message = _phoneCode.Length > 0
+            ? Loc.T("Tu móvil debe enseñar ahora este mismo código. Si coincide, acéptalo aquí y en el móvil: tienes unos 25 segundos. Si es otro, o tu móvil no enseña ninguno, di que no.")
+            : Loc.T("Un móvil que ya vinculaste antes con un código quiere volver a vincularse. Si dices que sí, recibe tu token de Muse. Di que sí solo si lo estás haciendo tú ahora.");
         Open(ConfirmPhoneBar, confirm);
 
         var problem = _pairProblem.Length > 0 ? _pairProblem : pairing.Problem is "unshare_failed" or "unshare_declined" or "cleanup_failed" ? ""     // lo dicen sus barras
@@ -285,7 +291,7 @@ public sealed partial class SetupView : UserControl
         "packages_failed" => Loc.T("El Linux no pudo instalar lo que necesita. Comprueba la conexión a internet y vuelve a intentarlo."),
         "no_btusb" => Loc.T("El Linux integrado de este Windows no trae el controlador de Bluetooth. Actualiza WSL y vuelve a intentarlo."),
         "no_controller" => Loc.T("El Linux no consiguió poner en marcha este adaptador Bluetooth. Puede que no sea compatible: prueba con otro adaptador USB."),
-        "window_closed" => Loc.T("Se acabó el tiempo sin que el móvil vinculara este PC. Ten la app de Muse abierta en «Añadir dispositivo» y vuelve a intentarlo."),
+        "window_closed" => Loc.T("Se acabó el tiempo sin que el móvil vinculara este PC. Ten la app de Muse abierta en «Añadir dispositivo» y vuelve a intentarlo. Si el móvil ya tenía este PC en sus ajustes de Bluetooth, olvídalo allí antes."),
         "invalid_token" => Loc.T("Muse no aceptó el token. Crea uno nuevo, guárdalo en el paso 1 y vuelve a intentarlo."),
         "phone_declined" => Loc.T("No se vinculó: dijiste que no era tu móvil, o no respondiste a tiempo. Tu token no salió de este PC. Vuelve a intentarlo cuando quieras."),
         "pair_failed" => Loc.T("La vinculación no se completó. Vuelve a intentarlo; si se repite, mira «Detalles técnicos»."),
@@ -337,9 +343,11 @@ public sealed partial class SetupView : UserControl
 
     private void OnCancelPair(object sender, RoutedEventArgs e) => _engine.CancelPairing();
 
-    private void OnPhoneIsMine(object sender, RoutedEventArgs e) => _engine.ConfirmPhone(true);
+    private string _phoneCode = "";       // el que el dueño tiene delante: su respuesta vale solo para ese
 
-    private void OnPhoneIsNotMine(object sender, RoutedEventArgs e) => _engine.ConfirmPhone(false);
+    private void OnPhoneIsMine(object sender, RoutedEventArgs e) => _engine.ConfirmPhone(true, _phoneCode);
+
+    private void OnPhoneIsNotMine(object sender, RoutedEventArgs e) => _engine.ConfirmPhone(false, _phoneCode);
 
     private void OnReturnBluetooth(object sender, RoutedEventArgs e) => _engine.ReturnBluetooth();
 

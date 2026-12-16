@@ -21,6 +21,8 @@ import os
 import re
 import tempfile
 
+from musewin import local_paths
+
 SWITCH = "system.brake"
 COMMANDS = ("system.run", "system.admin")
 
@@ -186,7 +188,7 @@ def _resolve(text: str, cwd: str | None, home: str) -> str | None:
 
 def _inside(path: str, roots: list[str], or_equal: bool) -> bool:
     try:
-        real = os.path.normcase(os.path.realpath(path))
+        real = os.path.normcase(local_paths.real(path))
     except (OSError, ValueError):
         return False
     for root in roots:

@@ -34,6 +34,8 @@ from typing import Callable
 
 from musegadget import config
 
+from musewin import local_paths
+
 log = logging.getLogger(__name__)
 
 READS = ("file.read", "file.text", "file.glob", "file.grep")
@@ -87,7 +89,7 @@ def canonical(path: str) -> str:
     elif text[:4] in ("\\\\?\\", "\\\\.\\"):
         text = text[4:]
     try:
-        return os.path.realpath(text)
+        return local_paths.real(text)
     except (OSError, ValueError):
         return os.path.abspath(text)
 
@@ -106,7 +108,7 @@ def stream(path: object) -> bool:
 
 def _real(path: str) -> str:
     try:
-        return _plain(os.path.realpath(path))
+        return _plain(local_paths.real(path))
     except (OSError, ValueError):
         return _plain(path)
 
@@ -120,6 +122,8 @@ def within(path: object, folder: Path | None) -> bool:
         for candidate in (_plain(path), _real(path)):
             if any(candidate == base or candidate.startswith(base + "\\") for base in bases):
                 return True
+        if not local_paths.opens(path):
+            return False        # de otro equipo, sin el sí del dueño: se compara lo escrito y no se toca
         # Por otro camino (\\localhost\C$\..., una unidad montada): se mira si alguna carpeta de la ruta es la misma.
         spot = Path(os.path.abspath(path))
         for parent in (spot, *spot.parents):

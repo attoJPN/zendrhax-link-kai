@@ -226,6 +226,7 @@ public static partial class Updater
             {
                 throw new InvalidDataException("el instalador no viene firmado por quien hace la app; no se instala");
             }
+            Checked[target] = actual;
             return target;
         }
         catch
@@ -263,11 +264,37 @@ public static partial class Updater
     /// </summary>
     public static void Install(string installer)
     {
+        // Entre comprobarlo y lanzarlo, otro programa podría cambiar el archivo. Se vuelve a mirar, y mientras
+        // está abierto así nadie puede escribirlo, borrarlo ni ponerle otro encima.
+        using var held = OpenChecked(installer);
         Process.Start(new ProcessStartInfo(installer)
         {
             UseShellExecute = false,
             ArgumentList = { "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1" },
         });
+    }
+
+    /// <summary>La huella de cada instalador que pasó todas las comprobaciones al bajarlo.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Checked = new();
+
+    /// <summary>Abre el instalador impidiendo que cambie y comprueba que sigue siendo el que se verificó.</summary>
+    internal static FileStream OpenChecked(string installer)
+    {
+        var held = new FileStream(installer, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            if (!Checked.TryGetValue(installer, out var expected)
+                || Convert.ToHexString(SHA256.HashData(held)).ToLowerInvariant() != expected)
+            {
+                throw new InvalidDataException("el instalador cambió después de comprobarlo; no se instala");
+            }
+            return held;
+        }
+        catch
+        {
+            held.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Abre en el navegador la página de la versión, siempre dentro del repositorio de la app.</summary>

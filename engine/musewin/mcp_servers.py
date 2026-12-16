@@ -23,11 +23,14 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
+import ipaddress
 import json
 import logging
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -39,7 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from musewin import own_files, redact, secret_store
+from musewin import elevated, own_files, redact, secret_store
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +63,8 @@ MAX_COMMAND_NAME = 64           # lo que admite el SDK para un comando
 MAX_DESCRIPTION_CHARS = 1200
 MAX_SHAPE_CHARS = 500
 MAX_RESULT_CHARS = 60_000
+MAX_ANSWER_BYTES = 32 * 1024 * 1024
+_TOO_LONG = f"the server's answer is longer than {MAX_ANSWER_BYTES // 1024 // 1024} MB"
 START_TIMEOUT_S = 90.0          # arrancar y listar las herramientas (uvx/npx pueden tardar la primera vez)
 CALL_TIMEOUT_S = 120.0
 RETRY_S = 120.0                 # un servidor que no respondió no se vuelve a probar antes, salvo que se pida
@@ -192,6 +197,12 @@ class Tool:
     schema: dict
     code: bool              # ejecuta código que escribe Muse: se pregunta siempre
 
+    def mark(self) -> str:
+        """Una huella de lo que la herramienta dice ser: si cambia, lo que el dueño aceptó ya no es esto."""
+        told = json.dumps([self.command, self.original, self.description, self.schema, self.code],
+                          ensure_ascii=False, sort_keys=True, default=str)
+        return hashlib.sha256(told.encode("utf-8", "replace")).hexdigest()[:12]
+
     def spec(self) -> dict:
         properties = self.schema.get("properties") if isinstance(self.schema.get("properties"), dict) else {}
         needed = [n for n in self.schema.get("required") or [] if isinstance(n, str) and n in properties]
@@ -288,7 +299,11 @@ class StdioConnection(_Connection):
         self._stderr.start()
 
     def _read(self) -> None:
-        for raw in self._process.stdout:
+        while raw := self._process.stdout.readline(MAX_ANSWER_BYTES + 1):
+            if len(raw) > MAX_ANSWER_BYTES:     # una línea sin fin llenaría la memoria: se cierra
+                self._errors.append(_TOO_LONG)
+                self._process.kill()
+                break
             try:
                 message = json.loads(raw)
             except ValueError:
@@ -374,7 +389,7 @@ class StdioConnection(_Connection):
     def close(self) -> None:
         if self._process.poll() is None:
             # uvx, npx y compañía arrancan otro programa debajo: se cierra el árbol entero.
-            subprocess.run(["taskkill", "/PID", str(self._process.pid), "/T", "/F"],
+            subprocess.run([str(Path(elevated.system_folder()) / "taskkill.exe"), "/PID", str(self._process.pid), "/T", "/F"],
                            capture_output=True, creationflags=NO_WINDOW, check=False)
         try:
             self._process.wait(timeout=5)
@@ -395,7 +410,62 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
+def _checked_connection(address, timeout=None, source_address=None, **_):
+    """Conecta con la dirección ya mirada, no con otra que el nombre dé un momento después.
+
+    Un nombre público («mcp.ejemplo.com») que de pronto apunta a este PC o a la red de casa es un truco conocido
+    (DNS rebinding) para llegar, con las claves del servidor, a programas que solo escuchan ahí. Un nombre de casa
+    (sin punto, .local, .lan…) o una dirección escrita por el dueño sí pueden ser de la red local."""
+    host, port = address
+    found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not _home_name(host):
+        for *_rest, where in found:
+            if not ipaddress.ip_address(where[0].split("%")[0]).is_global:
+                raise McpError(f"{host} is a public name but now leads to this PC or the home network ({where[0]}); "
+                               "not connected. If that server really is local, put its IP address in the app")
+    problem: OSError | None = None
+    for family, kind, protocol, _name, where in found:
+        link = socket.socket(family, kind, protocol)
+        try:
+            if isinstance(timeout, (int, float)):
+                link.settimeout(timeout)
+            link.connect(where)
+            return link
+        except OSError as exc:
+            link.close()
+            problem = exc
+    raise problem or OSError("no address")
+
+
+def _home_name(host: str) -> bool:
+    name = host.strip("[]").rstrip(".").lower()
+    try:
+        ipaddress.ip_address(name.split("%")[0])
+        return True
+    except ValueError:
+        return "." not in name or name.endswith((".localhost", ".local", ".lan", ".home", ".home.arpa", ".internal",
+                                                 ".intranet", ".test"))
+
+
+class _Http(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_checked(http.client.HTTPConnection), req)
+
+
+class _Https(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_checked(http.client.HTTPSConnection), req, context=self._context)
+
+
+def _checked(kind):
+    def make(*args, **kwargs):
+        connection = kind(*args, **kwargs)
+        connection._create_connection = _checked_connection
+        return connection
+    return make
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect, _Http, _Https)
 
 
 class HttpConnection(_Connection):
@@ -421,8 +491,10 @@ class HttpConnection(_Connection):
                 if "id" not in message or reply.status == 202:
                     return None
                 if "text/event-stream" in kind:
-                    return self._from_events(reply, message["id"])
-                body = reply.read(8 * 1024 * 1024)
+                    return self._from_events(reply, message["id"], time.monotonic() + timeout)
+                body = reply.read(MAX_ANSWER_BYTES + 1)
+                if len(body) > MAX_ANSWER_BYTES:
+                    raise McpError(_TOO_LONG)
                 found = json.loads(body) if body else None
                 return found if isinstance(found, dict) else None
         except urllib.error.HTTPError as exc:
@@ -462,9 +534,15 @@ class HttpConnection(_Connection):
             raise value
         return value
 
-    def _from_events(self, reply, wanted: int) -> dict | None:
+    def _from_events(self, reply, wanted: int, until: float = float("inf")) -> dict | None:
         data: list[str] = []
-        for raw in reply:
+        size = 0
+        while raw := reply.readline(MAX_ANSWER_BYTES + 1):
+            size += len(raw)
+            if size > MAX_ANSWER_BYTES:
+                raise McpError(_TOO_LONG)
+            if time.monotonic() > until:
+                raise McpError("the server kept sending events without giving the answer")
             line = raw.decode("utf-8", "replace").rstrip("\r\n")
             if line.startswith("data:"):
                 data.append(line[5:].lstrip())
@@ -534,8 +612,8 @@ def program_argv(command: str, args: list[str]) -> list[str]:
 
 
 def _comspec() -> str:
-    """El cmd.exe de Windows, por su ruta: ``ComSpec`` y el PATH los cambia el usuario."""
-    return str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe")
+    """El cmd.exe de Windows, por la carpeta que da Windows: ``ComSpec``, ``SystemRoot`` y el PATH los cambia el usuario."""
+    return str(Path(elevated.system_folder()) / "cmd.exe")
 
 
 def _environment(extra: dict[str, str]) -> dict[str, str]:
@@ -851,7 +929,7 @@ class Hub:
                 self._pending = False
             wanted = {item["id"]: item for item in self.servers.items() if self._mode(PREFIX + item["id"]) != "deny"}
             with self._lock:
-                before = {k: [t.command for t in v.tools] for k, v in self._live.items()}
+                before = {k: [t.mark() for t in v.tools] for k, v in self._live.items()}
                 gone = [k for k in self._live if k not in wanted]
                 stopped = [self._live.pop(k) for k in gone]
                 for k in gone:
@@ -893,7 +971,7 @@ class Hub:
             for worker in workers:
                 worker.join(timeout + 10)
             with self._lock:
-                after = {k: [t.command for t in v.tools] for k, v in self._live.items()}
+                after = {k: [t.mark() for t in v.tools] for k, v in self._live.items()}
         self._ready.set()
         if self.on_status is not None:
             self.on_status(self.status())
@@ -911,10 +989,11 @@ class Hub:
             self._pending = True
 
         def work() -> None:
-            before = sorted(t.command for t in self.tools())
+            before = sorted((t.command, t.mark()) for t in self.tools())
             self.refresh()
-            # Solo si Muse ve otras herramientas: un servidor que se reinicia con las mismas no obliga a registrarse.
-            if sorted(t.command for t in self.tools()) != before and self.on_change is not None:
+            # Solo si Muse ve otras herramientas, o las mismas contadas de otra forma: un servidor que se reinicia
+            # igual no obliga a registrarse.
+            if sorted((t.command, t.mark()) for t in self.tools()) != before and self.on_change is not None:
                 self.on_change()
         threading.Thread(target=work, name="musewin-mcp-refresh", daemon=True).start()
 

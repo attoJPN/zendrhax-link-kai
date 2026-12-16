@@ -222,8 +222,9 @@ def refusal(command: str, params: dict, where=None) -> str | None:
             return REFUSAL
         return None
     if command in COMMANDS:
+        from . import shortcuts
         text = " ".join(str(params.get(key) or "") for key in ("command", "cwd"))
-        return REFUSAL if _names(text) else None
+        return REFUSAL if _names(text) or _names(shortcuts.inside(params.get("command"), params.get("cwd"))) else None
     if command.startswith("mcp."):
         try:
             text = json.dumps(params, ensure_ascii=False)

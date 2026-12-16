@@ -149,8 +149,11 @@ def refusal(command: str, params: dict, names: frozenset[str], where=None) -> st
                 pass
         return REFUSAL if guarded(path, names) else None
     if command in COMMANDS:
+        from . import shortcuts
         text = " ".join(str(params.get(key) or "") for key in ("command", "cwd"))
-        return REFUSAL if _names(text, names) else None
+        # Un acceso directo con otro nombre abre lo mismo: cuenta lo que lleva dentro.
+        return REFUSAL if _names(text, names) or _names(shortcuts.inside(params.get("command"), params.get("cwd")), names) \
+            else None
     if command.startswith("mcp."):
         try:
             text = json.dumps(params, ensure_ascii=False)
