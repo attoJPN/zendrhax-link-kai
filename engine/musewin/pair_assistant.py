@@ -209,6 +209,14 @@ def _clean(line: str) -> str:
     return _CONTROL.sub("", line).strip()
 
 
+def _system_program(argv: list[str]) -> list[str]:
+    """Los programas de Windows, por su ruta: uno del mismo nombre en el PATH del usuario recibiría el token."""
+    if argv and argv[0].lower() in ("wsl.exe", "taskkill", "taskkill.exe"):
+        name = argv[0] if argv[0].lower().endswith(".exe") else argv[0] + ".exe"
+        return [os.path.join(elevated.system_folder(), name), *argv[1:]]
+    return argv
+
+
 class Tools:
     """El PC de verdad. Las pruebas ponen otro."""
 
@@ -251,7 +259,7 @@ class Tools:
     def run(self, argv: list[str], timeout_s: float = 60) -> tuple[int, str]:
         """Ejecuta y espera. (código de salida, lo que escribió); -1 si no arrancó o tardó demasiado."""
         try:
-            done = subprocess.run(argv, capture_output=True, timeout=timeout_s, stdin=subprocess.DEVNULL,
+            done = subprocess.run(_system_program(argv), capture_output=True, timeout=timeout_s, stdin=subprocess.DEVNULL,
                                   env=self._env(), creationflags=_NO_WINDOW)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return -1, type(exc).__name__
@@ -270,7 +278,7 @@ class Tools:
             env = {**env, **secret}
             env["WSLENV"] = ":".join(filter(None, [env.get("WSLENV", ""), *(f"{name}/u" for name in secret)]))
         try:
-            child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            child = subprocess.Popen(_system_program(argv), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      stdin=subprocess.PIPE if answer else subprocess.DEVNULL,
                                      env=env, creationflags=_NO_WINDOW)
         except OSError as exc:
@@ -308,7 +316,7 @@ class Tools:
                         child.stdin.write(reply.encode("ascii") + b"\n")
                         child.stdin.flush()
             if not ended and (stop.is_set() or time.monotonic() > deadline):
-                subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"], capture_output=True,
+                subprocess.run(_system_program(["taskkill", "/PID", str(child.pid), "/T", "/F"]), capture_output=True,
                                creationflags=_NO_WINDOW)
                 child.wait(10)
                 if stop.is_set():
@@ -322,14 +330,14 @@ class Tools:
     def hold(self, argv: list[str]) -> subprocess.Popen | None:
         """Deja un programa en marcha, sin esperar por él, hasta ``release``."""
         try:
-            return subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            return subprocess.Popen(_system_program(argv), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                     stdin=subprocess.DEVNULL, env=self._env(), creationflags=_NO_WINDOW)
         except OSError:
             return None
 
     def release(self, held: subprocess.Popen | None) -> None:
         if held is not None and held.poll() is None:
-            subprocess.run(["taskkill", "/PID", str(held.pid), "/T", "/F"], capture_output=True,
+            subprocess.run(_system_program(["taskkill", "/PID", str(held.pid), "/T", "/F"]), capture_output=True,
                            creationflags=_NO_WINDOW)
 
     def admin(self, command: str, timeout_s: float) -> tuple[int, str]:

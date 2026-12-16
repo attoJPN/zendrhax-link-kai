@@ -3494,6 +3494,9 @@ class ProjectAccessTest(unittest.TestCase):
         self.assertIs(self.file("file.edit", os.path.join(link, "b.txt")), Decision.DENY)
         self.assertIs(self.run_in("type enlace\\b.txt"), Decision.DENY)
         self.assertIs(self.run_in("cd enlace; type b.txt"), Decision.DENY)
+        # Con comodín, el enlace también cuenta: lo que encaja se mira de verdad.
+        for wild in ("type enl*\\b.txt", "type e?lace\\nuevo.txt", f"type {self.web}\\enl*\\b.txt"):
+            self.assertIs(self.run_in(wild), Decision.DENY, wild)
         # Pegado a una opción, el enlace sigue siendo una ruta.
         for glued in ("node x --config=enlace\\b.txt", "cc -Ienlace", "tool -o:enlace\\b.txt"):
             self.assertIs(self.run_in(glued), Decision.DENY, glued)
@@ -8201,6 +8204,36 @@ class ReviewFixesTest(unittest.TestCase):
                 connection.request("tools/call", {"name": "x"}, 60)
         self.assertIn("paused", str(caught.exception))
         self.assertLess(time.monotonic() - started, 10)
+
+    def test_a_git_link_to_the_network_is_never_followed(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-gitlink-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / ".git").mkdir()
+        dot = os.path.normcase(str(folder / ".git"))
+        real_lstat, real_isdir = os.lstat, os.path.isdir
+
+        def lstat(path, *args, **kwargs):
+            info = real_lstat(path, *args, **kwargs)
+            if os.path.normcase(str(path)) == dot:      # como si .git fuera un junction
+                return mock.Mock(st_file_attributes=0x410)
+            return info
+
+        def isdir(path):
+            if "attacker" in str(path) or os.path.normcase(str(path)) == dot:
+                raise AssertionError("followed " + str(path))
+            return real_isdir(path)
+        with mock.patch.object(projects.os, "lstat", lstat), \
+                mock.patch.object(projects.os, "readlink", lambda path: "\\\\?\\UNC\\attacker\\share"), \
+                mock.patch.object(projects.os.path, "isdir", isdir):
+            self.assertIsNone(projects._git_dir(str(folder)))
+            self.assertEqual(projects.git_state(str(folder)), "not a git repository")
+
+    def test_pairing_runs_windows_own_wsl(self) -> None:
+        argv = pair_assistant._system_program(["wsl.exe", "--list"])
+        self.assertTrue(os.path.isabs(argv[0]))
+        self.assertEqual(os.path.dirname(argv[0]).lower(), elevated.system_folder().lower())
+        self.assertEqual(argv[1:], ["--list"])
+        self.assertEqual(pair_assistant._system_program(["winget", "x"]), ["winget", "x"])
 
     def test_a_network_gitdir_is_never_opened(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="musewin-git-"))

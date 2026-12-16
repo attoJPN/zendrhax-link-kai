@@ -28,6 +28,7 @@ solo se lee el texto, y un script del proyecto puede hacer por dentro lo que qui
 
 from __future__ import annotations
 
+import glob
 import os
 import re
 from dataclasses import dataclass
@@ -220,7 +221,7 @@ def _word_inside(word: str, quoted: bool, cwd: str, folder: str) -> bool:
             return False
         # Entre comillas puede haber espacios: con la ruta al principio es una sola; si no, se mira cada trozo.
         target = rest if quoted and found.start() == 0 else re.split(r"""[\s"',;]""", rest)[0]
-        if not really_inside(re.split(r"[*?]", target)[0], folder):
+        if not really_inside(re.split(r"[*?]", target)[0], folder) or not _wildcards_inside(target, folder):
             return False
     if drives or _SWITCH.match(word):
         return True
@@ -237,7 +238,33 @@ def _word_inside(word: str, quoted: bool, cwd: str, folder: str) -> bool:
         word = value
     # Relativa: dentro, salvo que pase por un enlace que lleve fuera.
     part = re.split(r'[*?\[:<>|"]', word)[0]
-    return len(part) > 1000 or really_inside(os.path.join(cwd, part), folder)
+    if len(part) > 1000:
+        return True
+    return really_inside(os.path.join(cwd, part), folder) and _wildcards_inside(os.path.join(cwd, word), folder)
+
+
+_MAX_MATCHES = 500
+
+
+def _wildcards_inside(path: str, folder: str) -> bool:
+    """Con comodines (``enl*\\b.txt``), lo que encajan de verdad: uno puede ser un junction que lleva fuera.
+
+    Se mira cada trozo con comodín por separado, para que cuente también una carpeta que encaja aunque lo de
+    dentro todavía no exista."""
+    if not re.search(r"[*?\[]", path):
+        return True
+    pieces = re.split(r"[\\/]", path)
+    for index, piece in enumerate(pieces):
+        if not re.search(r"[*?\[]", piece):
+            continue
+        pattern = "\\".join(pieces[:index + 1])
+        try:
+            matches = glob.glob(pattern)
+        except (OSError, ValueError, re.error):
+            return False
+        if len(matches) > _MAX_MATCHES or not all(really_inside(match, folder) for match in matches):
+            return False
+    return True
 
 
 # --- Qué proyectos toca una petición ---
