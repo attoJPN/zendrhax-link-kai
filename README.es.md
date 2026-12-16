@@ -139,6 +139,8 @@ es cuánto puede hacer sin que lo veas antes.
 
 - Windows 11 de 64 bits. El instalador también acepta Windows 10 versión
   2004 o posterior, pero ahí no está probada.
+- Un PC con procesador Intel o AMD (x64). En los PC con ARM (Snapdragon) no se
+  ha probado.
 - Tu propia cuenta de Muse y la app de Muse en el móvil.
 - Tu propio token del SDK de dispositivos, de
   <https://gadgets.muse.ai/settings/sdk-tokens>.

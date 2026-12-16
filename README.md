@@ -136,6 +136,8 @@ first.
 
 - Windows 11, 64-bit. The installer also accepts Windows 10 version 2004 or
   later, but that has not been tested.
+- A PC with an Intel or AMD processor (x64). On ARM PCs (Snapdragon) it has not
+  been tested.
 - Your own Muse account and the Muse app on your phone.
 - Your own device SDK token, from
   <https://gadgets.muse.ai/settings/sdk-tokens>.
