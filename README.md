@@ -57,9 +57,9 @@ commands and MCP. You can lift it in the same tab. For commands only their
 text is checked: it is a brake, not a guarantee.
 
 For direct actions you can authorize up to ten operations of the same kind
-in the same window for three minutes. Activating a button covers only that
-same button; toggling, selecting, expanding or collapsing covers any control
-in the window. Only the PC's own permission window grants it, never the
+in the same window for three minutes. Activating a button or ticking a box
+covers only that same control; selecting, expanding or collapsing covers any
+control in the window. Only the PC's own permission window grants it, never the
 chat. Pausing Muse revokes the grant.
 
 - Each kind of action has three settings: off, ask me every time, or without
@@ -67,6 +67,12 @@ chat. Pausing Muse revokes the grant.
 - Profiles change them all at once: Look only, Ask everything, Work,
   Hands-free, or your own saved one. Only you can switch profile, from the
   app; a profile that lets Muse do more shows what changes and asks first.
+- You can add the MCP servers of your programs (Blender, Unity and others).
+  They start off, and each tool asks the first time Muse uses it, even
+  if the server is set to not ask, and again if the tool changes.
+- Before opening a path on another computer, the app asks you, even with files
+  set to without asking: just looking at it makes Windows sign in there with
+  your account. The computers where your projects are already count as allowed.
 - When Muse has to ask, a window shows what it wants to do and why, in plain
   words. You can also answer from the chat when you are away from the PC.
 - Activity keeps what was done, when and with what result, with search and
@@ -150,8 +156,14 @@ first.
 Pairing happens once, over Bluetooth, with the Muse app on your phone
 (Settings › Devices, with "Allow community devices" on). Windows cannot send
 the Bluetooth announcement the phone looks for, so the app does it through a
-small Linux of its own. The phone and the app show the same six-digit code:
-you compare them, so only your phone can pair:
+small Linux of its own. The phone and the app show the same six-digit code: if
+they match, accept on the PC first and then on the phone. Without your yes, the
+token does not leave the PC.
+
+If you paired before and now the phone fails or shows no code, forget this PC
+(`MuseGadget…`) in the phone's own Bluetooth settings and try again.
+
+About the Linux and your Bluetooth:
 
 - It installs WSL, its own Ubuntu and usbipd-win from their official sources
   (several hundred MB), only when you press the button. Windows asks for
@@ -166,8 +178,8 @@ you compare them, so only your phone can pair:
   it. The same goes if you paired with 0.1.47 or earlier.
 - On some PCs the adapter does not come back until the PC is fully powered
   off. The app tells you if that happens.
-- It has been done from start to finish on two PCs. Other adapters are
-  untested.
+- It has been done from start to finish on two PCs; with the six-digit code,
+  which came in 0.1.78, on one. Other adapters and phones are untested.
 
 | | |
 |---|---|

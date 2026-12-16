@@ -57,9 +57,9 @@ fábrica** para todo: pantalla, archivos, comandos y MCP. Se puede quitar en la
 misma pestaña. En los comandos solo se lee su texto: frena, no es una garantía.
 
 Para acciones directas, puedes autorizar hasta diez operaciones del mismo tipo
-en la misma ventana durante tres minutos. Activar un botón cubre solo ese
-mismo botón; marcar, elegir, desplegar o contraer cubre cualquier control de
-la ventana. Solo lo concede la ventana de permiso del PC, nunca el chat.
+en la misma ventana durante tres minutos. Activar un botón o marcar una
+casilla cubre solo ese mismo control; elegir, desplegar o contraer cubre
+cualquier control de la ventana. Solo lo concede la ventana de permiso del PC, nunca el chat.
 Pausar a Muse revoca el permiso.
 
 - Cada tipo de acción tiene tres posiciones: desactivado, preguntar cada vez
@@ -68,6 +68,13 @@ Pausar a Muse revoca el permiso.
   Trabajo, Manos libres o el tuyo guardado. Solo tú cambias de perfil, desde
   la app; si un perfil deja a Muse hacer más, enseña qué cambia y pregunta
   antes.
+- Puedes añadir los servidores MCP de tus programas (Blender, Unity y otros).
+  Empiezan apagados, y cada herramienta se pregunta la primera vez que Muse la
+  usa, aunque el servidor esté en "sin preguntar", y otra vez si cambia.
+- Antes de abrir una ruta de otro equipo, la app te pregunta, aunque los
+  archivos estén en "sin preguntar": solo con mirarla, Windows inicia sesión
+  allí con tu cuenta. Los equipos donde están tus proyectos ya cuentan como
+  permitidos.
 - Cuando Muse tiene que preguntar, una ventana explica qué quiere hacer y
   para qué, en palabras normales. También puedes responder desde el chat
   cuando no estás en el PC.
@@ -152,7 +159,15 @@ es cuánto puede hacer sin que lo veas antes.
 La vinculación se hace una sola vez, por Bluetooth, con la app de Muse del
 móvil (Ajustes › Dispositivos, con "Allow community devices" activado).
 Windows no puede emitir el anuncio Bluetooth que el móvil busca, así que la
-app lo hace a través de un Linux pequeño propio:
+app lo hace a través de un Linux pequeño propio. El móvil y la app enseñan el
+mismo código de seis cifras: si coincide, acéptalo primero en el PC y luego en
+el móvil. Sin tu sí, el token no sale del PC.
+
+Si ya habías vinculado antes y ahora el móvil falla o no enseña el código,
+olvida este PC (`MuseGadget…`) en los ajustes de Bluetooth del teléfono e
+inténtalo otra vez.
+
+Sobre el Linux y tu Bluetooth:
 
 - Instala WSL, un Ubuntu propio y usbipd-win desde sus sitios oficiales
   (varios cientos de MB), solo cuando pulsas el botón. Windows pide
@@ -167,8 +182,8 @@ app lo hace a través de un Linux pequeño propio:
   mismo si vinculaste con la 0.1.47 o anterior.
 - En algunos PC el adaptador no vuelve hasta apagar el PC del todo. La app
   te lo dice si pasa.
-- Se ha hecho de principio a fin en dos PC. Con otros adaptadores está sin
-  probar.
+- Se ha hecho de principio a fin en dos PC; con el código de seis cifras, que
+  llegó en la 0.1.78, en uno. Con otros adaptadores y móviles está sin probar.
 
 | | |
 |---|---|

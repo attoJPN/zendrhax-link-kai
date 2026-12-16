@@ -404,7 +404,7 @@ y los scripts de `data/`. El SDK existente se conserva sin cambios.
   la casilla del diálogo local permite hasta diez operaciones, incluida la primera,
   durante tres minutos sin renovar el plazo. El alcance es la misma ventana, proceso,
   título, descripción y tipo de operación; con `invoke` (un botón: Enviar, Eliminar...)
-  además el mismo control, y con las demás cualquier control de la ventana. Un paso
+  además el mismo control, igual que con `toggle` (una casilla), y con las demás cualquier control de la ventana. Un paso
   directo o el OCR se pueden aprobar una vez desde el chat; el permiso temporal no.
   La descripción la proporciona Muse y no demuestra el propósito. La pausa,
   una modificación de permisos o la desconexión invalidan el permiso.
@@ -620,7 +620,7 @@ carpeta. Sin elegir nada, valen los permisos de siempre.
 - **Para abrir, hay que estar dentro de verdad.** La ruta se resuelve con sus
   enlaces. Un comando solo se ejecuta sin preguntar si su `cwd` está en la
   carpeta y en su texto no se ve nada de fuera: otra ruta, `..`, `~`, una
-  variable, otro intérprete, `muse-session`, o un programa que actúa sobre el PC
+  variable, un comodín que encaja con algo de fuera, otro intérprete, `muse-session`, o un programa que actúa sobre el PC
   entero (`reg`, `winget`, `shutdown`...). En la duda vale el permiso general, y
   la ventana dice por qué se pregunta.
 - **Lo que un nivel manda preguntar se pregunta siempre,** aunque antes se
@@ -911,6 +911,21 @@ cuenta al dueño en el chat (y de ahí al aviso de Windows y al teléfono).
 - Límites: cada aviso despierta a Muse y es un mensaje en el chat del dueño;
   solo se vigila con la app abierta y la sesión iniciada.
 
+### Rutas de otros equipos (`local_paths.py`)
+
+Solo con mirar si existe `\\equipo\carpeta`, Windows se presenta allí con el usuario del dueño y una
+huella de su contraseña. Por eso la pregunta va antes que cualquier otra comprobación:
+
+- `foreign` dice a qué equipo lleva una ruta, también a través de enlaces, sin tocarlo. Vale para la
+  ruta, el `cwd`, el patrón de una búsqueda y el archivo de una copia que se restaura.
+- Si lleva a otro equipo se pregunta aunque los archivos estén en «sin preguntar» (`pc.network`). El
+  «sí» vale para ese equipo hasta que se cierre la app; los de los proyectos del dueño ya cuentan.
+- Si no se puede saber adónde lleva, no se abre.
+- Las comprobaciones de los archivos de la app, los proyectos y el freno no siguen una ruta de otro
+  equipo sin ese «sí».
+- **Límites.** Una unidad de red conectada (`Z:`) cuenta como de este PC: ya la conectó el dueño. Y un
+  comando puede abrir la red por su cuenta: ahí decide el permiso de ejecutar comandos.
+
 ### Servidores MCP (`mcp_servers.py`, `McpAddDialog.cs`)
 
 Programas como Blender o Unity ofrecen sus herramientas por MCP. El dueño los añade en
@@ -939,7 +954,13 @@ quitar ninguno.
   `python_interpreter`, `sandbox`, `create_script`…), un parámetro de texto llamado como código (`code`,
   `script`, `command`, `expression`, `sql`…) o la descripción («executes Python code», «runs a shell
   command», «Python interpreter»). Es lo que declara el servidor: uno que lo esconda en las tres no se
-  reconoce, y por eso «Permitir» en un servidor es confiar en él.
+  reconoce. Por eso eso es solo un aviso más, y lo que decide es lo siguiente.
+- **Cada herramienta, la primera vez.** Con el servidor en «Permitir», una herramienta se pregunta la
+  primera vez que Muse la usa, declare lo que declare. Con un «sí», en el PC o en el chat, se guarda como regla, con
+  una huella (`Tool.mark`) de su nombre, descripción, esquema y servidor: si algo de eso cambia, se
+  pregunta otra vez. Lo que no cambia de declaración pero sí de comportamiento no se puede ver.
+- Una dirección pública cuyo nombre lleva a la red local se rechaza, y se conecta a la misma IP que se
+  comprobó. Una respuesta de más de 32 MB se corta, en JSON, SSE o `stdio`.
 - Programa: `stdio`, una línea JSON por mensaje, sin ventana; al cerrarlo se cierra el árbol
   entero (`taskkill /T`), porque `uvx` o `npx` arrancan otro programa debajo. Dirección:
   Streamable HTTP, con respuesta en JSON o SSE y `Mcp-Session-Id`.
@@ -1181,7 +1202,8 @@ el «sí» o «no» del dueño vale como el botón.
   para fijar la lista de apps de Muse (`_OWNER_APPS`) con las reales.
 - **Lo que no se ve entero.** Al escribir un archivo, Muse enseña en el chat lo
   que cambia o, si es nuevo, cómo empieza (`write_view`, 40 líneas). Si no cabe,
-  el «sí» no vale: hace falta «sí, sin verlo entero», o decir que no y
+  el «sí» no vale, y tampoco si `file.write` reemplaza un archivo que ya existe: hace
+  falta «sí, sin verlo entero», o decir que no y
   aprobarlo en el PC, donde «Ver el archivo entero» lo enseña todo.
 - **Cuándo.** Tiene que ser el primer mensaje del dueño después de que Muse
   hablara tras la negativa, según la hora del servidor. Si el dueño escribe
@@ -1189,7 +1211,8 @@ el «sí» o «no» del dueño vale como el botón.
 - **Una respuesta, una petición.** Solo puede esperar una a la vez. Mientras
   Muse tiene una pregunta hecha al dueño, cualquier otra cosa que necesite
   permiso se rechaza sin guardarla (`busy_chat`) y tendrá que pedirla después,
-  con su propia pregunta. Hasta la 0.1.47, un «sí» valía para todo lo que
+  con su propia pregunta. Lo mismo durante 60 s si aún no consta que haya
+  preguntado: su pregunta puede estar llegando. Hasta la 0.1.47, un «sí» valía para todo lo que
   estuviera pendiente.
 - **Para lo que se pidió, entero.** La petición se identifica con una huella
   del comando y de todos sus parámetros (`approvals.exact_of`), también el
@@ -1199,7 +1222,8 @@ el «sí» o «no» del dueño vale como el botón.
 - **Nada pendiente sobrevive a un cambio.** Apagar el interruptor, cambiar un
   permiso o un perfil, o pausar a Muse borra lo que esperaba respuesta y los
   «sí» sin usar.
-- **Límites.** No guarda "no volver a preguntarme", y para `system.admin`
+- **Límites.** No guarda "no volver a preguntarme" (salvo la primera vez de una herramienta MCP cuyo
+  servidor ya está en «Permitir»), y para `system.admin`
   hace falta además un segundo interruptor, "Aprobar también administrador
   desde el chat" (`chat.approve.admin`, apagado de fábrica): donde Windows
   eleva sin avisar, ese «sí» es lo único que queda entre Muse y el sistema. Lo pendiente caduca a los 15 minutos y un «sí» sin usar, a
@@ -1530,7 +1554,8 @@ adjunto y la etiqueta `v0.1.N`. En Configuración › Actualizaciones:
   vez, la guarda cifrada para el usuario de Windows (DPAPI) y deja una copia
   cifrada con contraseña para guardar fuera del PC. `build.ps1` firma al
   terminar y falla sin clave. La app lleva la parte pública (`UpdateKey.cs`) y
-  no instala nada sin firma válida: quien entre en la cuenta de GitHub puede
+  no instala nada sin firma válida, y la comprueba otra vez, con el archivo
+  bloqueado, justo antes de abrirlo: quien entre en la cuenta de GitHub puede
   publicar, pero no que se instale solo. Si la clave se pierde, hay que
   reinstalar a mano una versión con otra.
 - Las versiones anteriores a la 0.1.74 no comprueban la firma: la primera
@@ -1585,7 +1610,9 @@ la misma identidad y token que el motor de Windows:
    baja el firmware RTL8852CU y lo deja donde el núcleo de WSL lo lee).
 4. En WSL como root: `sh engine/tools/wsl/pair.sh /mnt/c/Users/<usuario>/AppData/Local/MuseWindows/state`
    y añadir el dispositivo en la app de Muse. Copia `pairing.json` a Windows.
-   El token de Windows está cifrado: el script lo pide por el teclado.
+   El token de Windows está cifrado: el script lo pide por el teclado. Cuando
+   escriba `ZL-CODIGO 1 123456`, si el móvil enseña ese código, se responde
+   `si 1` y después se acepta en el móvil.
 5. `usbipd detach --busid <BUSID>` devuelve el adaptador a Windows y, como
    administrador, `usbipd unbind --busid <BUSID>` deja de compartirlo.
 
@@ -1594,14 +1621,42 @@ desde "Conexión".
 
 ### El asistente de la app (`pair_assistant.py`)
 
-**El token no sale sin tu sí.** El SDK de Meta manda el token del PC al
-móvil al terminar la vinculación, y en modo comunidad cualquier aparato
-cercano que complete el saludo lo recibiría. `pair_wsl.py` envuelve la sesión
-del SDK (sin cambiarlo): antes de mandar `pairing_confirmed` con el token
-escribe `ZL-CONFIRMAR <saludos>` y espera la respuesta. La app enseña «¿Es tu
-móvil?» con cuántos aparatos lo intentaron; solo «Sí, lo estoy vinculando yo»
-lo manda. «No», o un minuto y medio sin respuesta, cancela con
-`phone_declined` y el token no sale del PC.
+**El móvil se identifica con un código.** El SDK de Meta manda el token del PC
+al móvil al terminar la vinculación, y en modo comunidad no comprueba quién hay
+al otro lado: cualquier aparato cercano que complete el saludo lo recibiría.
+`pair_wsl.py` cambia eso desde fuera, sin tocar los archivos del SDK:
+
+- Las características del servicio Bluetooth pasan a `secure-read`,
+  `secure-write` y `secure-notify`: BlueZ solo las abre por una conexión LE
+  Secure Connections autenticada. Sin vínculo no se lee ni se escribe nada.
+- Registra un agente `DisplayYesNo`. BlueZ le pasa el código de seis cifras que
+  también enseña el móvil, el script escribe `ZL-CODIGO <n> <código>` y la app lo
+  enseña en Conexión. Cualquier otra forma de emparejar se rechaza.
+- La respuesta (`si <n>` o `no <n>`) lleva el número de la pregunta, y la de la app
+  también el código que el dueño tenía delante: una que llega tarde no vale para
+  otro. Hay 25 s, porque el Bluetooth corta un emparejado parado 30 s. Sin
+  respuesta se puede repetir desde el móvil; un «no» termina con `phone_declined`.
+- Un solo aparato por vinculación: hecho el vínculo no entra otro, y lo que
+  escriba un aparato distinto se ignora.
+- Un móvil que ya pasó el código conserva su clave mientras exista ese Linux y no
+  ve otro. Entonces se pregunta antes de soltar el token (`ZL-CONFIRMAR <n>`).
+  Si el dueño quitó el Linux, el móvil guarda una clave que ya nadie tiene: hay
+  que olvidar el PC en los ajustes de Bluetooth del teléfono.
+- El permiso para crear vínculos (`Pairable`) se reintenta mientras BlueZ contesta
+  `Busy`: aún aplica el cambio que acaba de hacer el SDK. La 0.1.78 y la 0.1.79 no
+  esperaban y la ventana se cerraba sola.
+
+Probado con un móvil y el Realtek RTL8852CE el 16 de diciembre de 2026, aceptando
+primero en el PC; al revés, ese móvil no llegó a vincularse. La pregunta a un móvil
+ya conocido no se ha probado con uno de verdad.
+`engine/tests/linux_pairing_check.py` pasa el resto con un BlueZ de mentira en un
+D-Bus propio (`dbus-run-session -- python3 engine/tests/linux_pairing_check.py`,
+en un Linux); no entra en las pruebas de GitHub, que corren en Windows.
+
+**Solo un Linux usa el adaptador.** Todos los de WSL comparten núcleo, y al aparecer
+el adaptador el servicio de Bluetooth de cada uno intenta quedárselo.
+`take_adapter.py` ocupa la dirección L2CAP que necesitan (ATT, PSM 31) mientras
+aparece, los demás desisten, y la suelta para el de la app. No toca los otros Linux.
 
 Esos pasos los da la app desde "Conexión", comprobando cada uno. El
 motor mira qué hay ya en el PC (sin cambiar nada) y hace lo que falte cuando
@@ -1618,13 +1673,15 @@ el usuario pulsa el botón:
 - **Nada sin permiso.** El primer botón solo prepara (pasos 1 a 4). Prestar el
   Bluetooth es otro botón con su aviso: Windows se queda sin Bluetooth unos
   minutos y en algunos PC no vuelve hasta apagar del todo.
-- La app guarda el nombre y el identificador de registro de su distribución en
-  `wsl-managed.json`. Las versiones hasta la 0.1.34 creaban `MuseVincular` sin
-  apuntarlo: la primera vez que esta versión mira un PC sin esa constancia, si
-  la distribución existe la adopta (solo lee su identificador, no la arranca);
-  si no existe, apunta que no había ninguna. A partir de ahí, una distribución
-  con ese nombre cuya identidad no coincida se conserva y se usa un nombre
-  nuevo con sufijo. Eliminar desde la app requiere que la identidad coincida.
+- **Por identidad, no por nombre.** La app guarda el nombre y el identificador de
+  registro de su distribución en `wsl-managed.json`, y todo lo que ejecuta dentro va
+  con `wsl --distribution-id`: el nombre lo puede tener cualquiera. Siguen yendo por
+  nombre, tras comprobar que la identidad coincide, `usbipd attach`,
+  `wsl --terminate` y `wsl --unregister`, que no admiten otra cosa; por ahí no pasa
+  el token. Una distribución con ese nombre que la app no tenga apuntada no se usa
+  ni se toca: se crea otra con un sufijo. Desde la 0.1.78 tampoco se adoptan las que
+  creaban las versiones hasta la 0.1.34. Eliminar desde la app requiere que la
+  identidad coincida.
 - **La virtualización.** WSL 2 es una máquina virtual: sin el componente
   «Plataforma de máquina virtual», sin el hipervisor de Windows en marcha o
   con la virtualización apagada en la BIOS/UEFI, el Linux no llega a crearse
@@ -1657,9 +1714,10 @@ el usuario pulsa el botón:
   Windows apunte su identidad. Si no llega, se mira la lista de `wsl` y se dice
   cuál de las dos cosas pasó: `linux_missing` (el instalador dijo que acabó
   pero la distribución no está; lo típico es que falte reiniciar) o
-  `linux_unreadable` (está, pero su identidad no se puede leer). En el segundo
-  caso, el siguiente intento no la descarga otra vez: como el nombre pendiente
-  no existía antes, es de la app, y solo se vuelve a leer su identidad. Hasta
+  `linux_unreadable` (está, pero su identidad no se puede leer). Junto al nombre
+  pendiente se apuntan las identidades que ya había: solo vale una que no
+  estuviera. En el segundo caso, el siguiente intento no la descarga otra vez,
+  solo vuelve a leer su identidad. Hasta
   la 0.1.42 los dos casos salían como "no se pudo verificar que este Linux
   pertenezca a Zendrhax Link" y cada reintento descargaba otra copia.
 - **Devolución del adaptador.** `usbipd detach` se ejecuta al acabar, al
