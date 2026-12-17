@@ -836,7 +836,9 @@ junto al reloj) para escribirle a Muse sin abrir la app.
 - **Botones** (`chat_extras.py`). Las respuestas que Muse ofrece llegan en `widgets`,
   y en el texto queda una marca `[[hatch_widget:…]]` que se quita, también de los
   avisos. Pulsar uno manda su texto.
-- **Imágenes de Muse.** Llegan como `delta.presentation`, con una dirección
+- **Imágenes de Muse.** Llegan como `delta.presentation`: un archivo suelto en
+  `data.file` (`kind: file`), y las que Muse crea, en la lista `data.images`
+  (`kind: image`), de la que salen hasta ocho. Cada una trae una dirección
   `…://workspace/ruta`. Se bajan con `GET /fs/raw/workspace/ruta` por la conexión de
   siempre (documentado en el SDK), hasta 8 MB, y se quedan en memoria. De otros
   archivos se dice el nombre.
@@ -2061,7 +2063,7 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 ## Privacidad
 
 - La app no tiene servidores propios ni telemetría: no envía nada a Zendrhax
-  ni a terceros. Habla con Muse (Meta) por el SDK oficial y muestra la web de
+  ni a terceros, salvo lo que se dice abajo de GitHub y de las vistas previas. Habla con Muse (Meta) por el SDK oficial y muestra la web de
   muse.ai sin modificarla.
 - A Muse le llega lo que tú permites: la salida de los comandos, el contenido
   de los archivos que lee, las capturas o el texto de las ventanas y los
@@ -2109,6 +2111,9 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
   de la app; GitHub ve tu dirección IP, como cualquier sitio web. Se apaga en
   Configuración › Actualizaciones.
 - Al desinstalar puedes borrar la carpeta de datos.
+- El chat rápido no visita los enlaces que manda Muse. Con «Ver vista previa», tu
+  PC abre esa página una vez, sin cookies, y ella ve tu dirección IP. Las imágenes
+  del chat y las que adjuntas no se guardan en el disco.
 
 ## Límites
 
@@ -2118,6 +2123,14 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 - Por esos términos la app es gratuita: no se vende, no lleva anuncios ni se
   publica en tiendas, y nunca incluye un token.
 - Muse actúa con los permisos de tu usuario de Windows.
+- **El servidor de Muse se duerme.** Meta suspende a ratos la máquina de cada
+  Muse, aunque haya un dispositivo conectado: la conexión se corta
+  (`control stream reset`) y volver a entrar da HTTP 502. El SDK pide despertarla
+  (`POST /vm/wake`), pero Meta contesta 401 a los dispositivos. Vuelve sola a veces,
+  y al abrir Muse en el móvil o en la web. Mientras, la app reintenta cada minuto y
+  no hace falta vincular otra vez. Lo siguen en
+  [una incidencia del SDK](https://github.com/facebookincubator/muse-gadget-sdk/issues/701).
+  Si Muse avisa antes de cortar (`service.notice`), el código queda en `engine.log`.
 - Lo que sigue no tiene arreglo dentro de la app, y se dice para no prometer más
   de lo que hay:
   - **Nombres de los controles.** Una página web puede llamar «Cancelar» a un

@@ -28,6 +28,9 @@ herramientas de tu PC.
   deshaces tú con un clic.
 - Ver la pantalla, como foto o como texto, y usar el ratón y el teclado.
 - Reconocer texto visible con el OCR local de Windows. Muse recibe el texto.
+- Saber qué se mueve en un juego o una página dibujada: hacia dónde y a qué
+  velocidad, por escrito y sin mandar fotos. No sabe qué es lo que se mueve, y
+  tarda segundos en actuar: no sirve para juegos de reflejos.
 - Activar controles compatibles en segundo plano sin mover el puntero.
 - Leer entera una página o una conversación, sin fotos, y esperar a que
   terminen de contestarle.
@@ -39,6 +42,21 @@ herramientas de tu PC.
   recordatorio, un disco lleno, un programa que falla, una descarga acabada.
 - Mantener el PC despierto mientras trabaja y mirar si estás en el PC antes
   de interrumpirte.
+
+## Hablar con Muse sin abrir la app
+
+La mascota de tu Muse puede vivir suelta en el escritorio (se enciende en
+Configuración). Un clic saca un **chat rápido**, y también está en el menú del
+icono junto al reloj:
+
+- La respuesta llega ahí mismo, con las fotos que Muse crea o manda. Sus
+  respuestas sugeridas salen como botones.
+- Le mandas una imagen por mensaje y hasta cinco archivos, con el clip, pegando
+  o arrastrando. A la imagen se le quitan datos como el lugar donde se hizo; de
+  los demás archivos Muse recibe la ruta, y los lee en tu PC si tiene permiso.
+- Los enlaces no se visitan solos: la vista previa sale si la pides.
+- Todo queda también en tu chat de siempre. Un «sí» escrito ahí no aprueba
+  permisos: esos salen en la ventana de la app.
 
 ## Tú mandas
 
@@ -210,14 +228,20 @@ Sobre el Linux y tu Bluetooth:
 |---|---|
 | ![Conexión: el asistente de vinculación y sus pasos](media/capturas/00-primeros-pasos.png) | ![El asistente espera a que añadas el dispositivo desde la app de Muse](media/capturas/00b-vincular-movil.png) |
 
-Después la app vive junto al reloj (y, si quieres, como una mascota suelta en el
-escritorio, que al pulsarla saca un chat rápido con Muse, también con imágenes y archivos), arranca con Windows si quieres y se
-actualiza desde Configuración cuando pulsas el botón.
+Después la app vive junto al reloj (y, si quieres, también como mascota en el
+escritorio), arranca con Windows si quieres y se actualiza desde Configuración
+cuando pulsas el botón.
 
 **Si no conecta**, abre **Diagnóstico** en la app. Revisa el token, la
 vinculación, la red, la conexión con Muse, el Bluetooth y lo demás, dice en
 claro qué falla y cómo arreglarlo, y tiene un botón **Copiar informe** para
 pedir ayuda. El informe no lleva nombres, rutas, tokens ni conversaciones.
+
+**Si se queda en «Sin conexión; reintentando…»** y antes funcionaba, puede que el
+servidor de tu Muse esté dormido: Meta lo suspende a ratos, y por ahora no deja que
+un dispositivo lo despierte
+([aviso abierto](https://github.com/facebookincubator/muse-gadget-sdk/issues/701)).
+Abre Muse en el móvil, en la web o en el chat de la app, y el PC se conecta solo.
 
 ## Capturas
 
@@ -246,6 +270,8 @@ inventados. Hay más en [`media/`](media).
   escriben en el disco. El historial oculta lo que parece una contraseña o una
   clave, también si el mismo valor vuelve a salir en un error. Ninguna de las dos cosas protege de un programa que
   ya corra con tu cuenta.
+- Si pides la vista previa de un enlace en el chat rápido, tu PC visita esa página
+  y ella ve tu dirección IP. Si no la pides, no la visita.
 - Una vez al día la app pregunta a GitHub si hay una versión nueva. Se apaga
   en Configuración.
 
@@ -257,8 +283,10 @@ inventados. Hay más en [`media/`](media).
   token.
 - El SDK no tiene soporte de Meta y puede cambiar o dejar de funcionar sin
   aviso.
-- Muse puede mandar fotos al chat desde el PC, pero no otros archivos: es un
+- Desde el PC se pueden mandar imágenes al chat, pero no otros archivos: es un
   límite del SDK.
+- Meta puede suspender el servidor de tu Muse, y entonces el PC sale sin conexión
+  hasta que abras Muse.
 - Muse actúa con los permisos de tu usuario de Windows.
 
 ## Para desarrolladores

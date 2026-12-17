@@ -28,6 +28,9 @@ tools of your PC.
   it yourself with one click.
 - See the screen, as a picture or as text, and use the mouse and keyboard.
 - Read visible text with local Windows OCR. Muse receives the recognized text.
+- Know what moves in a game or a drawn page: which way and how fast, in words
+  and without sending pictures. It does not know what the moving thing is, and
+  it takes seconds to act: it is not for games that need fast reactions.
 - Operate supported controls in the background without moving the pointer.
 - Read a whole page or conversation, without pictures, and wait until the
   other side finishes answering.
@@ -39,6 +42,21 @@ tools of your PC.
   that keeps crashing, a finished download.
 - Keep the PC awake while it works, and check whether you are at the PC
   before interrupting you.
+
+## Talk to Muse without opening the app
+
+Your Muse's mascot can live loose on the desktop (turn it on in Settings). One
+click opens a **quick chat**, which is also in the tray icon's menu:
+
+- The reply arrives right there, with the pictures Muse creates or sends. Its
+  suggested replies show up as buttons.
+- You can send one picture per message and up to five files, with the clip
+  button, by pasting or by dragging. Details such as where a picture was taken
+  are removed from it; for other files Muse gets the path, and reads them on
+  your PC if it has permission.
+- Links are not visited by themselves: the preview shows when you ask for it.
+- Everything also stays in your usual chat. A "yes" typed there does not approve
+  permissions: those are asked in the app's window.
 
 ## You stay in control
 
@@ -206,15 +224,21 @@ About the Linux and your Bluetooth:
 |---|---|
 | ![Connection: the pairing assistant and its steps](media/screenshots/00-getting-started.png) | ![The assistant waits for you to add the device from the Muse app](media/screenshots/00b-pair-phone.png) |
 
-After that the app lives in the tray (and, if you want, as a mascot loose on
-the desktop that opens a quick chat with Muse when you click it, with pictures and files), starts with Windows if you want, and
-updates itself from Settings when you press the button.
+After that the app lives in the tray (and, if you want, as a mascot on the
+desktop too), starts with Windows if you want, and updates itself from Settings
+when you press the button.
 
 **If it does not connect**, open **Diagnostics** in the app. It checks the
 token, the pairing, the network, the connection to Muse, Bluetooth and the
 rest, says in plain words what is failing and how to fix it, and has a
 **Copy report** button for asking for help. The report has no names, paths,
 tokens or conversations.
+
+**If it stays on "No connection; trying again…"** and it worked before, your Muse's
+server may be asleep: Meta suspends it at times, and for now does not let a device
+wake it ([open report](https://github.com/facebookincubator/muse-gadget-sdk/issues/701)).
+Open Muse on your phone, on the web or in the app's chat, and the PC connects by
+itself.
 
 ## Screenshots
 
@@ -242,6 +266,8 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
   Windows cannot encrypt them, they are not written to disk. The history hides
   what looks like a password or a key, also when the same value comes back in
   an error. Neither protects you from a program that already runs as you.
+- If you ask for the preview of a link in the quick chat, your PC visits that page
+  and the page sees your IP address. If you do not ask, it is not visited.
 - Once a day the app asks GitHub whether there is a newer version. You can
   turn that off in Settings.
 
@@ -252,8 +278,10 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
   is free, has no ads, is not in any store and never ships with a token.
 - The SDK has no support from Meta and may change or stop working without
   notice.
-- Muse can send pictures to the chat from the PC, but not other files: that
-  is a limit of the SDK.
+- Pictures can be sent to the chat from the PC, but not other files: that is a
+  limit of the SDK.
+- Meta may suspend your Muse's server, and the PC then shows as not connected
+  until you open Muse.
 - Muse acts with the permissions of your Windows user.
 
 ## For developers
