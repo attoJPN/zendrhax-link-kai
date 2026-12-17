@@ -77,6 +77,7 @@ public partial class App : Application
         _mascot.Finished += () => { _mood.Finished(); DressMascot(); };
         _engine.DoingChanged += () => { _mood.Now(_engine.Doing, DateTimeOffset.Now); DressMascot(); };
         _engine.MuseSaid += OnMuseSaid;
+        _engine.MuseShowed += OnMuseShowed;
         _engine.StatusChanged += () => { if (_engine.State == LinkState.NotPaired) _talk.Clear(); };
         AppSettings.MascotChanged += () => { DressMascot(); ShowMascot(); };
         _main.AppWindow.Changed += (_, _) => ShowMascot();
@@ -381,18 +382,37 @@ public partial class App : Application
         _quick.Open(_mascot.Area);
     }
 
-    private void OnMuseSaid(string id, string text, bool done, bool more)
+    private void OnMuseSaid(string id, string text, bool done, bool more, IReadOnlyList<string> options)
     {
         if (_quitting)
         {
             return;
         }
         var line = _talk.Hear(id, text);
+        line.Options = options;
         if (more)
         {
             line.Note = text.Length > 0 ? Loc.T("Hay más en el chat completo.") : Loc.T("Ha contestado con algo que aquí no se ve. Ábrelo en el chat completo.");
         }
-        if (done && _quick?.Showing != true && !_main.ChatInFront)
+        if (done)
+        {
+            TellNews();
+        }
+    }
+
+    private void OnMuseShowed(string id, string kind, string name, string url, byte[]? picture)
+    {
+        if (!_quitting)
+        {
+            _talk.Show(id, kind, name, url, picture);
+            TellNews();
+        }
+    }
+
+    /// <summary>El punto verde de la mascota, si el dueño no está viendo el chat.</summary>
+    private void TellNews()
+    {
+        if (_quick?.Showing != true && !_main.ChatInFront)
         {
             _mascot.News = true;
         }

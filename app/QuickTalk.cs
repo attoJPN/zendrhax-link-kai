@@ -7,41 +7,100 @@ namespace MuseWindows;
 /// <summary>Un mensaje del chat rápido: del dueño o de Muse.</summary>
 public sealed class TalkLine(bool mine, string id) : INotifyPropertyChanged
 {
-    private string _text = "", _note = "";
+    private string _text = "", _note = "", _card = "", _detail = "", _url = "";
+    private byte[]? _picture;
+    private bool _previewed;
+    private IReadOnlyList<string> _options = [];
 
     public bool Mine { get; } = mine;
 
     public bool Theirs => !Mine;
+
+    public bool MineText => Mine && _text.Length > 0;
+
+    public bool TheirText => Theirs && _text.Length > 0;
 
     public string Id { get; } = id;
 
     public string Text
     {
         get => _text;
-        set => Set(ref _text, value, nameof(Text));
+        set => Set(ref _text, value, nameof(Text), nameof(MineText), nameof(TheirText));
     }
+
+    /// <summary>Una imagen: la que mandó Muse, la que mandó el dueño, o la de la vista previa de un enlace.</summary>
+    public byte[]? Picture
+    {
+        get => _picture;
+        set => Set(ref _picture, value, nameof(Picture), nameof(HasPicture));
+    }
+
+    public bool HasPicture => _picture is { Length: > 0 };
+
+    /// <summary>Un enlace o un archivo: su título, y debajo de dónde es.</summary>
+    public string Card
+    {
+        get => _card;
+        set => Set(ref _card, value, nameof(Card), nameof(HasCard));
+    }
+
+    public bool HasCard => _card.Length > 0;
+
+    public string Detail
+    {
+        get => _detail;
+        set => Set(ref _detail, value, nameof(Detail), nameof(HasDetail));
+    }
+
+    public bool HasDetail => _detail.Length > 0;
+
+    /// <summary>Adónde lleva la tarjeta; vacío si es un archivo.</summary>
+    public string Url
+    {
+        get => _url;
+        set => Set(ref _url, value, nameof(Url), nameof(HasUrl), nameof(CanPreview));
+    }
+
+    public bool HasUrl => _url.Length > 0;
+
+    /// <summary>Ya se pidió la vista previa.</summary>
+    public bool Previewed
+    {
+        get => _previewed;
+        set => Set(ref _previewed, value, nameof(Previewed), nameof(CanPreview));
+    }
+
+    public bool CanPreview => !_previewed && _url.StartsWith("https://", StringComparison.Ordinal);
+
+    /// <summary>Las respuestas que Muse ofrece como botones. Se quitan en cuanto el dueño contesta algo.</summary>
+    public IReadOnlyList<string> Options
+    {
+        get => _options;
+        set => Set(ref _options, value, nameof(Options), nameof(HasOptions));
+    }
+
+    public bool HasOptions => _options.Count > 0;
 
     /// <summary>Lo que se dice debajo, en pequeño: que no llegó, o que hay algo más en el chat completo.</summary>
     public string Note
     {
         get => _note;
-        set
-        {
-            Set(ref _note, value, nameof(Note));
-            PropertyChanged?.Invoke(this, new(nameof(HasNote)));
-        }
+        set => Set(ref _note, value, nameof(Note), nameof(HasNote));
     }
 
     public bool HasNote => _note.Length > 0;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    private void Set(ref string field, string value, string name)
+    private void Set<T>(ref T field, T value, params string[] names)
     {
-        if (field != value)
+        if (!EqualityComparer<T>.Default.Equals(field, value))
         {
             field = value;
-            PropertyChanged?.Invoke(this, new(name));
+            foreach (var name in names)
+            {
+                PropertyChanged?.Invoke(this, new(name));
+            }
         }
     }
 }
@@ -56,10 +115,56 @@ public sealed partial class QuickTalk
 
     public ObservableCollection<TalkLine> Lines { get; } = [];
 
-    public TalkLine Say(string text)
+    public TalkLine Say(string text, byte[]? picture = null, IReadOnlyList<string>? files = null)
     {
-        var line = new TalkLine(true, "") { Text = text };
+        foreach (var asked in Lines)
+        {
+            asked.Options = [];
+        }
+        var line = new TalkLine(true, "") { Text = text, Picture = picture, Card = Names(files ?? []) };
         Add(line);
+        return line;
+    }
+
+    /// <summary>Los nombres de unos archivos, sin su carpeta.</summary>
+    public static string Names(IReadOnlyList<string> files) =>
+        string.Join(", ", files.Select(file => Path.GetFileName(file.TrimEnd('\\')) is { Length: > 0 } name ? name : file));
+
+    /// <summary>Lo que se manda: lo escrito y, debajo, dónde están los archivos. Viaja la ruta, no el archivo: Muse lo lee
+    /// en el PC si tiene permiso.</summary>
+    public static string WithFiles(string text, IReadOnlyList<string> files) => files.Count == 0 ? text
+        : (text + "\n\n" + string.Join("\n", files.Select(file => Loc.T("Archivo en este PC: {0}", file)))).Trim();
+
+    /// <summary>Muse enseña una imagen, un archivo o un enlace. La imagen llega después que su aviso.</summary>
+    public TalkLine Show(string id, string kind, string name, string url, byte[]? picture)
+    {
+        var line = Lines.LastOrDefault(line => line.Theirs && line.Id == id);
+        var isNew = line is null;
+        line ??= new TalkLine(false, id);
+        line.Note = "";
+        if (kind == "link" && Uri.TryCreate(url, UriKind.Absolute, out var target))
+        {
+            (line.Card, line.Detail, line.Url) = (target.Host,
+                target.AbsolutePath.Length > 1 ? Uri.UnescapeDataString(target.AbsolutePath) : "", url);
+        }
+        else if (kind == "image")
+        {
+            line.Picture = picture ?? line.Picture;
+            line.Card = line.HasPicture ? "" : name.Length > 0 ? name : Loc.T("Imagen");
+            line.Detail = line.HasPicture ? "" : Loc.T("Trayendo la imagen…");
+        }
+        else if (kind == "file")
+        {
+            (line.Card, line.Detail) = (name.Length > 0 ? name : Loc.T("Archivo"), Loc.T("Ábrelo en el chat completo."));
+        }
+        else
+        {
+            line.Note = Loc.T("Ha contestado con algo que aquí no se ve. Ábrelo en el chat completo.");
+        }
+        if (isNew)
+        {
+            Add(line);
+        }
         return line;
     }
 

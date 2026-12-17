@@ -39,7 +39,7 @@ from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, elevated, notices, own_files, pair_assistant, pause, profiles, senses
-from musewin import muse_picture, pointing, press_brake, quick_chat, project_access, screen_use, secret_store, sessions, text_files, watches, window_watch
+from musewin import chat_extras, muse_picture, pointing, press_brake, quick_chat, project_access, screen_use, secret_store, sessions, text_files, watches, window_watch
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -148,7 +148,7 @@ class ChatNews:
             reply = _update_reply(self._writing.pop(message_id, Reply(message_id)), name, payload)
         except ValueError:      # una respuesta desmesurada: no es para un aviso
             return None
-        text = " ".join(reply.text.split())
+        text = " ".join(chat_extras.clean(reply.text, reply.done).split())
         if not reply.done or not text:
             self._writing[message_id] = reply
             while len(self._writing) > 32:
@@ -226,6 +226,7 @@ class WindowsService(Service):
     screen_use: screen_use.ScreenUse = field(default_factory=lambda: screen_use.ScreenUse(None))
     picture: muse_picture.MusePicture = field(default_factory=muse_picture.MusePicture)
     replies: quick_chat.LiveReplies = field(default_factory=quick_chat.LiveReplies)     # para el chat rápido de la app
+    _bringing: set = field(default_factory=set, repr=False)     # imágenes del chat que se están bajando
     # Para volver a registrarse cuando cambian las herramientas MCP (``register_again``).
     _again: object = field(default=None, repr=False)
     _loop: object = field(default=None, repr=False)
@@ -703,6 +704,13 @@ class WindowsService(Service):
                     said = self.replies.take(event, replayed)
                     if said is not None and self.on_status is not None:
                         self.on_status(said)
+                    shown = self.replies.show(event, replayed)
+                    if shown is not None and self.on_status is not None:
+                        self._show(session, *shown)
+                    if name == "service.notice" and isinstance(payload := event.get("payload"), dict):
+                        code = payload.get("code")      # Muse avisa de que se para, por ejemplo: el código, no la frase
+                        log.info("chat messages: a notice from Muse's server: %s", code if isinstance(code, int) or (
+                            isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", code)) else "?")
                     text = news.take(event)
                     if text and self.on_status is not None:
                         log.info("chat messages: Muse wrote %d characters; the app is told", len(text))
@@ -727,7 +735,22 @@ class WindowsService(Service):
                 log.info("chat messages: the subscription ended after %ds; subscribing again in %ds", lasted, wait)
             await asyncio.sleep(wait)
 
-    async def say(self, asked: object, text: object) -> None:
+    def _show(self, session, told: dict, where: str) -> None:
+        """Algo que no es texto, para el chat rápido. La app lo sabe ya; la imagen llega cuando se baja."""
+        log.info("quick chat: Muse shows something: %s", told["kind"])
+        self.on_status(told)
+        if not where:
+            return
+
+        async def bring() -> None:
+            picture = await chat_extras.picture(session, where)
+            self.on_status({**told, "image": picture} if picture else {**told, "kind": "file"})
+
+        bringing = asyncio.ensure_future(bring())
+        self._bringing.add(bringing)
+        bringing.add_done_callback(self._bringing.discard)
+
+    async def say(self, asked: object, text: object, image: object = None) -> None:
         """El dueño escribió esto en el chat rápido de la app: sale hacia su chat desde este PC."""
         session = self.live
         if session is not None:
@@ -736,7 +759,7 @@ class WindowsService(Service):
                 self.writing.wrote_here()
             if self.chat_approvals is not None:
                 self.chat_approvals.owner_at_app()
-        problem = await quick_chat.send(session, text)
+        problem = await quick_chat.send(session, text, image)
         if self.on_status is not None:
             self.on_status({"event": "chat_sent", "id": asked, "ok": not problem, "problem": problem})
 
@@ -1332,7 +1355,13 @@ def run(app: bool = False) -> int:
                     if service.writing is not None:
                         service.writing.chat_open(message.get("open") is True)
                 elif message.get("op") == "chat_send":
-                    asyncio.run_coroutine_threadsafe(service.say(message.get("id"), message.get("text")), loop)
+                    asyncio.run_coroutine_threadsafe(service.say(message.get("id"), message.get("text"), message.get("image")), loop)
+                elif message.get("op") == "link_preview":
+                    # El dueño pulsó «Ver vista previa»: solo entonces se visita la página.
+                    threading.Thread(
+                        target=lambda asked=message.get("id"), url=chat_extras.link(message.get("url")): link.send(
+                            {"event": "link_preview", "id": asked, **chat_extras.preview(url)}),
+                        name="musewin-preview", daemon=True).start()
                 elif message.get("op") == "app_version":
                     if update.set(message.get("installed"), message.get("available")):
                         log.info("the app is version %s; newer version published: %s",

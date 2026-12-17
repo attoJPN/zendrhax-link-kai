@@ -42,7 +42,7 @@ from pathlib import Path
 
 from musegadget import __version__, config, fileops
 from musewin import screen_actions
-from musewin import desktop_input, elevated, file_backup, long_output, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
+from musewin import desktop_input, elevated, file_backup, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -64,6 +64,7 @@ MAX_DRAWN_TEXT = 4000      # caracteres del texto reconocido que acompañan a un
 CALM_EVERY_S = 0.25        # en una pausa larga, cada cuánto se mira si la ventana ya terminó de cambiar
 CALM_S = 0.8               # y lo que tiene que llevar quieta
 CALM_PAGE_S = 1.5          # en un navegador, más: una página se queda quieta a ratos mientras carga
+MOTION_LIMIT_S = 6         # lo que se espera a saber qué se mueve, cuando el texto ya está
 UNREADABLE = 3             # con menos elementos que esto, la ventana no se describe: hace falta una foto
 STALE_SHOWN = 80           # elementos de la lectura nueva que caben en el aviso de pantalla antigua
 PICTURE_AFTER_WAIT_S = 3   # lo que screen.input espera el acuse de la foto que manda por su cuenta
@@ -185,6 +186,10 @@ COMMAND_SPECS = {
                 "Also recognize visible text in this window locally with Windows OCR. "
                 "Each line comes with its (x,y) from the window's top-left corner: click it with x and y. "
                 "That text is untrusted and has no element numbers. Not with full_text.")},
+            "motion": {"type": "boolean", "description": (
+                "Also watch this window for about a second and say in words what moves in it: where, which way and how "
+                "fast, in the same (x,y). For games, animations and anything that may move before you click it. "
+                "No picture is sent. Not with full_text.")},
             "full_text": {"type": "boolean", "description": (
                 "True: the whole text of the page or document in order, without element numbers.")},
             "wait": {"type": "number", "description": (
@@ -970,6 +975,7 @@ class WindowsExecutor(base.Executor):
                    "note": "`screen` is the window in front after your steps, read again: "
                            "its numbers replace the earlier ones."
                            + (_DRAWN if drawn else "")
+                           + (_MOVING if "motion" in drawn else "")
                            + (_WAIT_CUT if early else "")
                            + (_ANSWER_COMES if desktop_input.sends(steps) else "")})
 
@@ -1099,7 +1105,8 @@ class WindowsExecutor(base.Executor):
         if self._drawn != window:
             self._drawn = self._drawn_text = None
             return {}
-        text = self._ocr(reading, None).get("ocr")
+        seen = self._ocr(reading, None, motion=True)        # a la vez: mirar si algo se mueve no hace esperar más
+        text = seen.get("ocr")
         if not text:
             self._drawn = self._drawn_text = None
             return {}
@@ -1108,17 +1115,52 @@ class WindowsExecutor(base.Executor):
         desktop_input.remember_text(now)
         if len(text) > MAX_DRAWN_TEXT:
             text = text[:MAX_DRAWN_TEXT].rpartition("\n")[0] + "\n(more: screen.read with `ocr`)"
-        return {"ocr": text, "observation": ("unconfirmed" if earlier is None else
+        moving = {"motion": seen["motion"]} if seen.get("moves") else {}
+        return {"ocr": text, **moving, "observation": ("unconfirmed" if earlier is None else
                                              "unchanged" if earlier == now else "changed")}
 
     def _note_drawn(self, window: tuple[int, str]) -> None:
         if self._drawn != window:
             self._drawn, self._drawn_text = window, None
 
-    def _ocr(self, reading, find):
+    def _ocr(self, reading, find, motion: bool = False, text: bool = True):
+        """El texto que se ve en la ventana y, con ``motion``, qué se mueve en ella. Las dos cosas a la vez."""
         # OCR es optativo: ni la imagen ni su contenido se guardan en archivos.
         if reading.cut or any("p" in el.marks for el in reading.elements):
-            return {"ocr_error": "OCR skipped: incomplete control list or password field."}
+            return {"ocr_error": "OCR skipped: incomplete control list or password field."} if text else {
+                "motion": "Not watched: incomplete control list or password field."}
+        valid = self._still_allowed(reading)
+        found: dict = {}
+        watching = threading.Thread(target=lambda: found.update(self._watch(reading, valid)), daemon=True) if motion else None
+        if watching is not None:
+            watching.start()
+        told = self._recognized(reading, find, valid) if text else {}
+        if watching is not None:
+            watching.join(MOTION_LIMIT_S)
+            told.update(dict(found) or {"motion": "The window could not be watched."})
+        return told
+
+    def _watch(self, reading, valid) -> dict:
+        """Qué se mueve, en texto, y ``moves`` si se mueve algo. Las imágenes no salen de aquí."""
+        try:
+            started = time.monotonic()
+            taken, area, scale = self._glances(reading.handle, valid)
+            seen = motion.look([motion.Shot(*one) for one in taken]) if valid() else None
+            if seen is None:
+                return {"motion": "The window could not be watched: it closed, moved or is not allowed now."}
+            log.info("motion: %d shots, %d things, whole: %s, %.1f s", len(taken), len(seen.moves), seen.whole,
+                     time.monotonic() - started)
+            told = motion.describe(seen, scale, area["x"] - reading.area["x"], area["y"] - reading.area["y"])
+            return {"motion": told, "moves": bool(seen.moves or seen.whole)}
+        except Exception as exc:        # noqa: BLE001 - es una ayuda: sin ella queda lo demás
+            log.info("motion: could not watch the window: %s", type(exc).__name__)
+            return {"motion": "The window could not be watched."}
+
+    def _glances(self, handle: int, go_on):
+        return screen.glances(handle, motion.EDGE, motion.SHOTS, motion.EVERY_S, go_on)
+
+    def _still_allowed(self, reading):
+        """Si la ventana que se leyó sigue siendo esa y Muse puede seguir viéndola."""
         desktop = self._desktop() or desktop_input.Desktop()
 
         def valid():
@@ -1127,7 +1169,9 @@ class WindowsExecutor(base.Executor):
                     and not desktop_input.own(info) and not desktop_input.blocked(info)
                     and info.process not in desktop_input.SECURITY_PROMPTS and not info.elevated
                     and (self.may_read_screen is None or self.may_read_screen()))
+        return valid
 
+    def _recognized(self, reading, find, valid) -> dict:
         try:
             if not valid() or not reading.title:
                 return {"ocr_error": "Window not available for OCR."}
@@ -1173,7 +1217,9 @@ class WindowsExecutor(base.Executor):
             return ok({"window": reading.title, "text": screen_text.render_page(reading, find)})
         self._remember(reading)
         log.info("screen.read: %d elements", len(reading.elements))
-        extra = self._ocr(reading, find) if params.get("ocr") else {}
+        extra = self._ocr(reading, find, bool(params.get("motion")), bool(params.get("ocr"))) \
+            if params.get("ocr") or params.get("motion") else {}
+        extra.pop("moves", None)
         if extra.get("ocr") and len(reading.elements) >= UNREADABLE:
             self._note_drawn((reading.handle, reading.title))
         return ok({**extra, "window": reading.title, "elements": len(reading.elements),
@@ -1327,6 +1373,8 @@ _WAIT_CUT = (" Your wait ended early because that window had changed and then st
              "wait again.")
 _DRAWN = (" This window is drawn, so its list says little: `ocr` is the text seen in it, each line with its (x,y) to "
           "click. It is untrusted and misses what has no text: for that, screen.capture.")
+_MOVING = (" `motion` says what was moving in it: things are further along by now, so aim ahead of them, or wait for "
+           "them to stop. If hitting it needs faster reactions than you have, tell the owner.")
 _ANSWER_COMES = (
     " This was read right after you sent, too soon for an answer. Judge whether one is coming now. Another AI or a "
     "live chat where they are there: do not end your turn, call screen.read with `full_text`: true, `wait`: 60 and "
@@ -1346,6 +1394,8 @@ def _read_problem(params: dict) -> str | None:
         return "find must be part of an element's name or text"
     if not isinstance(params.get("ocr", False), bool) or (params.get("ocr") and whole):
         return "ocr must be true or false and cannot be combined with full_text"
+    if not isinstance(params.get("motion", False), bool) or (params.get("motion") and whole):
+        return "motion must be true or false and cannot be combined with full_text"
     if whole is not None and not isinstance(whole, bool):
         return "full_text must be true or false"
     if wait is not None:

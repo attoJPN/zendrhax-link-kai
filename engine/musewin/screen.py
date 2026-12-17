@@ -19,6 +19,7 @@ hace GDI+) y arma el PNG con ``zlib``: no añade dependencias.
 from __future__ import annotations
 
 import ctypes
+import time
 import math
 import struct
 import threading
@@ -449,6 +450,46 @@ def capture(monitor: int | None = None, window: str | None = None,
 
         image, width, height, scale = _shrunk(grab, area["width"], area["height"], exact)
         return Capture(image, width, height, what, area, scale)
+
+
+def glances(handle: int, edge: int, count: int, every_s: float,
+            go_on: Callable[[], bool]) -> tuple[list[tuple[bytes, int, int, float]], dict, float]:
+    """Varias imágenes pequeñas de una ventana, seguidas, para ver qué se mueve: BGRA, ancho, alto y cuándo.
+
+    Devuelve también dónde está la ventana y cuántos puntos hay por píxel. Se para si ``go_on`` dice que no o si la
+    ventana cambia de sitio, de tamaño, se minimiza o se cierra."""
+    user32, gdi32 = _api()
+    with _RealPixels():
+        def place() -> tuple[int, int, int, int] | None:
+            rect = _Rect()
+            if user32.IsIconic(handle) or not user32.GetWindowRect(handle, ctypes.byref(rect)):
+                return None
+            return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
+        area = place()
+        if area is None or area[2] <= 0 or area[3] <= 0:
+            return [], {}, 1.0
+        left, top, wide, high = area
+        scale = min(1.0, edge / max(wide, high))
+        width, height = max(1, round(wide * scale)), max(1, round(high * scale))
+        taken: list[tuple[bytes, int, int, float]] = []
+        screen = user32.GetDC(None)
+        canvas = gdi32.CreateCompatibleDC(screen)
+        bitmap = gdi32.CreateCompatibleBitmap(screen, wide, high)
+        previous = gdi32.SelectObject(canvas, bitmap)
+        try:
+            started = time.monotonic()
+            for turn in range(count):
+                time.sleep(max(0.0, started + turn * every_s - time.monotonic()))
+                at = time.monotonic()
+                if not go_on() or place() != area or not user32.PrintWindow(handle, canvas, 2):
+                    break
+                taken.append((_pixels(user32, gdi32, canvas, 0, 0, wide, high, width, height, _SRCCOPY), width, height, at))
+        finally:
+            gdi32.SelectObject(canvas, previous)
+            gdi32.DeleteObject(bitmap)
+            gdi32.DeleteDC(canvas)
+            user32.ReleaseDC(None, screen)
+    return taken, {"x": left, "y": top, "width": wide, "height": high}, scale
 
 
 def _capture_window(user32, gdi32, wanted: str, skip: Callable[[int], bool] | None = None,

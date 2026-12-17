@@ -5,7 +5,11 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:MuseWindows"
     Title="Chat rápido">
-    <Grid x:Name="Root" Background="{ThemeResource LinkSurface}">
+    <Grid x:Name="Root"
+          AllowDrop="True"
+          Background="{ThemeResource LinkSurface}"
+          DragOver="OnDragOver"
+          Drop="OnDrop">
         <Grid x:Name="Body" VerticalAlignment="Bottom" Padding="14,8,14,14" RowSpacing="10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -57,12 +61,60 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="local:TalkLine">
                             <StackPanel Margin="0,0,0,8" Spacing="3">
+                                <Button MaxWidth="280"
+                                        Padding="0"
+                                        HorizontalAlignment="{x:Bind local:QuickChatWindow.Side(Mine)}"
+                                        AutomationProperties.Name="{x:Bind local:QuickChatWindow.PictureName(Url), Mode=OneWay}"
+                                        Click="OnPicture"
+                                        CornerRadius="12"
+                                        Tag="{x:Bind}"
+                                        Visibility="{x:Bind HasPicture, Mode=OneWay}">
+                                    <Image MaxHeight="220"
+                                           Source="{x:Bind local:QuickChatWindow.Drawn(Picture), Mode=OneWay}"
+                                           Stretch="Uniform" />
+                                </Button>
+                                <Border MaxWidth="290"
+                                        Padding="11,8,11,8"
+                                        HorizontalAlignment="{x:Bind local:QuickChatWindow.Side(Mine)}"
+                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="12"
+                                        Visibility="{x:Bind HasCard, Mode=OneWay}">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock FontWeight="SemiBold"
+                                                   MaxLines="3"
+                                                   Text="{x:Bind Card, Mode=OneWay}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   TextWrapping="Wrap" />
+                                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   MaxLines="2"
+                                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                                   Text="{x:Bind Detail, Mode=OneWay}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="{x:Bind HasDetail, Mode=OneWay}" />
+                                        <StackPanel Orientation="Horizontal"
+                                                    Spacing="14"
+                                                    Visibility="{x:Bind HasUrl, Mode=OneWay}">
+                                            <HyperlinkButton Padding="0,4,0,0"
+                                                             Click="OnOpenLink"
+                                                             Content="{x:Bind local:QuickChatWindow.OpenName}"
+                                                             Tag="{x:Bind}"
+                                                             ToolTipService.ToolTip="{x:Bind Url, Mode=OneWay}" />
+                                            <HyperlinkButton Padding="0,4,0,0"
+                                                             Click="OnPreview"
+                                                             Content="{x:Bind local:QuickChatWindow.PreviewName}"
+                                                             Tag="{x:Bind}"
+                                                             Visibility="{x:Bind CanPreview, Mode=OneWay}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
                                 <Border MaxWidth="280"
                                         Padding="11,8,11,8"
                                         HorizontalAlignment="Right"
                                         Background="{ThemeResource LinkTint}"
                                         CornerRadius="12,12,3,12"
-                                        Visibility="{x:Bind Mine}">
+                                        Visibility="{x:Bind MineText, Mode=OneWay}">
                                     <TextBlock IsTextSelectionEnabled="True"
                                                Text="{x:Bind Text, Mode=OneWay}"
                                                TextWrapping="Wrap" />
@@ -72,11 +124,26 @@
                                         HorizontalAlignment="Left"
                                         Background="{ThemeResource LinkInset}"
                                         CornerRadius="12,12,12,3"
-                                        Visibility="{x:Bind Theirs}">
+                                        Visibility="{x:Bind TheirText, Mode=OneWay}">
                                     <TextBlock IsTextSelectionEnabled="True"
                                                Text="{x:Bind Text, Mode=OneWay}"
                                                TextWrapping="Wrap" />
                                 </Border>
+                                <ItemsControl ItemsSource="{x:Bind Options, Mode=OneWay}" Visibility="{x:Bind HasOptions, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                            <Button MaxWidth="290"
+                                                    Margin="0,3,0,0"
+                                                    HorizontalAlignment="Left"
+                                                    AutomationProperties.Name="{x:Bind}"
+                                                    Click="OnOption"
+                                                    CornerRadius="10"
+                                                    Tag="{x:Bind}">
+                                                <TextBlock Text="{x:Bind}" TextWrapping="Wrap" />
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                                 <TextBlock HorizontalAlignment="{x:Bind local:QuickChatWindow.Side(Mine)}"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                            Style="{StaticResource CaptionTextBlockStyle}"
@@ -90,20 +157,72 @@
             </ScrollViewer>
 
             <Grid Grid.Row="2" ColumnSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+                <Grid x:Name="AttachedRow"
+                      Grid.ColumnSpan="3"
+                      Margin="0,0,0,8"
+                      ColumnSpacing="8"
+                      Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Image x:Name="AttachedPicture"
+                           MaxWidth="90"
+                           MaxHeight="56"
+                           Stretch="Uniform" />
+                    <TextBlock x:Name="AttachedFiles"
+                               Grid.Column="1"
+                               VerticalAlignment="Center"
+                               MaxLines="2"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               TextTrimming="CharacterEllipsis"
+                               TextWrapping="Wrap" />
+                    <Button x:Name="DetachButton"
+                            Grid.Column="2"
+                            Width="30"
+                            Height="30"
+                            Padding="0"
+                            AutomationProperties.Name="Quitar lo adjunto"
+                            Click="OnDetach"
+                            Style="{StaticResource SubtleButtonStyle}">
+                        <FontIcon FontSize="11" Glyph="&#xE8BB;" />
+                    </Button>
+                </Grid>
+                <Button x:Name="AttachButton"
+                        Grid.Row="1"
+                        Width="34"
+                        Height="34"
+                        Padding="0"
+                        VerticalAlignment="Bottom"
+                        AutomationProperties.Name="Adjuntar una imagen o un archivo"
+                        Click="OnAttach"
+                        Style="{StaticResource SubtleButtonStyle}">
+                    <FontIcon FontSize="15" Glyph="&#xE723;" />
+                </Button>
                 <TextBox x:Name="InputBox"
+                         Grid.Row="1"
+                         Grid.Column="1"
                          MaxHeight="110"
                          AcceptsReturn="True"
                          MaxLength="4000"
+                         Paste="OnPaste"
                          PreviewKeyDown="OnInputKey"
                          ScrollViewer.VerticalScrollBarVisibility="Auto"
                          SizeChanged="OnResized"
                          TextWrapping="Wrap" />
                 <Button x:Name="SendButton"
-                        Grid.Column="1"
+                        Grid.Row="1"
+                        Grid.Column="2"
                         Width="40"
                         Height="34"
                         Padding="0"

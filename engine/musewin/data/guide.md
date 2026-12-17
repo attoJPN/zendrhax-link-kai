@@ -41,7 +41,7 @@ the chat first. Afterwards, say what you changed.
 
 ## Screen
 
-- `screen.read` returns numbered controls. Try `ocr: true` for visible text.
+- `screen.read` returns numbered controls. Try `ocr: true` for visible text, `motion: true` for what moves.
 - `screen.capture` sends an image to the chat; the owner sees every one.
   Use it only when reading is not enough.
 - `screen.input` is off by default. Prefer one direct step with `element`

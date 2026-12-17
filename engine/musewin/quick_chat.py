@@ -4,7 +4,8 @@
 chat de siempre. Muse sabe así que se escribió desde aquí. Como es un mensaje de un aparato, un «sí» escrito ahí no
 aprueba nada (``chat_approval``): mientras el dueño escribe desde el globo, los permisos se preguntan en la ventana.
 
-**Recibir.** ``LiveReplies`` saca de los eventos del chat lo que Muse va escribiendo en el chat principal.
+**Recibir.** ``LiveReplies`` saca de los eventos del chat lo que Muse va escribiendo en el chat principal, y lo que
+manda además del texto (``chat_extras``).
 
 **Qué hace.** ``Doing`` lee ``agent.status``, igual que los aparatos de Meta (``muse_presence_from_code``, en
 ``esp32/components/muse/muse_state.h``): su ``activity_code`` dice qué animación toca, y ``activity_text`` es la
@@ -15,12 +16,16 @@ En el registro queda el código de lo que hace y cuántos caracteres se mandaron
 
 from __future__ import annotations
 
+import base64
+import binascii
 import logging
 import re
 import time
 from typing import Callable
 
+from musegadget.link_client import check_image
 from musegadget.muse_turn import Reply, _bare_message_id, _update_reply
+from musewin import chat_extras
 
 log = logging.getLogger(__name__)
 
@@ -98,9 +103,30 @@ class LiveReplies:
         self._told_at: dict[str, float] = {}
         self._over: dict[str, None] = {}
         self._asked_at: float | None = None
+        self._offered: dict[str, tuple[list[str], bool]] = {}       # los botones de un mensaje, que llegan antes del final
+        self._shown: dict[str, tuple] = {}
 
     def expect(self) -> None:
         self._asked_at = self._now()
+
+    def _just_asked(self) -> bool:
+        return self._asked_at is not None and self._now() - self._asked_at < ANSWER_WAIT_S
+
+    def show(self, event: dict, replayed: bool = False) -> tuple[dict, str] | None:
+        """Una imagen, un archivo o un enlace: qué decirle a la app, y de dónde bajar la imagen si lo es."""
+        payload = _main_chat(event, "assistant") if event.get("event") == "delta.presentation" else None
+        found = chat_extras.shown(payload) if payload is not None else None
+        if found is None:
+            return None
+        told, where = found
+        looks = (told["kind"], told["name"], told["url"], where)
+        if self._shown.get(told["id"]) == looks or (
+                replayed and told["id"] not in self._shown and not self._just_asked()):
+            return None
+        self._shown[told["id"]] = looks
+        while len(self._shown) > 256:
+            del self._shown[next(iter(self._shown))]
+        return found
 
     def take(self, event: dict, replayed: bool = False) -> dict | None:
         name = event.get("event")
@@ -114,9 +140,15 @@ class LiveReplies:
             reply = _update_reply(self._writing.pop(message_id, Reply(message_id)), name, payload)
         except ValueError:
             return None
-        text = reply.text.strip()
-        more = any(isinstance(payload.get(key), list) and payload[key] for key in ("widgets", "resources"))
+        text = chat_extras.clean(reply.text, reply.done)
+        if payload.get("widgets"):
+            self._offered[message_id] = chat_extras.options(payload["widgets"])
+            while len(self._offered) > 32:
+                del self._offered[next(iter(self._offered))]
+        offered, more = self._offered.get(message_id, ([], False))
+        more = more or bool(isinstance(payload.get("resources"), list) and payload["resources"])
         if reply.done:
+            self._offered.pop(message_id, None)
             self._over[message_id] = None
             while len(self._over) > 512:
                 del self._over[next(iter(self._over))]
@@ -124,11 +156,10 @@ class LiveReplies:
             self._writing[message_id] = reply
             while len(self._writing) > 32:
                 del self._writing[next(iter(self._writing))]
-        if replayed and message_id not in self._told_at and not (
-                self._asked_at is not None and self._now() - self._asked_at < ANSWER_WAIT_S):
+        if replayed and message_id not in self._told_at and not self._just_asked():
             return None
         last = self._told_at.get(message_id)
-        if not text and not (reply.done and more):
+        if not text and not (reply.done and (more or offered)):
             return None
         if not reply.done and last is not None and self._now() - last < TELL_EVERY_S:
             return None
@@ -136,20 +167,30 @@ class LiveReplies:
         while len(self._told_at) > 64:
             del self._told_at[next(iter(self._told_at))]
         return {"event": "muse_says", "id": message_id, "text": text[:MAX_TEXT_CHARS], "done": reply.done,
-                "more": more or len(text) > MAX_TEXT_CHARS}
+                "more": more or len(text) > MAX_TEXT_CHARS, "options": offered if reply.done else []}
 
 
-async def send(session, text: object) -> str:
-    """Manda al chat lo que el dueño escribió en el globo. Vacío si llegó; si no, por qué no."""
+async def send(session, text: object, image: object = None) -> str:
+    """Manda al chat lo que el dueño escribió en el globo, con una imagen (en base64) si puso una. Vacío si llegó;
+    si no, por qué no."""
     words = text.strip() if isinstance(text, str) else ""
-    if not words:
+    picture, kind = b"", ""
+    if image:
+        try:
+            picture = base64.b64decode(image, validate=True) if isinstance(image, str) else b""
+            kind = chat_extras.picture_kind(picture)
+            check_image(picture, kind)
+        except (ValueError, binascii.Error):
+            return "image"
+    if not words and not picture:
         return "empty"
     if len(words) > MAX_SAY_CHARS:
         return "long"
     if session is None or not session.registered.is_set():
         return "offline"
     try:
-        reply = await session.send_chat(words)
+        reply = await (session.send_image(picture, kind, message=words, filename="imagen." + kind.rpartition("/")[2])
+                       if picture else session.send_chat(words))
     except TimeoutError:
         log.warning("quick chat: no answer to a message; it may have arrived")
         return "unsure"
@@ -159,5 +200,5 @@ async def send(session, text: object) -> str:
     if not (isinstance(reply, dict) and reply.get("ok")):
         log.warning("quick chat: Muse refused a message: %s", reply.get("status") if isinstance(reply, dict) else "?")
         return "failed"
-    log.info("quick chat: %d characters sent", len(words))
+    log.info("quick chat: %d characters sent%s", len(words), f" with a picture of {len(picture)} bytes" if picture else "")
     return ""

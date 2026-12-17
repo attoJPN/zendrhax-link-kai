@@ -742,8 +742,16 @@ public sealed class EngineClient
 
     public event Action? DoingChanged;
 
-    /// <summary>Lo que Muse va escribiendo en el chat: de qué mensaje, el texto entero hasta ahora, si acabó y si trae algo más que texto.</summary>
-    public event Action<string, string, bool, bool>? MuseSaid;
+    /// <summary>Lo que Muse va escribiendo en el chat: de qué mensaje, el texto entero hasta ahora, si acabó, si trae algo
+    /// que el globo no enseña, y las respuestas que ofrece como botones.</summary>
+    public event Action<string, string, bool, bool, IReadOnlyList<string>>? MuseSaid;
+
+    /// <summary>Muse enseña algo que no es texto: su id, qué es ("image", "file", "link", "other"), su nombre, su dirección y,
+    /// si ya llegó, la imagen.</summary>
+    public event Action<string, string, string, string, byte[]?>? MuseShowed;
+
+    /// <summary>La vista previa que se pidió con <see cref="Preview"/>: título e imagen, vacíos si no la hay.</summary>
+    public event Action<int, string, byte[]?>? Previewed;
 
     /// <summary>Si llegó lo que se mandó con <see cref="Say"/> y, si no, por qué.</summary>
     public event Action<int, bool, string>? SaySent;
@@ -751,9 +759,16 @@ public sealed class EngineClient
     private int _said;
 
     /// <summary>Manda esto al chat de Muse, como escrito en este PC. Devuelve su número, para <see cref="SaySent"/>.</summary>
-    public int Say(string text)
+    public int Say(string text, byte[]? picture = null)
     {
-        Send(new { op = "chat_send", id = ++_said, text });
+        Send(new { op = "chat_send", id = ++_said, text, image = picture is null ? "" : Convert.ToBase64String(picture) });
+        return _said;
+    }
+
+    /// <summary>Pide el título y la imagen de una página. Este PC la visita: solo cuando el dueño lo pulsa.</summary>
+    public int Preview(string url)
+    {
+        Send(new { op = "link_preview", id = ++_said, url });
         return _said;
     }
 
@@ -1034,7 +1049,23 @@ public sealed class EngineClient
                 case "muse_says":
                     if (ActivityEntry.Text(message, "id") is { Length: > 0 } said)
                     {
-                        MuseSaid?.Invoke(said, ActivityEntry.Text(message, "text"), Flag(message, "done"), Flag(message, "more"));
+                        MuseSaid?.Invoke(said, ActivityEntry.Text(message, "text"), Flag(message, "done"), Flag(message, "more"),
+                            message.TryGetProperty("options", out var choices) && choices.ValueKind == JsonValueKind.Array
+                                ? [.. choices.EnumerateArray().Where(one => one.ValueKind == JsonValueKind.String).Select(one => one.GetString()!)]
+                                : []);
+                    }
+                    break;
+                case "muse_shows":
+                    if (ActivityEntry.Text(message, "id") is { Length: > 0 } showed)
+                    {
+                        MuseShowed?.Invoke(showed, ActivityEntry.Text(message, "kind"), ActivityEntry.Text(message, "name"),
+                            ActivityEntry.Text(message, "url"), Bytes(message, "image"));
+                    }
+                    break;
+                case "link_preview":
+                    if (message.TryGetProperty("id", out var previewed) && previewed.TryGetInt32(out var page))
+                    {
+                        Previewed?.Invoke(page, ActivityEntry.Text(message, "title"), Bytes(message, "image"));
                     }
                     break;
                 case "chat_sent":

@@ -130,6 +130,8 @@ sustituye lo que depende de Linux:
 | `long_output.py` | No sustituye nada: guarda entera la salida de un comando que no cabe en un mensaje y devuelve su principio, su final y dónde está |
 | `projects.py` | No sustituye nada: la lista de carpetas de trabajo del dueño, que Muse ve en `device.help` con sus notas y el estado de git |
 | `quick_chat.py` | No sustituye nada: manda lo que el dueño escribe en el chat rápido y cuenta a la app qué hace y dice Muse |
+| `chat_extras.py` | No sustituye nada: las imágenes, archivos, enlaces y botones que Muse manda al chat, para el chat rápido |
+| `motion.py` | No sustituye nada: qué se mueve en una ventana, en texto, comparando varias imágenes en el PC |
 | `muse_picture.py` | No sustituye nada: pide la imagen y las animaciones del Muse del dueño para el cursor y la mascota |
 | `writing_from.py` | No sustituye nada: deduce si el dueño escribió su último mensaje en la app de este PC, en la web o en la app del móvil |
 | `presence.py` | No sustituye nada: `device.presence` dice si el dueño está delante del PC, ausente, con la sesión bloqueada u ocupado con algo a pantalla completa |
@@ -424,8 +426,18 @@ y los scripts de `data/`. El SDK existente se conserva sin cambios.
   ni se inmuta, o si ya pidió ahí `ocr`, cada paso suyo en esa ventana trae el texto
   reconocido (hasta 4000 caracteres, unos 0,3 s), sin mandar fotos al chat, hasta que
   cambia la ventana o su título. `observation` se decide entonces por ese texto, y el
-  freno de repeticiones también. Lo que se mueve sin texto sigue sin verse: para eso
-  está `screen.capture`.
+  freno de repeticiones también.
+- **Qué se mueve (`motion.py`).** `screen.read` admite `motion: true`, solo o con `ocr`, y
+  los pasos en una ventana dibujada lo traen solos si algo se movía. Se toman siete
+  imágenes de la ventana en 0,8 s (`screen.glances`, reducidas a 320 puntos) y se comparan
+  aquí: lo que se aparta del fondo se sigue de una a otra, lo lento se busca corriendo la
+  primera sobre la última, y si cambia casi todo se mira si se corre la imagen entera.
+  A Muse le llega en texto: color, tamaño, sitio, dirección y velocidad. Las imágenes no
+  se guardan ni salen del PC. Se hace a la vez que el reconocimiento de texto, así que
+  suma unos 0,5 s. Mismas barreras que el OCR: apps excluidas, contraseñas y permisos.
+  Límites: no sabe **qué** es lo que se mueve, dos cosas muy juntas salen como una, y
+  entre que se mira y se pulsa pasan segundos. Sirve para apuntar a algo que se mueve
+  despacio o para esperar a que pare, no para juegos de reflejos.
 - **Acción directa.** Tras leer, `screen.input` admite por ejemplo
   `{"steps":[{"do":"toggle","element":3}],"task":"Elegir columnas"}`.
   Un solo paso por petición. Los verbos son `invoke`, `toggle`, `select`,
@@ -819,9 +831,24 @@ junto al reloj) para escribirle a Muse sin abrir la app.
   acaba en el chat de siempre. Como lo manda la app, se sabe seguro que el
   dueño está en este PC, y `device.presence` lo dice (`writing_from`).
 - Si Muse está a medias de algo, su servidor no se lo entrega hasta que acaba.
-- La respuesta llega según se escribe (`muse_says`). Solo texto: si trae algo
-  más, se dice que está en el chat completo. Se guardan los últimos 30
+- La respuesta llega según se escribe (`muse_says`). Se guardan los últimos 30
   mensajes, en memoria; ni en disco ni en el registro.
+- **Botones** (`chat_extras.py`). Las respuestas que Muse ofrece llegan en `widgets`,
+  y en el texto queda una marca `[[hatch_widget:…]]` que se quita, también de los
+  avisos. Pulsar uno manda su texto.
+- **Imágenes de Muse.** Llegan como `delta.presentation`, con una dirección
+  `…://workspace/ruta`. Se bajan con `GET /fs/raw/workspace/ruta` por la conexión de
+  siempre (documentado en el SDK), hasta 8 MB, y se quedan en memoria. De otros
+  archivos se dice el nombre.
+- **Enlaces.** Solo llega la dirección. **El PC no la visita por su cuenta**: alguien
+  podría engañar a Muse para que metiera ahí datos del dueño, y visitarla ya sería
+  mandarlos. «Ver vista previa» la visita una vez: solo https, nunca direcciones de la
+  red de casa ni del PC (se comprueba la dirección y se conecta a esa misma), sin
+  cookies y con topes de tamaño y tiempo.
+- **Adjuntar** (botón, Ctrl+V o arrastrar). Una imagen por mensaje, con `send_image`.
+  Se vuelve a guardar antes (`ChatPicture.cs`): cabe en los 2 MB del SDK y no viajan
+  los datos de dentro de la foto, como el sitio donde se hizo. De los demás archivos,
+  hasta cinco, viaja la ruta en el texto: Muse los lee en el PC si tiene permiso.
 - **Un «sí» escrito ahí no aprueba nada.** Es un mensaje de un aparato, y Muse
   puede hacer que un aparato escriba en el chat. Por eso, durante los 10
   minutos siguientes a un mensaje del globo, los permisos salen en la ventana
@@ -1646,6 +1673,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `MuseCursor.cs`, `CursorArt.cs` | El cursor de Muse; cómo se dibujan la flecha, el aro y la mascota recortada |
 | `DeskMascot.cs`, `MascotMood.cs` | La mascota suelta en el escritorio: clic, menú y arrastre; qué animación le toca |
 | `QuickChatWindow.xaml`, `QuickTalk.cs` | El chat rápido: el globo, y lo que se dice en él |
+| `QuickChatWindow.Extras.cs`, `ChatPicture.cs` | Lo que se adjunta, y las imágenes, enlaces y botones de Muse |
 | `VideoFrames.cs` | Los cuadros de un vídeo corto, con Media Foundation |
 | `MusePicture.cs` | Abre la imagen y las animaciones de la mascota con los códecs de Windows |
 | `Overlay.cs` | Las ventanas que solo se ven, comunes al borde, al cursor y a lo que se señala |

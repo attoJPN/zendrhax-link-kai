@@ -24,8 +24,11 @@ Del motor a la app:
   (``muse_picture.CLIPS``), las que tenga.
 - ``{"event": "muse_doing", "code", "text"}``: qué hace Muse ahora (``online`` en reposo) y cómo lo dice él.
 - ``{"event": "muse_says", "id", "text", "done", "more"}``: lo que va escribiendo en el chat principal, entero cada
-  vez; ``more`` si trae algo que no es texto. ``{"event": "chat_sent", "id", "ok", "problem"}``: si llegó lo que el
-  dueño mandó con ``chat_send`` (``quick_chat.py``).
+  vez; ``more`` si trae algo que el globo no enseña, y ``options``, las respuestas que ofrece como botones.
+  ``{"event": "muse_shows", "id", "kind", "name", "url"[, "image"]}``: una imagen (llega dos veces, la segunda con
+  ella), un archivo o un enlace. ``{"event": "link_preview", "id", "title", "image", "problem"}``: lo que se pidió con
+  ``link_preview``. ``{"event": "chat_sent", "id", "ok", "problem"}``: si llegó lo que el dueño mandó con
+  ``chat_send`` (``quick_chat.py``, ``chat_extras.py``).
 - ``{"event": "backup", "asked": id, "state", "kind", "path", "time", "diff": [...], "more", "added",
   "removed", "size_before", "size_now"}``: una copia frente al archivo de ahora
   (``Backups.compare``). ``{"event": "backup_restored", "asked": id, "ok", "code", "path",
@@ -56,7 +59,9 @@ De la app al motor:
   de la app y la última publicada, si la app la conoce. El motor no busca versiones.
 - ``{"op": "chat_open", "open": bool}``: el chat de Muse está a la vista y delante, o deja de estarlo
   (``writing_from.py``).
-- ``{"op": "chat_send", "id", "text"}``: lo que el dueño escribió en el chat rápido. Nunca se registra.
+- ``{"op": "chat_send", "id", "text"[, "image"]}``: lo que el dueño escribió en el chat rápido, y una imagen en base64
+  si puso una. Nunca se registra.
+- ``{"op": "link_preview", "id", "url"}``: el dueño quiere ver la vista previa de un enlace de Muse.
 - ``{"op": "stop"}``
 
 Si la app se cierra, la entrada se acaba: las preguntas pendientes se dan por

@@ -19,7 +19,7 @@ public sealed partial class QuickChatWindow : Window
 
     private readonly EngineClient _engine;
     private readonly QuickTalk _talk;
-    private readonly Dictionary<int, TalkLine> _sending = [];
+    private readonly Dictionary<int, (TalkLine Line, string Text, byte[]? Picture, List<string> Files)> _sending = [];
     private bool _open, _away, _fitting;
     private Box? _mascot;
 
@@ -32,7 +32,7 @@ public sealed partial class QuickChatWindow : Window
         InitializeComponent();
         Title = Loc.T("Chat rápido");
         Loc.Apply(Content);
-        foreach (var button in new[] { WholeButton, HideButton, SendButton })
+        foreach (var button in new[] { WholeButton, HideButton, SendButton, AttachButton, DetachButton })
         {
             ToolTipService.SetToolTip(button, Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
         }
@@ -65,6 +65,7 @@ public sealed partial class QuickChatWindow : Window
         engine.StatusChanged += OnEngineState;
         engine.PauseChanged += ShowState;
         engine.SaySent += OnSent;
+        engine.Previewed += OnPreviewed;
         ShowState();
     }
 
@@ -171,9 +172,9 @@ public sealed partial class QuickChatWindow : Window
     {
         if (_engine.State != LinkState.Connected)
         {
-            foreach (var (_, line) in _sending)     // se cortó a medias: no se sabe si llegó
+            foreach (var (_, sent) in _sending)     // se cortó a medias: no se sabe si llegó
             {
-                line.Note = Problem("unsure");
+                sent.Line.Note = Problem("unsure");
             }
             _sending.Clear();
         }
@@ -216,31 +217,45 @@ public sealed partial class QuickChatWindow : Window
     private void Send()
     {
         var text = InputBox.Text.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
-        if (text.Length == 0)
+        if (Say(text, _picture, [.. _files]))
         {
-            return;
+            InputBox.Text = "";
+            Detach();
+        }
+    }
+
+    /// <summary>False si no hay nada que mandar o no hay conexión: lo escrito se queda donde estaba.</summary>
+    private bool Say(string text, byte[]? picture, List<string> files)
+    {
+        var whole = QuickTalk.WithFiles(text, files);
+        if (whole.Length == 0 && picture is null)
+        {
+            return false;
         }
         if (_engine.State != LinkState.Connected)
         {
-            StatusLine.Text = Problem("offline");       // lo escrito se queda en la caja
-            return;
+            StatusLine.Text = Problem("offline");
+            return false;
         }
-        InputBox.Text = "";
-        var line = _talk.Say(text);
-        _sending[_engine.Say(text)] = line;
+        var line = _talk.Say(text, picture, files);
+        _sending[_engine.Say(whole, picture)] = (line, text, picture, files);
+        return true;
     }
 
     private void OnSent(int id, bool ok, string problem)
     {
-        if (!_sending.Remove(id, out var line) || ok)
+        if (!_sending.Remove(id, out var sent) || ok)
         {
             return;
         }
-        line.Note = Problem(problem);
-        if (problem != "unsure" && InputBox.Text.Length == 0)
+        sent.Line.Note = Problem(problem);
+        if (problem != "unsure" && InputBox.Text.Length == 0 && _picture is null && _files.Count == 0)
         {
-            InputBox.Text = line.Text;                  // para no tener que escribirlo otra vez
+            InputBox.Text = sent.Text;                  // para no tener que escribirlo otra vez
             InputBox.SelectionStart = InputBox.Text.Length;
+            _picture = sent.Picture;
+            _files.AddRange(sent.Files);
+            ShowAttached();
         }
     }
 
@@ -249,6 +264,7 @@ public sealed partial class QuickChatWindow : Window
         "offline" => Loc.T("Sin conexión con Muse: no se ha enviado."),
         "unsure" => Loc.T("No se sabe si llegó. Míralo en el chat completo."),
         "long" => Loc.T("Es demasiado largo para el chat rápido."),
+        "image" => Loc.T("Esa imagen no se puede mandar."),
         _ => Loc.T("No se ha podido enviar. Prueba otra vez."),
     };
 

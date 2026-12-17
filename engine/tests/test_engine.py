@@ -1597,6 +1597,29 @@ class ScreenActionsTest(unittest.TestCase):
             self.assertIsNone(self.executor._drawn)
         self.executor.send_image.assert_not_called()
 
+    def test_what_moves_is_told_in_words_and_no_picture_leaves(self):
+        reading = dataclasses.replace(self.window, elements=tuple(
+            dataclasses.replace(self.box, number=n, identity=str(n), name=f"b{n}") for n in range(1, 10)))
+        self.executor._read_window = lambda _: reading
+        self.executor.send_image = mock.Mock()
+        self.executor._run_child = mock.Mock(return_value=(b"1,1,4,4 Puntos", b"", 0, False))
+        moving = [MotionTest.paint(lambda box, t: box(20 + 100 * t, 60, 10, 10))]
+        place = {"x": reading.area["x"] + 5, "y": reading.area["y"] + 7, "width": 640, "height": 360}
+        self.executor._glances = lambda handle, go_on: ([tuple(vars(s).values()) for s in moving[0]], place, 0.5)
+        told = self.executor.run("screen.read", {"motion": True})["payload"]
+        self.assertIn("moves right, about 200 px a second", told["motion"])
+        self.assertIn("is at (210,136)", told["motion"])       # desde la esquina de la ventana que leyó
+        self.assertFalse({"ocr", "ocr_error", "moves"} & set(told))
+        self.executor._run_child.assert_not_called()
+        moving[0] = []
+        self.assertIn("could not be watched", self.executor.run("screen.read", {"motion": True})["payload"]["motion"])
+        hidden = dataclasses.replace(reading, elements=(dataclasses.replace(reading.elements[0], marks="p"),))
+        self.executor._read_window, self.executor._glances = lambda _: hidden, mock.Mock()
+        self.assertIn("password", self.executor.run("screen.read", {"motion": True})["payload"]["motion"])
+        self.executor._glances.assert_not_called()
+        self.assertFalse(self.executor.run("screen.read", {"motion": True, "full_text": True})["ok"])
+        self.executor.send_image.assert_not_called()
+
     def test_a_slow_checkbox_is_read_until_it_is_seen_checked(self):
         from musewin import executor_win, screen_actions
         many = tuple(dataclasses.replace(self.box, number=n, identity=str(n), name=f"b{n}") for n in range(1, 10))
@@ -2918,7 +2941,8 @@ class QuickChatTest(unittest.TestCase):
         clock = [0.0]
         replies = LiveReplies(lambda: clock[0])
         piece = lambda text, **more: replies.take(self.event("delta.text_append", message_id="r1", text=text, **more))  # noqa: E731
-        self.assertEqual(piece("Hola"), {"event": "muse_says", "id": "r1", "text": "Hola", "done": False, "more": False})
+        self.assertEqual(piece("Hola"), {"event": "muse_says", "id": "r1", "text": "Hola", "done": False, "more": False,
+                                         "options": []})
         self.assertIsNone(piece(",\n"))                                  # demasiado seguido
         clock[0] = 1.0
         self.assertEqual(piece("¿qué tal?")["text"], "Hola,\n¿qué tal?")
@@ -2980,6 +3004,240 @@ class QuickChatTest(unittest.TestCase):
         self.assertEqual(say(self.Session({"ok": False, "status": 500}), "a"), "failed")
         self.assertEqual(say(self.Session(error=ConnectionError()), "a"), "failed")
         self.assertEqual(say(self.Session(error=TimeoutError()), "a"), "unsure")
+
+
+class MotionTest(unittest.TestCase):
+    """Qué se mueve en una ventana, sacado de varias imágenes pequeñas. Los dibujos se hacen aquí, con respuesta conocida."""
+
+    W, H = 160, 100
+
+    @classmethod
+    def paint(cls, draw, ground=None) -> list:
+        """Siete imágenes de una escena. ``draw(box, t)`` pinta cajas; ``ground(t)`` da el fondo."""
+        from musewin.motion import Shot
+        shots = []
+        for turn in range(7):
+            t = turn * 0.13
+            data = bytearray(ground(t) if ground else bytes((40, 30, 20, 255)) * (cls.W * cls.H))
+
+            def box(x, y, wide, high, color=(40, 40, 230)):
+                for down in range(max(0, int(y)), min(cls.H, int(y + high))):
+                    for across in range(max(0, int(x)), min(cls.W, int(x + wide))):
+                        at = (down * cls.W + across) * 4
+                        data[at:at + 3] = bytes(color)
+            draw(box, t)
+            shots.append(Shot(bytes(data), cls.W, cls.H, 5 + t))
+        return shots
+
+    def seen(self, draw, ground=None):
+        from musewin import motion
+        return motion.look(self.paint(draw, ground))
+
+    def only(self, draw, ground=None):
+        found = self.seen(draw, ground)
+        self.assertEqual(len(found.moves), 1, found)
+        return found.moves[0]
+
+    def test_fast_and_slow_things_give_their_way_speed_and_place(self) -> None:
+        for name, at, size, speed in (("rápido", (10, 40), (8, 8), (100, 0)), ("pequeño", (20, 20), (2, 2), (70, 40)),
+                                      ("lento y liso", (60, 30), (30, 30), (0, 12)), ("medio", (110, 40), (30, 20), (-40, 0))):
+            with self.subTest(name):
+                move = self.only(lambda box, t: box(at[0] + speed[0] * t, at[1] + speed[1] * t, *size))        # noqa: B023
+                self.assertEqual((move.kind, move.color), ("moves", "red"))
+                for told, real in zip(move.speed, speed):
+                    self.assertAlmostEqual(told, real, delta=4)
+                for told, begin, real, wide in zip(move.end, at, speed, size):
+                    self.assertAlmostEqual(told, begin + real * 0.78 + wide / 2, delta=2)
+
+    def test_over_a_background_with_a_drawing(self) -> None:
+        import random
+        dice = random.Random(3)
+        ground = bytes(v for _ in range(self.W * self.H) for v in (*(dice.choice((20, 90, 160)),) * 3, 255))
+        move = self.only(lambda box, t: box(110 - 40 * t, 40, 30, 20), lambda t: ground)
+        self.assertAlmostEqual(move.speed[0], -40, delta=5)
+
+    def test_two_things_one_that_turns_back_and_one_that_blinks(self) -> None:
+        both = self.seen(lambda box, t: (box(10 + 90 * t, 10, 8, 8), box(130, 80 - 60 * t, 9, 9, (250, 250, 250))))
+        self.assertEqual({move.color for move in both.moves}, {"red", "white"})
+        back = self.only(lambda box, t: box(40 + 120 * (t if t < 0.39 else 0.78 - t), 50, 8, 8))
+        self.assertEqual((back.kind, back.speed[0] < 0), ("back_and_forth", True))
+        self.assertEqual(self.only(lambda box, t: round(t / 0.13) % 2 and box(50, 50, 4, 14)).kind, "changes")
+        self.assertEqual(self.only(lambda box, t: t > 0.5 and box(50, 50, 40, 14)).kind, "changed_once")
+
+    def test_nothing_everything_and_what_cannot_be_compared(self) -> None:
+        import random
+        from musewin import motion
+        self.assertEqual(motion.describe(self.seen(lambda box, t: box(5, 5, 9, 9)), 1), "Watched for 0.8 s. Nothing moved.")
+        dice = random.Random(5)
+        blocks = [[dice.choice((20, 90, 160)) for _ in range(40)] for _ in range(25)]
+        wide = [[blocks[y // 4][x // 4] for x in range(self.W)] for y in range(self.H)]
+        rolled = lambda t: bytes(v for row in wide for x in range(self.W)            # noqa: E731
+                                 for v in (*(row[(x + round(60 * t)) % self.W],) * 3, 255))
+        told = motion.describe(self.seen(lambda box, t: None, rolled), 0.25)
+        self.assertIn("The whole picture moves left", told)
+        noise = self.seen(lambda box, t: None, lambda t: bytes(v for _ in range(self.W * self.H) for v in (*(dice.randrange(256),) * 3, 255)))
+        self.assertEqual((noise.whole, noise.shift), (True, None))
+        shots = self.paint(lambda box, t: None)
+        self.assertIsNone(motion.look(shots[:3]))
+        self.assertIsNone(motion.look([*shots[:5], dataclasses.replace(shots[5], width=80)]))
+
+    def test_a_real_window_is_looked_at_and_a_closed_one_is_not(self) -> None:
+        self.assertEqual(screen.glances(1, 320, 7, 0.01, lambda: True)[0], [])
+
+
+class ChatExtrasTest(unittest.TestCase):
+    """Imágenes, enlaces y botones de respuesta en el chat rápido."""
+
+    event = staticmethod(QuickChatTest.event)
+    PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 40
+
+    @staticmethod
+    def widget(*options, chosen: str = "") -> dict:
+        return {"kind": "option", "widget_id": "w", "data": {"options": list(options)},
+                "state": {"data": {"selectedText": chosen} if chosen else {}, "version": 1}}
+
+    def test_the_answers_muse_offers_come_as_buttons_and_not_as_code(self) -> None:
+        from musewin.quick_chat import LiveReplies
+        clock = [0.0]
+        replies = LiveReplies(lambda: clock[0])
+        mark = "[[hatch_widget:widget-00000000-1111-2222-3333-444444444444]]"
+        for cut in range(1, len(mark) + 1):         # llega a trozos: en ningún momento se ve media marca
+            clock[0] += 1
+            said = LiveReplies(lambda: clock[0]).take(self.event("delta.text_append", message_id="r1", text="Mira.\n\n" + mark[:cut]))
+            self.assertEqual(said["text"], "Mira.")
+        replies.take(self.event("delta.text_append", message_id="r1", text="Mira.\n\n" + mark,
+                                widgets=[self.widget("Sí", "No")]))
+        done = replies.take(self.event("delta.message_done", message_id="r1", widgets=[]))
+        self.assertEqual((done["text"], done["options"], done["more"]), ("Mira.", ["Sí", "No"], False))
+        done = replies.take(self.event("delta.message_done", message_id="r2", transcript="Elige",
+                                       widgets=[self.widget("Sí", "No", chosen="Sí"), {"kind": "mapa"}]))
+        self.assertEqual((done["options"], done["more"]), ([], True))       # ya contestado, y algo que no se sabe enseñar
+
+    def test_text_that_only_looks_like_a_mark_stays(self) -> None:
+        from musewin.chat_extras import clean, options
+        self.assertEqual(clean("lista[0] y [[nota]] y [[otra"), "lista[0] y [[nota]] y [[otra")
+        self.assertEqual(options([self.widget(" a ", "a", "", 7, "x" * 999, *map(str, range(20)))])[0],
+                         ["a", *map(str, range(7))])
+
+    def test_pictures_files_and_links(self) -> None:
+        from musewin.chat_extras import shown
+        file = lambda **more: shown({"id": "p1", "kind": "file", "data": {"file": {         # noqa: E731
+            "path": "sandbox://workspace/a b/robot.png", "mime": "image/png", "label": " robot\n.png ", "byte_len": 9, **more}}})
+        told, where = file()
+        self.assertEqual((told["kind"], told["name"], where), ("image", "robot .png", "/fs/raw/workspace/a%20b/robot.png"))
+        self.assertEqual(file(mime="application/pdf"), ({**told, "kind": "file"}, ""))
+        self.assertEqual(file(byte_len=99_000_000)[1], "")
+        self.assertIsNone(file(missing=True))
+        for odd in ("sandbox://workspace/../x.png", "sandbox://workspace/a//x.png", "/etc/x.png", "a://workspace/", None, "a://workspace/b\\c.png"):
+            self.assertEqual(file(path=odd)[1], "")
+        link = lambda url: shown({"id": "l1", "kind": "external_link", "data": {"url": url}})      # noqa: E731
+        self.assertEqual(link("https://example.com/a?b=1")[0]["url"], "https://example.com/a?b=1")
+        for bad in ("file:///C:/a.exe", "ms-settings:x", "javascript:alert(1)", "https://u:p@example.com/", "https://a b", "https://", 7):
+            self.assertIsNone(link(bad))
+        self.assertIsNone(shown({"id": "", "data": {}}))
+
+    def test_something_is_shown_once_and_old_things_are_not_news(self) -> None:
+        from musewin.quick_chat import LiveReplies
+        replies = LiveReplies(lambda: 0.0)
+        card = lambda name, **more: self.event("delta.presentation", id=name, kind="external_link",      # noqa: E731
+                                               data={"url": "https://example.com/"}, **more)
+        self.assertIsNone(replies.show(card("viejo"), replayed=True))
+        self.assertEqual(replies.show(card("l1"))[0]["kind"], "link")
+        self.assertIsNone(replies.show(card("l1")))
+        self.assertIsNone(replies.show(card("l2", is_thread=True)))
+        self.assertIsNone(replies.show(self.event("delta.message_done", id="l3")))
+
+    def test_a_picture_is_announced_and_then_brought(self) -> None:
+        from unittest import mock
+        from musewin import muse_picture
+        asked: list = []
+
+        async def fetch(session, path, limit, timeout, service):
+            asked.append((path, service))
+            reply = muse_picture._Reply(limit)
+            reply.status, reply.body = (200, bytearray(self.PNG)) if "robot" in path else (404, bytearray(b"no"))
+            return reply
+
+        def bring(where: str) -> list[dict]:
+            told: list[dict] = []
+            service = WindowsService(identity=IDENTITY, executor=RecordingExecutor(), display_name="PC", on_status=told.append)
+
+            async def go():
+                service._show(None, {"event": "muse_shows", "id": "p", "kind": "image", "name": "robot.png", "url": ""}, where)
+                await asyncio.gather(*service._bringing)
+            with mock.patch.object(muse_picture, "_fetch", fetch), self.assertLogs("musewin", "INFO") as logged:
+                asyncio.run(go())
+            self.assertNotIn("robot", "".join(logged.output))
+            return told
+        told = bring("/fs/raw/workspace/robot.png")
+        self.assertEqual([m.get("image", "") for m in told], ["", base64.b64encode(self.PNG).decode()])
+        self.assertEqual(asked, [("/fs/raw/workspace/robot.png", "daemon")])
+        self.assertEqual(bring("/fs/raw/workspace/otra.png")[-1]["kind"], "file")       # no se pudo: se ve en el chat completo
+
+    def test_a_picture_of_the_owner_goes_with_its_text(self) -> None:
+        from musewin import quick_chat
+        sent: list = []
+
+        class Session(QuickChatTest.Session):
+            async def send_image(self, data, mime, message="", filename=None):
+                sent.append((data, mime, message, filename))
+                return {"ok": True}
+        encoded = base64.b64encode(self.PNG).decode()
+        send = lambda text, image: asyncio.run(quick_chat.send(Session(), text, image))     # noqa: E731
+        self.assertEqual((send(" mira ", encoded), send("", encoded)), ("", ""))
+        self.assertEqual(sent, [(self.PNG, "image/png", "mira", "imagen.png"), (self.PNG, "image/png", "", "imagen.png")])
+        big = base64.b64encode(self.PNG + b"0" * (2 * 1024 * 1024)).decode()
+        for bad in ("%%%", base64.b64encode(b"MZ no es una imagen").decode(), big, 7):
+            self.assertEqual(send("mira", bad), "image")
+        self.assertEqual(len(sent), 2)
+
+    def test_a_link_preview_never_goes_to_the_owners_network(self) -> None:
+        from unittest import mock
+        from musewin import chat_extras
+        pages = {
+            "https://example.com/a": (302, {"Location": "/b"}, b""),
+            "https://example.com/b": (200, {"Content-Type": "text/html; charset=utf-8"},
+                                      '<title>x</title><meta property="og:title" content="Una &amp; otra"><meta property="og:image" content="/c.png">'.encode()),
+            "https://example.com/c.png": (200, {"Content-Type": "image/png"}, self.PNG),
+            "https://example.com/casa": (302, {"Location": "https://router.example/"}, b""),
+            "https://example.com/http": (302, {"Location": "http://example.com/b"}, b""),
+        }
+        went: list[str] = []
+
+        class Connection:
+            def __init__(self, host, address, timeout):
+                self.host = host
+
+            def request(self, method, path, headers):
+                went.append(f"https://{self.host}{path}")
+                self.status, self.headers, body = pages[went[-1]]
+                self.body = io.BytesIO(body)
+
+            def getresponse(self):
+                return self
+
+            def getheader(self, name):
+                return self.headers.get(name)
+
+            def read1(self, size):
+                return self.body.read(size)
+
+            def close(self):
+                pass
+        where = {"example.com": ["93.184.215.14"], "router.example": ["93.184.215.14", "192.168.1.1"], "localhost": ["127.0.0.1"]}
+        resolve = lambda host, port, type: [(2, 1, 6, "", (one, port)) for one in where.get(host, [host])]      # noqa: E731
+        with mock.patch.object(chat_extras, "_Pinned", Connection), mock.patch.object(chat_extras.socket, "getaddrinfo", resolve):
+            found = chat_extras.preview("https://example.com/a")
+            self.assertEqual((found["title"], found["problem"]), ("Una & otra", ""))
+            self.assertEqual(base64.b64decode(found["image"]), self.PNG)
+            went.clear()
+            for bad in ("https://localhost/", "https://10.0.0.1/", "https://[::ffff:192.168.1.1]/", "https://169.254.169.254/",
+                        "https://router.example/", "https://example.com:8443/b", "http://example.com/b", ""):
+                self.assertEqual(chat_extras.preview(bad)["problem"], "failed")
+            self.assertEqual(went, [])
+            for hop in ("https://example.com/casa", "https://example.com/http"):
+                self.assertEqual(chat_extras.preview(hop)["problem"], "failed")
+            self.assertEqual(went, ["https://example.com/casa", "https://example.com/http"])
 
 
 class PresentationTest(unittest.TestCase):

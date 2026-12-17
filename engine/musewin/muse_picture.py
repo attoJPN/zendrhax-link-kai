@@ -141,12 +141,12 @@ class _Reply:
         return min(60.0, max(2.0, float(told))) if told.isdecimal() else 5.0
 
 
-async def _fetch(session, path: str, limit: int, timeout: float = TIMEOUT_S) -> _Reply:
+async def _fetch(session, path: str, limit: int, timeout: float = TIMEOUT_S, service: str = "gadget") -> _Reply:
     reply, stream = _Reply(limit), None
 
     def encrypt():
         nonlocal stream
-        sent = session._transport.encrypt_http_request("GET", path, b"", service="gadget",
+        sent = session._transport.encrypt_http_request("GET", path, b"", service=service,
                                                        headers=session._http_headers())
         stream = sent.stream_id
         session._requests[stream] = reply
@@ -163,7 +163,7 @@ async def _fetch(session, path: str, limit: int, timeout: float = TIMEOUT_S) -> 
             if not ended:
                 try:
                     await asyncio.wait_for(session._send_encrypted(lambda: session._transport.encrypt_reset(
-                        stream, service="gadget", reason="request ended")), 1)
+                        stream, service=service, reason="request ended")), 1)
                 except Exception:
                     log.debug("muse picture: the request could not be cancelled")
         if reply.done.done() and not reply.done.cancelled():
