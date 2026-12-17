@@ -1402,6 +1402,8 @@ tiene que quitar el otro. Ningún perfil lo toca.
   si pregunta, nunca lo que ponía. Si es de
   los que se preguntan no se pulsa, el motor pregunta en ese momento y, con un sí, repite
   la petición. El sí vale para ese botón: si entonces pone otra cosa, se pregunta otra vez.
+- **Con los permisos en el chat**, mientras se espera la respuesta no se usa el ratón ni el teclado, salvo
+  para repetir ese mismo clic: es entonces cuando el PC lee el «sí» y lo pulsa, una vez.
 - **A mitad de una lista de pasos** se para ahí, y a Muse se le dice qué quedó hecho.
 - **«Aceptar», «Sí», «OK»** solo cuentan si alrededor se avisa de una pérdida («no se puede
   deshacer», «¿borrar…?»).

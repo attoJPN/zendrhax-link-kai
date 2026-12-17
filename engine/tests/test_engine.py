@@ -1341,6 +1341,53 @@ class ScreenActionsTest(unittest.TestCase):
                             ("Comparar", "Comparar"), ("Comer manzana", "Comer manzana"), ("", "")):
             self.assertEqual(brake.reread(read), meant)
 
+    def test_a_held_press_is_answered_in_the_chat_and_then_done_once(self):
+        """Todo seguido, como pasa de verdad: se frena, Muse pregunta, el dueño dice «sí» y Muse lo repite."""
+        from musewin import executor_win, press_brake
+        self.addCleanup(press_brake.forget)
+        press_brake.forget()
+        self.desktop.seen = None
+        self.executor._capture = mock.Mock(side_effect=lambda *a, **k: screen.Capture(
+            b"png", 800, 600, "", {"x": 300, "y": 200, "width": 800, "height": 600}, 1, 7))
+        self.executor._run_child = mock.Mock(side_effect=lambda *a, **k: (
+            b"300,90,90,14 Empezar de nuevo\r\n100,90,60,14 Comer", b"", 0, False))
+        self.executor.may_hold = lambda: True
+        self.assertTrue(self.perms.set("screen.input", "allow"))
+        history = []
+        chat = ChatApprovals(FakeAppLink(), lambda: True, "homelink-abc123", wall_ms=lambda: 1_000_000, retry_wait_s=0)
+        chat.recent = lambda: list(history)
+        service = WindowsService(identity=IDENTITY, executor=self.executor, display_name="PC", approver=Approver(
+            chat.ask, None, self.perms, grave=lambda name, params: self.executor.press_reason(params)))
+        service.chat_approvals = chat
+        wipe = {"steps": [{"do": "click", "x": 345, "y": 97}, {"do": "wait", "seconds": 0.1}]}
+        eat = {"steps": [{"do": "click", "x": 130, "y": 97}]}
+
+        def send(params):
+            self.desktop.did.clear()
+            result = service.run_command("screen.input", params)
+            return result, [did for did in self.desktop.did if did[0] in ("left", "key")]
+        self.executor._remember(self.window)
+        with mock.patch.multiple(executor_win, READ_AFTER_INPUT_S=0, SETTLE_STEP_S=0.001, SETTLE_MAX_S=0, DRAWN_SETTLE_S=0):
+            for answer, clicks in (("sí", [("left", True), ("left", False)]), ("no", [])):
+                history.append(chat_event("pulsa empezar de nuevo", 1_000_100 + len(history) * 100_000))
+                result, did = send(wipe)
+                self.assertIn("not run yet", result["error"])
+                self.assertEqual(did, [])
+                # Sin respuesta todavía: ni ese clic ni ningún otro.
+                for params in (wipe, eat):
+                    result, did = send(params)
+                    self.assertFalse(result["ok"])
+                    self.assertEqual(did, [])
+                at = 1_000_100 + len(history) * 100_000
+                history.extend((muse_event(at), chat_event(answer, at + 60_000)))
+                result, did = send(wipe)
+                self.assertEqual((result["ok"], did), (answer == "sí", clicks), result)
+                self.assertFalse(chat.waiting())
+            # El «sí» valió una vez: la siguiente se vuelve a preguntar.
+            result, did = send(wipe)
+            self.assertIn("not run yet", result["error"])
+            self.assertEqual(did, [])
+
     def test_the_brake_looks_close_first_and_at_the_whole_window_only_if_needed(self):
         from musewin import press_brake
         self.addCleanup(press_brake.forget)

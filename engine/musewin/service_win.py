@@ -371,7 +371,11 @@ class WindowsService(Service):
         shut = self._shut(name, aimed, outputs)
         waits = (name == "screen.input" and self.chat_approvals is not None and self.approver is not None
                  and (self.approver.modes().get("screen.input") == modes.ALLOW or params.get("task"))
-                 and self.chat_approvals.waiting())
+                 and self.chat_approvals.waiting()
+                 # Un botón de los que se preguntan sí pasa: es quizá lo que el dueño acaba de contestar. No se pulsa
+                 # nada sin su «sí», y mirarlo es lo que lee su respuesta.
+                 and not (getattr(self.executor, "may_hold", None) is not None and self.executor.may_hold()
+                          and self.executor.press_reason(params)))
         if shut or waits:
             log.info("%s not run: %s", name, ("a password manager" if shut == vaults.REFUSAL else "an excluded app"
                      if shut == exclusions.REFUSAL else "it is the app's own folder") if shut else "a chat answer is awaited")
