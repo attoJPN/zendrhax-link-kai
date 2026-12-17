@@ -704,8 +704,7 @@ class WindowsService(Service):
                     said = self.replies.take(event, replayed)
                     if said is not None and self.on_status is not None:
                         self.on_status(said)
-                    shown = self.replies.show(event, replayed)
-                    if shown is not None and self.on_status is not None:
+                    for shown in self.replies.show(event, replayed) if self.on_status is not None else []:
                         self._show(session, *shown)
                     if name == "service.notice" and isinstance(payload := event.get("payload"), dict):
                         code = payload.get("code")      # Muse avisa de que se para, por ejemplo: el código, no la frase

@@ -3123,29 +3123,44 @@ class ChatExtrasTest(unittest.TestCase):
         from musewin.chat_extras import shown
         file = lambda **more: shown({"id": "p1", "kind": "file", "data": {"file": {         # noqa: E731
             "path": "sandbox://workspace/a b/robot.png", "mime": "image/png", "label": " robot\n.png ", "byte_len": 9, **more}}})
-        told, where = file()
+        (told, where), = file()
         self.assertEqual((told["kind"], told["name"], where), ("image", "robot .png", "/fs/raw/workspace/a%20b/robot.png"))
-        self.assertEqual(file(mime="application/pdf"), ({**told, "kind": "file"}, ""))
-        self.assertEqual(file(byte_len=99_000_000)[1], "")
-        self.assertIsNone(file(missing=True))
+        self.assertEqual(file(mime="application/pdf"), [({**told, "kind": "file"}, "")])
+        self.assertEqual(file(byte_len=99_000_000)[0][1], "")
+        self.assertEqual(file(missing=True), [])
         for odd in ("sandbox://workspace/../x.png", "sandbox://workspace/a//x.png", "/etc/x.png", "a://workspace/", None, "a://workspace/b\\c.png"):
-            self.assertEqual(file(path=odd)[1], "")
+            self.assertEqual(file(path=odd)[0][1], "")
         link = lambda url: shown({"id": "l1", "kind": "external_link", "data": {"url": url}})      # noqa: E731
-        self.assertEqual(link("https://example.com/a?b=1")[0]["url"], "https://example.com/a?b=1")
+        self.assertEqual(link("https://example.com/a?b=1")[0][0]["url"], "https://example.com/a?b=1")
         for bad in ("file:///C:/a.exe", "ms-settings:x", "javascript:alert(1)", "https://u:p@example.com/", "https://a b", "https://", 7):
-            self.assertIsNone(link(bad))
-        self.assertIsNone(shown({"id": "", "data": {}}))
+            self.assertEqual(link(bad), [])
+        self.assertEqual(shown({"id": "", "data": {}}), [])
 
     def test_something_is_shown_once_and_old_things_are_not_news(self) -> None:
         from musewin.quick_chat import LiveReplies
         replies = LiveReplies(lambda: 0.0)
         card = lambda name, **more: self.event("delta.presentation", id=name, kind="external_link",      # noqa: E731
                                                data={"url": "https://example.com/"}, **more)
-        self.assertIsNone(replies.show(card("viejo"), replayed=True))
-        self.assertEqual(replies.show(card("l1"))[0]["kind"], "link")
-        self.assertIsNone(replies.show(card("l1")))
-        self.assertIsNone(replies.show(card("l2", is_thread=True)))
-        self.assertIsNone(replies.show(self.event("delta.message_done", id="l3")))
+        self.assertEqual(replies.show(card("viejo"), replayed=True), [])
+        self.assertEqual(replies.show(card("l1"))[0][0]["kind"], "link")
+        self.assertEqual(replies.show(card("l1")), [])
+        self.assertEqual(replies.show(card("l2", is_thread=True)), [])
+        self.assertEqual(replies.show(self.event("delta.message_done", id="l3")), [])
+
+    def test_pictures_muse_makes_come_in_a_list_and_nothing_is_missing_then(self) -> None:
+        from musewin.quick_chat import LiveReplies
+        replies = LiveReplies(lambda: 0.0)
+        one = lambda name, **more: {"path": f"sandbox://workspace/generated/{name}.webp", "mime": "image/webp",     # noqa: E731
+                                    "label": name, "byte_len": 9, "missing": False, **more}
+        made = self.event("delta.presentation", id="p1", kind="image", data={"images": [one("uno"), one("dos"), one("no", missing=True), 7]})
+        self.assertEqual([(told["id"], told["kind"], where) for told, where in replies.show(made)],
+                         [("p1", "image", "/fs/raw/workspace/generated/uno.webp"), ("p1#1", "image", "/fs/raw/workspace/generated/dos.webp")])
+        self.assertEqual(replies.show(made), [])
+        done = lambda name: replies.take(self.event("delta.message_done", message_id=name, transcript="Aquí va.", resources=[{}]))  # noqa: E731
+        self.assertFalse(done("r1")["more"])        # lo que adjunta es la imagen que ya se ve
+        self.assertTrue(done("r2")["more"])         # aquí no se enseñó nada
+        odd = self.event("delta.presentation", id="p2", kind="mapa", data={"images": []})
+        self.assertEqual(replies.show(odd)[0][0]["kind"], "other")
 
     def test_a_picture_is_announced_and_then_brought(self) -> None:
         from unittest import mock

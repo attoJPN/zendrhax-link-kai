@@ -2,7 +2,8 @@
 
 - **Botones.** Llegan dentro del mensaje (``widgets``), y en el texto queda una marca ``[[hatch_widget:…]]`` que aquí
   se quita. Pulsar uno manda su texto, como si el dueño lo escribiera en el globo: tampoco aprueba permisos.
-- **Imágenes y archivos.** Llegan como ``delta.presentation`` con una dirección del espacio de Muse. Una imagen se baja
+- **Imágenes y archivos.** Llegan como ``delta.presentation`` con una dirección del espacio de Muse: un archivo en
+  ``file``, y las que Muse crea, en una lista ``images``. Una imagen se baja
   con ``GET /fs/raw/workspace/…`` por la conexión cifrada de siempre y se queda en la memoria. De lo demás solo se dice
   el nombre.
 - **Enlaces.** Solo llega la dirección. Este PC **no la visita por su cuenta**: alguien podría engañar a Muse para que
@@ -30,6 +31,7 @@ from musewin import muse_picture
 log = logging.getLogger(__name__)
 
 MAX_OPTIONS = 8
+MAX_FILES = 8
 MAX_OPTION_CHARS = 300
 MAX_NAME_CHARS = 120
 MAX_URL_CHARS = 2000
@@ -97,20 +99,25 @@ def file_path(address: object) -> str:
     return "/fs/raw/workspace/" + "/".join(quote(part, safe="") for part in parts)
 
 
-def shown(payload: dict) -> tuple[dict, str] | None:
+def shown(payload: dict) -> list[tuple[dict, str]]:
     """Lo que enseña un ``delta.presentation``: lo que se le cuenta a la app, y de dónde bajar la imagen si lo es."""
     name, data = payload.get("id"), payload.get("data")
     if not isinstance(name, str) or not 0 < len(name) <= 200 or not isinstance(data, dict):
-        return None
+        return []
     told = {"event": "muse_shows", "id": name, "kind": "other", "name": "", "url": ""}
-    file = data.get("file")
     if payload.get("kind") == "external_link":
         told.update(kind="link", url=link(data.get("url")))
-        return (told, "") if told["url"] else None
-    if not isinstance(file, dict):
-        return told, ""
-    if file.get("missing") is True:
-        return None
+        return [(told, "")] if told["url"] else []
+    files = [data["file"]] if isinstance(data.get("file"), dict) else [
+        one for group in ("images", "files", "videos") if isinstance(data.get(group), list)
+        for one in data[group] if isinstance(one, dict)][:MAX_FILES]
+    if not files:
+        return [(told, "")]
+    return [_file({**told, "id": name if turn == 0 else f"{name}#{turn}"}, file)
+            for turn, file in enumerate(files) if file.get("missing") is not True]
+
+
+def _file(told: dict, file: dict) -> tuple[dict, str]:
     size = file.get("byte_len")
     told.update(kind="file", name=_name(file.get("label")) or _name(str(file.get("path") or "").rsplit("/", 1)[-1]))
     where = file_path(file.get("path")) if file.get("mime") in _IMAGES else ""

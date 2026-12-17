@@ -105,6 +105,7 @@ class LiveReplies:
         self._asked_at: float | None = None
         self._offered: dict[str, tuple[list[str], bool]] = {}       # los botones de un mensaje, que llegan antes del final
         self._shown: dict[str, tuple] = {}
+        self._just_shown = False        # se enseñó algo desde el último mensaje acabado
 
     def expect(self) -> None:
         self._asked_at = self._now()
@@ -112,21 +113,21 @@ class LiveReplies:
     def _just_asked(self) -> bool:
         return self._asked_at is not None and self._now() - self._asked_at < ANSWER_WAIT_S
 
-    def show(self, event: dict, replayed: bool = False) -> tuple[dict, str] | None:
-        """Una imagen, un archivo o un enlace: qué decirle a la app, y de dónde bajar la imagen si lo es."""
+    def show(self, event: dict, replayed: bool = False) -> list[tuple[dict, str]]:
+        """Imágenes, archivos o un enlace: qué decirle a la app de cada uno, y de dónde bajarlo si es una imagen."""
         payload = _main_chat(event, "assistant") if event.get("event") == "delta.presentation" else None
-        found = chat_extras.shown(payload) if payload is not None else None
-        if found is None:
-            return None
-        told, where = found
-        looks = (told["kind"], told["name"], told["url"], where)
-        if self._shown.get(told["id"]) == looks or (
-                replayed and told["id"] not in self._shown and not self._just_asked()):
-            return None
-        self._shown[told["id"]] = looks
+        fresh = []
+        for told, where in chat_extras.shown(payload) if payload is not None else []:
+            looks = (told["kind"], told["name"], told["url"], where)
+            if self._shown.get(told["id"]) == looks or (
+                    replayed and told["id"] not in self._shown and not self._just_asked()):
+                continue
+            self._shown[told["id"]] = looks
+            self._just_shown = True
+            fresh.append((told, where))
         while len(self._shown) > 256:
             del self._shown[next(iter(self._shown))]
-        return found
+        return fresh
 
     def take(self, event: dict, replayed: bool = False) -> dict | None:
         name = event.get("event")
@@ -146,8 +147,10 @@ class LiveReplies:
             while len(self._offered) > 32:
                 del self._offered[next(iter(self._offered))]
         offered, more = self._offered.get(message_id, ([], False))
-        more = more or bool(isinstance(payload.get("resources"), list) and payload["resources"])
+        # Lo que el mensaje adjunta suele ser lo mismo que ya se enseñó aparte: entonces no falta nada por ver.
+        more = more or bool(isinstance(payload.get("resources"), list) and payload["resources"] and not self._just_shown)
         if reply.done:
+            self._just_shown = False
             self._offered.pop(message_id, None)
             self._over[message_id] = None
             while len(self._over) > 512:
