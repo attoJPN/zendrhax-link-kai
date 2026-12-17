@@ -4,14 +4,15 @@ namespace MuseWindows;
 
 /// <summary>
 /// Ventanas que solo se ven: están encima de todo, se hace clic a través de ellas y nunca cogen el foco.
-/// Con ellas se pinta el borde (<see cref="ScreenBorder"/>) y lo que Muse señala (<see cref="ScreenPointer"/>).
+/// Con ellas se pinta el borde (<see cref="ScreenBorder"/>), lo que Muse señala (<see cref="ScreenPointer"/>)
+/// y su cursor (<see cref="MuseCursor"/>).
 /// </summary>
 internal static class Overlay
 {
     private const string ClassName = "ZendrhaxLinkScreenBorder";
     private const int Popup = unchecked((int)0x80000000);
     private const int Layered = 0x80000, Transparent = 0x20, ToolWindow = 0x80, TopMost = 0x8, NoActivate = 0x08000000;
-    private const uint NoSize = 1, NoMove = 2, DoNotActivate = 0x10, ShowIt = 0x40;
+    private const uint NoSize = 1, NoMove = 2, KeepOrder = 4, DoNotActivate = 0x10, ShowIt = 0x40;
     private const uint ExcludeFromCapture = 0x11;
 
     // El verde de la marca: ni el azul de Codex ni el naranja de Claude.
@@ -44,7 +45,7 @@ internal static class Overlay
         }
         if (hiddenFromCaptures)
         {
-            SetWindowDisplayAffinity(window, ExcludeFromCapture);     // antes de Windows 10 2004 no existe: saldría en las fotos
+            HideFromCaptures(window);
         }
         if (!Paint(window, left, top, width, height, pixels))
         {
@@ -55,8 +56,18 @@ internal static class Overlay
         return window;
     }
 
+    /// <summary>Que no salga en capturas ni grabaciones. Antes de Windows 10 2004 no existe: saldría.</summary>
+    public static void HideFromCaptures(IntPtr window) => SetWindowDisplayAffinity(window, ExcludeFromCapture);
+
+    /// <summary>La pantalla principal: la que tiene el punto 0,0.</summary>
+    public static (IntPtr Monitor, RECT Area, RECT Work, uint Dpi) Primary(List<(IntPtr Monitor, RECT Area, RECT Work, uint Dpi)> screens) =>
+        screens.FirstOrDefault(screen => screen.Area is { Left: 0, Top: 0 }) is { Dpi: > 0 } found ? found : screens[0];
+
     public static void Raise(IntPtr window) =>
         SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, NoSize | NoMove | DoNotActivate | ShowIt);
+
+    public static void Move(IntPtr window, int left, int top) =>
+        SetWindowPos(window, IntPtr.Zero, left, top, 0, 0, NoSize | KeepOrder | DoNotActivate);
 
     /// <summary>Lo que se ve toda ella, de 0 a 1, sin volver a pintarla.</summary>
     public static void Fade(IntPtr window, double opacity)
@@ -125,7 +136,8 @@ internal static class Overlay
         return CreateDIBSection(canvas, ref header, 0, out bits, IntPtr.Zero, 0);
     }
 
-    private static bool Paint(IntPtr window, int left, int top, int width, int height, int[] pixels)
+    /// <summary>La vuelve a pintar, en ese sitio y con ese tamaño.</summary>
+    public static bool Paint(IntPtr window, int left, int top, int width, int height, int[] pixels)
     {
         var canvas = CreateCompatibleDC(IntPtr.Zero);
         var bitmap = Section(canvas, width, height, out var bits);

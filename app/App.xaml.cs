@@ -57,10 +57,42 @@ public partial class App : Application
         _engine.StatusChanged += () => _tray.SetTooltip(Loc.T("Zendrhax Link") + ": " + _engine.StatusText);
         _engine.MuseMessage += OnMuseMessage;
         _engine.Tampered += OnTampered;
+        _border = new ScreenBorder(_ui);
         _borderTimer = _ui.CreateTimer();
         _borderTimer.Interval = BorderStays;
         _borderTimer.IsRepeating = false;
-        _borderTimer.Tick += (_, _) => _border.Hide();
+        _borderTimer.Tick += (_, _) => { _border.Hide(); _cursor.Hide(); ShowMascot(); };
+        _cursor = new MuseCursor(_ui);
+        _engine.CursorMoved += (x, y, press) => { if (!_quitting) _cursor.Point(x, y, press); };
+        _mascot = new DeskMascot(_ui);
+        _mascot.Opened += ShowMain;
+        _mascot.MenuRequested += ShowTrayMenu;
+        _mascot.Dropped += (left, top) =>
+        {
+            AppSettings.MascotPlace = (left, top);
+            DressMascot();          // en otra pantalla puede tocar otro tamaño
+        };
+        AppSettings.MascotChanged += () => { DressMascot(); ShowMascot(); };
+        _main.AppWindow.Changed += (_, _) => ShowMascot();
+        _engine.PictureChanged += image =>
+        {
+            (_face, _working, _idle) = (image, null, null);
+            DressCursor();
+            DressMascot();
+        };
+        _engine.ClipArrived += (name, video) =>
+        {
+            if (name == "idle")
+            {
+                _idle = video;
+                DressMascot();
+            }
+            else
+            {
+                _working = video;
+                DressCursor();
+            }
+        };
         _engine.ScreenUseChanged += ShowScreenUse;
         _engine.PauseChanged += ShowScreenUse;
         _pointer = new ScreenPointer(_ui);
@@ -76,6 +108,8 @@ public partial class App : Application
         {
             ShowMain();
         }
+        DressMascot();
+        ShowMascot();
         WatchUpdates();
     }
 
@@ -184,16 +218,23 @@ public partial class App : Application
 
     // Muse va paso a paso y piensa entre uno y otro: el borde espera un poco para no parpadear.
     private static readonly TimeSpan BorderStays = TimeSpan.FromSeconds(6);
-    private readonly ScreenBorder _border = new();
+    private ScreenBorder _border = null!;
     private DispatcherQueueTimer _borderTimer = null!;
 
     /// <summary>El borde de color alrededor de la pantalla mientras Muse la usa. En pausa se quita al momento.</summary>
     private void ShowScreenUse()
     {
+        ShowScreenBorder();
+        ShowMascot();
+    }
+
+    private void ShowScreenBorder()
+    {
         _borderTimer.Stop();
         if (_quitting || _engine.Paused)
         {
             _border.Hide();
+            _cursor.Hide();
         }
         else if (_engine.ScreenInUse)
         {
@@ -203,6 +244,71 @@ public partial class App : Application
         {
             _borderTimer.Start();
         }
+    }
+
+    private MuseCursor _cursor = null!;
+    private DeskMascot _mascot = null!;
+    private byte[] _face = [];              // lo que llegó del Muse del dueño: su imagen y sus dos animaciones
+    private byte[]? _working, _idle;
+    private int _cursorTurn, _mascotTurn;   // una que se abra tarde no pisa a la de después
+    private int _mascotPixels;
+    private byte[]? _mascotWears;
+
+    /// <summary>La mascota junto a la flecha: trabajando si hay animación; si no, quieta; si tampoco, solo la flecha.</summary>
+    private async void DressCursor()
+    {
+        var mine = ++_cursorTurn;
+        var (face, video) = (_face, _working);
+        var (frames, each) = video is null ? ([], 100) : await Task.Run(() => MusePicture.Clip(video));
+        if (frames.Length == 0 && face.Length > 0)
+        {
+            frames = await Task.Run(() => MusePicture.Still(face));
+        }
+        if (mine == _cursorTurn && !_quitting)
+        {
+            _cursor.Dress(frames, each);
+        }
+    }
+
+    /// <summary>La del escritorio: en reposo si hay animación; si no, quieta; si ese Muse no tiene imagen, el icono de la app.</summary>
+    private async void DressMascot()
+    {
+        if (!AppSettings.Mascot || _quitting)
+        {
+            return;
+        }
+        var (left, top) = AppSettings.MascotPlace;
+        var pixels = (int)(AppSettings.MascotPixels * DeskMascot.DpiAt(left ?? 0, top ?? 0) / 96.0);
+        var (face, video) = (_face, _idle);
+        if (_mascotPixels == pixels && ReferenceEquals(_mascotWears, video ?? face))
+        {
+            return;                 // ya la lleva puesta
+        }
+        (_mascotPixels, _mascotWears) = (pixels, video ?? face);
+        var mine = ++_mascotTurn;
+        var (frames, each) = video is null ? ([], 100) : await Task.Run(() => MusePicture.Clip(video, pixels));
+        if (frames.Length == 0 && face.Length > 0)
+        {
+            frames = await Task.Run(() => MusePicture.Still(face, pixels));
+        }
+        if (frames.Length == 0)
+        {
+            frames = await Task.Run(() => MusePicture.Icon(pixels));
+        }
+        if (mine == _mascotTurn && !_quitting)
+        {
+            _mascot.Dress(frames, each);
+        }
+    }
+
+    /// <summary>Solo si la ventana no está a la vista, y nunca mientras Muse usa la pantalla: entonces está en su cursor.</summary>
+    private void ShowMascot()
+    {
+        var (left, top) = AppSettings.MascotPlace;
+        var away = !_main.AppWindow.IsVisible
+            || _main.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+                { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized };
+        _mascot.Want(AppSettings.Mascot && !_quitting && away && !_engine.ScreenInUse && !_border.Visible, left, top);
     }
 
     private ScreenPointer _pointer = null!;
@@ -373,6 +479,8 @@ public partial class App : Application
         _borderTimer.Stop();
         _border.Dispose();
         _pointer.Dispose();
+        _cursor.Dispose();
+        _mascot.Dispose();
         await _engine.StopAsync();
         _tray.Dispose();
     }

@@ -129,6 +129,8 @@ sustituye lo que depende de Linux:
 | `file_backup.py` | No sustituye nada: guarda cada archivo antes de que `file.create`, `file.write` o `file.edit` lo cambien, y añade `file.backups` y `file.restore` para deshacer |
 | `long_output.py` | No sustituye nada: guarda entera la salida de un comando que no cabe en un mensaje y devuelve su principio, su final y dónde está |
 | `projects.py` | No sustituye nada: la lista de carpetas de trabajo del dueño, que Muse ve en `device.help` con sus notas y el estado de git |
+| `muse_picture.py` | No sustituye nada: pide la imagen y las animaciones del Muse del dueño para el cursor y la mascota |
+| `writing_from.py` | No sustituye nada: deduce si el dueño escribió su último mensaje en la app de este PC, en la web o en la app del móvil |
 | `presence.py` | No sustituye nada: `device.presence` dice si el dueño está delante del PC, ausente, con la sesión bloqueada u ocupado con algo a pantalla completa |
 | `awake.py` | No sustituye nada: mientras Muse trabaja, le pide a Windows que no se suspenda por inactividad |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
@@ -586,6 +588,16 @@ ejecuta nada, y responde uno de cuatro estados:
   ventana en el PC.
 - **Bloqueado** (`locked`): la sesión está bloqueada.
 
+**Desde dónde escribes** (`writing_from.py`). El chat dentro de la app es la
+web de Muse, y a Muse le llega como escrito «desde la web». El motor deduce si
+fue en este PC: el mensaje lleva la marca de la web (`hatch-web`), la app
+tenía el chat delante y alguien acababa de tocar el teclado o el ratón. No
+mira la página ni el texto. Se lo dice a Muse en `device.presence`
+(`writing_from`: `this_pc`, `web`, `muse_app` o `unknown`) y en la respuesta
+de lo primero que pida después de cada mensaje (`owner_writes_from`). Si Muse
+contesta sin usar el PC para nada, no se entera: un aparato no puede añadir
+nada a un mensaje del dueño.
+
 **Privacidad.** Dice si el dueño está, no con qué. Hay dos interruptores en la
 página Vigilancia:
 
@@ -747,12 +759,42 @@ azul y Claude, naranja). El motor avisa del primer comando que empieza y del
 último que acaba; la app lo deja 6 segundos más para que no parpadee entre un
 paso y otro, y lo quita al momento al pausar o si el motor se cierra.
 
+- Respira despacio (un ciclo de 2,6 s, del 100 % al 40 %) con un resplandor
+  hacia dentro, para que se note sin mirarlo. Si el dueño quitó las
+  animaciones de Windows, se queda fijo.
 - Son cuatro tiras por pantalla: el centro queda libre, se hace clic a través de
   ellas, no cogen el foco y no salen en la lista de ventanas.
 - No salen en las capturas ni en las grabaciones (`WDA_EXCLUDEFROMCAPTURE`), así
   que tampoco en las fotos que recibe Muse.
 - Solo lo encienden los comandos de pantalla. Un script que haga fotos o mueva el
   ratón desde `system.run` no.
+
+### El cursor de Muse y la mascota (`muse_picture.py`, `MuseCursor.cs`, `DeskMascot.cs`)
+
+**El cursor.** Cuando Muse va a actuar en un punto, el motor se lo dice antes a
+la app (`desktop_input.shown` → evento `cursor`) y una flecha verde va hasta
+allí; al pulsar sale un aro. Junto a la flecha va la mascota del Muse del
+dueño, sin ningún texto. Con un control pulsado sin ratón (`element` y `do`)
+va al centro del control, y el ratón del dueño no se mueve. Se hace clic a
+través de él, no coge el foco, no sale en las capturas y se quita con el borde.
+
+**La imagen.** Es la que Meta da a los aparatos: `GET /api/gadget/identity`,
+servicio `gadget`, sobre la conexión ya abierta, con el permiso
+`gadget.identity.read`. Se pide al conectar y cada hora; el motor la pasa a la
+app (`muse_picture`) y después las animaciones `working` y `idle`
+(`muse_clip`). No se guarda en disco: un vídeo pasa por un archivo temporal que
+se borra al abrirlo, porque Windows solo los abre así. Si ese Muse no la da
+(401, 403 o 404) no se insiste, y queda la flecha sola. El fondo liso se
+recorta desde los bordes (`CursorArt.Figure`).
+
+**La mascota en el escritorio.** Configuración → "Mostrar la mascota en el
+escritorio" (apagado de fábrica), en tres tamaños: 72, 112 y 168 píxeles a
+escala 100 %. Sale solo con la ventana de la app cerrada o minimizada. Un clic
+abre la app, el botón derecho saca el menú del icono de junto al reloj, y se
+arrastra; el sitio se guarda en `app-settings.json`, y si esa pantalla ya no
+está, va entera a la más cercana. Se aparta mientras Muse usa la pantalla y con
+algo a pantalla completa. Sin imagen de Muse, lleva el icono de la app. Es una
+ventana de la app: Muse no puede pulsarla, y no sale en las capturas.
 
 ### La salida larga de un comando (`long_output.py`)
 
@@ -1566,7 +1608,10 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `TrayIcon.cs`, `Win32.cs` | Icono de bandeja con la API de Windows |
 | `ScreenBorder.cs` | El borde de color mientras Muse usa la pantalla |
 | `ScreenPointer.cs`, `PointMark.cs` | El recuadro y el letrero de lo que Muse señala; dónde va cada uno |
-| `Overlay.cs` | Las ventanas que solo se ven, comunes al borde y a lo que se señala |
+| `MuseCursor.cs`, `CursorArt.cs` | El cursor de Muse; cómo se dibujan la flecha, el aro y la mascota recortada |
+| `DeskMascot.cs` | La mascota suelta en el escritorio: clic, menú y arrastre |
+| `MusePicture.cs` | Abre la imagen y las animaciones de la mascota con los códecs de Windows |
+| `Overlay.cs` | Las ventanas que solo se ven, comunes al borde, al cursor y a lo que se señala |
 | `tools/make_icon.py` | Genera `Assets/zendrhax-link.ico`, el icono propio de la app (una Z con dos eslabones, en los colores de Zendrhax) |
 
 **Textos nuevos.** Se escriben en español, en el `.xaml` o con `Loc.T("…")`, y

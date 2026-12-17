@@ -207,8 +207,8 @@ internal static class Strings
         ["Para que Muse no te interrumpa en mal momento: no abre ventanas en medio de una partida y, si no estás, te escribe al chat en vez de preguntar en el PC."] =
             "So that Muse does not interrupt you at a bad moment: it does not open windows in the middle of a game and, if you are away, it writes to you in the chat instead of asking at the PC.",
         ["Decirle a Muse si estás en el PC"] = "Tell Muse whether you are at the PC",
-        ["Muse puede consultar cuánto hace que no tocas el teclado ni el ratón, si el PC está bloqueado y si tienes algo a pantalla completa. No ve qué estás haciendo."] =
-            "Muse can check how long since you touched the keyboard or mouse, whether the PC is locked and whether you have something full screen. It does not see what you are doing.",
+        ["Muse puede consultar cuánto hace que no tocas el teclado ni el ratón, si el PC está bloqueado, si tienes algo a pantalla completa y si le escribes desde esta app o desde otro sitio. No ve qué estás haciendo."] =
+            "Muse can check how long since you touched the keyboard or mouse, whether the PC is locked, whether you have something full screen, and whether you write to it from this app or from somewhere else. It does not see what you are doing.",
         ["Decirle también qué programa tienes delante"] = "Also tell it which program you have in front",
         ["Además, el nombre del programa que tienes delante (por ejemplo, el navegador o un juego). Nunca el título de la ventana: ni la página, ni el documento, ni con quién hablas."] =
             "Also the name of the program you have in front (for example, the browser or a game). Never the window title: not the page, not the document, not who you are talking to.",
@@ -578,6 +578,13 @@ internal static class Strings
         ["Un aviso de Windows cuando Muse te escribe y no tienes su chat delante."] =
             "A Windows notification when Muse writes to you and its chat is not in front of you.",
         ["Idioma"] = "Language",
+        ["Mostrar la mascota en el escritorio"] = "Show the mascot on the desktop",
+        ["La mascota de tu Muse, suelta en el escritorio cuando esta ventana está cerrada o minimizada. Un clic abre la app, el botón derecho saca el menú y puedes arrastrarla adonde quieras. Se aparta mientras Muse usa la pantalla y en los juegos a pantalla completa."] =
+            "Your Muse's mascot, loose on the desktop while this window is closed or minimized. Click it to open the app, right-click it for the menu, and drag it wherever you like. It steps aside while Muse uses the screen and in full-screen games.",
+        ["Tamaño de la mascota"] = "Mascot size",
+        ["Pequeña"] = "Small",
+        ["Mediana"] = "Medium",
+        ["Grande"] = "Large",
         ["El idioma de esta app. El chat de Muse tiene el suyo."] =
             "The language of this app. The Muse chat has its own.",
         ["Automático (el de Windows)"] = "Automatic (same as Windows)",

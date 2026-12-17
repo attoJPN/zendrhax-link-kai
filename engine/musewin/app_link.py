@@ -18,6 +18,9 @@ Del motor a la app:
   (``pause.py``); al arrancar y cada vez que el dueño la cambia.
 - ``{"event": "point", "id", "left", "top", "width", "height", "text", "seconds"}``: la marca que Muse
   pone en la pantalla (``pointing.py``); ``{"event": "point", "id", "off": true}`` la quita.
+- ``{"event": "cursor", "x", "y", "press"}``: dónde va a actuar Muse, y cuándo pulsa (``desktop_input.shown``).
+- ``{"event": "muse_picture", "image": base64 | ""}``: la imagen del Muse del dueño (``muse_picture.py``).
+  ``{"event": "muse_clip", "name": "working" | "idle", "video": base64}``: después, sus animaciones en MP4, si las tiene.
 - ``{"event": "backup", "asked": id, "state", "kind", "path", "time", "diff": [...], "more", "added",
   "removed", "size_before", "size_now"}``: una copia frente al archivo de ahora
   (``Backups.compare``). ``{"event": "backup_restored", "asked": id, "ok", "code", "path",
@@ -46,6 +49,8 @@ De la app al motor:
   el asistente de vinculación. ``lend`` es el sí del dueño a prestar el Bluetooth a WSL.
 - ``{"op": "app_version", "installed": "0.1.22", "available": "0.1.23" | null}``: la versión
   de la app y la última publicada, si la app la conoce. El motor no busca versiones.
+- ``{"op": "chat_open", "open": bool}``: el chat de Muse está a la vista y delante, o deja de estarlo
+  (``writing_from.py``).
 - ``{"op": "stop"}``
 
 Si la app se cierra, la entrada se acaba: las preguntas pendientes se dan por

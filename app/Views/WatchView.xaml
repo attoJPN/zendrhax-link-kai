@@ -88,7 +88,7 @@
                                      Margin="0,8,0,0"
                                      CanAsk="False"
                                      Command="device.presence"
-                                     Description="Muse puede consultar cuánto hace que no tocas el teclado ni el ratón, si el PC está bloqueado y si tienes algo a pantalla completa. No ve qué estás haciendo."
+                                     Description="Muse puede consultar cuánto hace que no tocas el teclado ni el ratón, si el PC está bloqueado, si tienes algo a pantalla completa y si le escribes desde esta app o desde otro sitio. No ve qué estás haciendo."
                                      Glyph="&#xE77B;"
                                      Header="Decirle a Muse si estás en el PC" />
 

@@ -64,6 +64,27 @@
                               OnContent="Sí"
                               Toggled="OnNotifyToggled" />
             </controls:SettingCard>
+            <controls:SettingCard Description="La mascota de tu Muse, suelta en el escritorio cuando esta ventana está cerrada o minimizada. Un clic abre la app, el botón derecho saca el menú y puedes arrastrarla adonde quieras. Se aparta mientras Muse usa la pantalla y en los juegos a pantalla completa."
+                                  Glyph="&#xE76E;"
+                                  Header="Mostrar la mascota en el escritorio">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <ComboBox x:Name="MascotSizeBox"
+                              MinWidth="120"
+                              VerticalAlignment="Center"
+                              AutomationProperties.Name="Tamaño de la mascota"
+                              SelectionChanged="OnMascotSizeChosen">
+                        <ComboBoxItem Content="Pequeña" Tag="small" />
+                        <ComboBoxItem Content="Mediana" Tag="medium" />
+                        <ComboBoxItem Content="Grande" Tag="large" />
+                    </ComboBox>
+                    <ToggleSwitch x:Name="MascotSwitch"
+                                  MinWidth="0"
+                                  AutomationProperties.Name="Mostrar la mascota en el escritorio"
+                                  OffContent="No"
+                                  OnContent="Sí"
+                                  Toggled="OnMascotToggled" />
+                </StackPanel>
+            </controls:SettingCard>
             <controls:SettingCard Description="El idioma de esta app. El chat de Muse tiene el suyo."
                                   Glyph="&#xF2B7;"
                                   Header="Idioma">

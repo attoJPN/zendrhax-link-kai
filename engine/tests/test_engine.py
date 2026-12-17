@@ -1341,6 +1341,20 @@ class ScreenActionsTest(unittest.TestCase):
                             ("Comparar", "Comparar"), ("Comer manzana", "Comer manzana"), ("", "")):
             self.assertEqual(brake.reread(read), meant)
 
+    def test_the_app_is_told_where_muse_points_and_when_it_presses(self):
+        from musewin import desktop_input
+        told = []
+        with mock.patch.object(desktop_input, "shown", lambda x, y, press: told.append((x, y, press))):
+            desktop_input._point(self.desktop, desktop_input.parse([{"do": "click", "x": 1, "y": 1}])[0], (40, 50), None)
+            self.assertEqual(told, [(40, 50, False), (40, 50, True)])
+            told.clear()
+            held = mock.Mock(side_effect=desktop_input.Held("Borrar", 0)) if hasattr(desktop_input, "Held") else None
+            with self.assertRaises(Exception):
+                desktop_input._point(self.desktop, desktop_input.parse([{"do": "click", "x": 1, "y": 1}])[0], (40, 50), None, held)
+            self.assertEqual(told, [(40, 50, False)])           # frenado: llegó, pero no pulsó
+        with mock.patch.object(desktop_input, "shown", mock.Mock(side_effect=OSError)), self.assertLogs(level="ERROR"):
+            desktop_input._tell((1, 2))                         # la app no escucha: el clic sigue
+
     def test_a_held_press_is_answered_in_the_chat_and_then_done_once(self):
         """Todo seguido, como pasa de verdad: se frena, Muse pregunta, el dueño dice «sí» y Muse lo repite."""
         from musewin import executor_win, press_brake
@@ -1380,13 +1394,21 @@ class ScreenActionsTest(unittest.TestCase):
                     self.assertEqual(did, [])
                 at = 1_000_100 + len(history) * 100_000
                 history.extend((muse_event(at), chat_event(answer, at + 60_000)))
-                result, did = send(wipe)
+                result, did = send({**wipe, "reason": "dicho de otra forma"})
                 self.assertEqual((result["ok"], did), (answer == "sí", clicks), result)
                 self.assertFalse(chat.waiting())
             # El «sí» valió una vez: la siguiente se vuelve a preguntar.
             result, did = send(wipe)
             self.assertIn("not run yet", result["error"])
             self.assertEqual(did, [])
+            # Con su «sí», un clic en otro punto no lo aprovecha: pide el suyo. El mismo, contado con otras
+            # palabras, sí pasa: la razón no se ejecuta.
+            at = 1_000_100 + len(history) * 100_000
+            history.extend((muse_event(at), chat_event("sí", at + 60_000)))
+            result, did = send({"steps": [{"do": "click", "x": 350, "y": 97}], "reason": "lo mismo"})
+            self.assertEqual((result["ok"], did), (False, []))
+            result, did = send({**wipe, "reason": "y otra más"})
+            self.assertEqual((result["ok"], did), (True, [("left", True), ("left", False)]), result)
 
     def test_the_brake_looks_close_first_and_at_the_whole_window_only_if_needed(self):
         from musewin import press_brake
@@ -2682,6 +2704,118 @@ class ChatNewsTest(unittest.TestCase):
         self.assertTrue(text.endswith("…"))
 
 
+class MusePictureTest(unittest.TestCase):
+    """La cara del Muse del dueño, para el cursor: se pide como los aparatos de Meta y nunca estorba."""
+
+    URL = "/api/gadget/identity/avatar?asset=still&appearance="
+
+    class Session:
+        """Una conexión de mentira con las piezas del SDK que usa ``_fetch``."""
+
+        def __init__(self, replies: dict) -> None:
+            self.registered = asyncio.Event()
+            self.registered.set()
+            self._requests, self.asked, self.reset = {}, [], []
+            self.replies, self._transport, self.next = replies, self, 0
+
+        def _http_headers(self, headers=()):
+            return list(headers)
+
+        def encrypt_http_request(self, method, path, body, service="daemon", headers=None):
+            self.next += 1
+            self.asked.append((method, service, path))
+            return mock.Mock(stream_id=self.next, path=path)
+
+        def encrypt_reset(self, stream_id, service="daemon", reason=""):
+            self.reset.append(stream_id)
+            return mock.Mock(stream_id=stream_id, path=None)
+
+        async def _send_encrypted(self, encrypt, *, check=None):
+            sent = encrypt()
+            if sent.path is None:
+                return
+            reply = self.replies.get(sent.path, (404, b""))
+            status, body = reply.pop(0) if isinstance(reply, list) else reply
+            if status is None:
+                return                                  # no contesta nunca
+            def frame(kind, **value):
+                return mock.Mock(kind=kind, value=mock.Mock(**value))
+            half = len(body) // 2
+            request = self._requests[sent.stream_id]
+            request.on_frame(frame("response", status=status, headers=[], body=body[:half], end_body=False))
+            request.on_frame(frame("body_chunk", data=body[half:], end_body=True))
+
+    def identity(self, **avatar) -> bytes:
+        return json.dumps({"ok": True, "result": {"muse_name": "x", "updated_ms": 5, "avatar": avatar or None}}).encode()
+
+    def test_which_file_is_asked_for(self) -> None:
+        from musewin import muse_picture as mp
+        both = {"light": self.URL + "light", "dark": self.URL + "dark"}
+        found = mp.parse(self.identity(image=both, still_renditions={"sizes": [64, 512, 256], "formats": ["webp", "png"]}))
+        self.assertEqual(found, mp.Source(self.URL + "light&size=256&format=png", "5"))
+        self.assertTrue(mp.parse(self.identity(image=both, still_renditions={"sizes": [64], "formats": ["webp"]}))
+                        .path.endswith("&size=64&format=webp"))
+        self.assertEqual(mp.parse(self.identity(image={"dark": self.URL + "dark"})).path, self.URL + "dark")
+        self.assertIsNone(mp.parse(self.identity()))
+        clips = {"idle": {"light": self.URL + "i"}, "working": {"dark": self.URL + "w"}}
+        self.assertEqual(mp.parse(self.identity(image=both, video_variants=clips)).clips,
+                         (("working", self.URL + "w"), ("idle", self.URL + "i")))
+        for odd in ([], {"idle": "x", "working": {"light": "https://ejemplo.test/v.mp4"}}, None):
+            self.assertEqual(mp.parse(self.identity(image=both, video_variants=odd)).clips, ())
+        # Solo direcciones de ahí, nunca otra cosa que diga la respuesta.
+        for bad in ("https://ejemplo.test/a.png", "/api/gadget/me", self.URL + "a b", self.URL + "x" * 600, "", 3, None):
+            with self.assertRaises(ValueError):
+                mp.parse(self.identity(image={"light": bad}))
+        for body in (b"[]", b"{}", b"no", json.dumps({"ok": False}).encode(), b" " * 9000):
+            with self.assertRaises(ValueError):
+                mp.parse(body)
+
+    def follow(self, session, picture=None, vm="vm1") -> list[dict]:
+        from musewin import muse_picture as mp
+        told: list[dict] = []
+        picture = picture or mp.MusePicture()
+
+        async def run() -> None:
+            task = asyncio.ensure_future(picture.follow(session, vm, told.append))
+            await asyncio.sleep(0.05)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+        asyncio.run(run())
+        self.assertEqual(session._requests, {})
+        return told
+
+    def test_the_picture_and_then_the_animation_reach_the_app_once(self) -> None:
+        from musewin import muse_picture as mp
+        identity = self.identity(image={"light": self.URL + "light"}, video_variants={"working": {"light": self.URL + "w"}})
+        replies = {mp.IDENTITY_PATH: (200, identity), self.URL + "light": (200, b"\x89PNG"), self.URL + "w": (200, b"mp4!")}
+        picture = mp.MusePicture()
+        session = self.Session(replies)
+        told = self.follow(session, picture)
+        self.assertEqual(told, [{"event": "muse_picture", "image": base64.b64encode(b"\x89PNG").decode()},
+                                {"event": "muse_clip", "name": "working", "video": base64.b64encode(b"mp4!").decode()}])
+        self.assertEqual({service for _, service, _ in session.asked}, {"gadget"})
+        # Al reconectar no se baja otra vez; con otro Muse, la cara de antes se quita primero.
+        again = self.Session(replies)
+        self.assertEqual(self.follow(again, picture), [])
+        self.assertEqual(len(again.asked), 1)
+        self.assertEqual(self.follow(self.Session(replies), picture, vm="vm2")[0], {"event": "muse_picture", "image": ""})
+
+    def test_without_a_picture_nothing_breaks(self) -> None:
+        from musewin import muse_picture as mp
+        identity = self.identity(image={"light": self.URL + "light"}, video_variants={"working": {"light": self.URL + "w"}})
+        self.assertEqual(self.follow(self.Session({mp.IDENTITY_PATH: (403, b"no")})), [])
+        self.assertEqual(self.follow(self.Session({mp.IDENTITY_PATH: (200, b"raro")})), [])
+        self.assertEqual(self.follow(self.Session({mp.IDENTITY_PATH: (200, identity)})), [])
+        only = self.follow(self.Session({mp.IDENTITY_PATH: (200, identity), self.URL + "light": (200, b"img")}))
+        self.assertEqual([message["event"] for message in only], ["muse_picture"])      # la animación falló: queda la fija
+        with mock.patch.object(mp, "MAX_PICTURE_BYTES", 2):
+            self.assertEqual(self.follow(self.Session({mp.IDENTITY_PATH: (200, identity), self.URL + "light": (200, b"img")})), [])
+        silent = self.Session({mp.IDENTITY_PATH: (None, b"")})
+        self.assertEqual(self.follow(silent), [])
+        self.assertEqual(silent.reset, [1])                     # la petición a medias se cancela
+
+
 class ChatWatchTest(unittest.TestCase):
     """La escucha del chat aguanta que Muse la corte."""
 
@@ -3862,6 +3996,57 @@ class PresenceTest(unittest.TestCase):
         self.assertNotIn("program_in_front", self.state(detail=True, front=None))
         # El lector de verdad no tiene por dónde dar el título de la ventana.
         self.assertNotIn("GetWindowText", Path(presence.__file__).read_text(encoding="utf-8"))
+
+    def test_muse_is_told_where_the_owner_writes_from(self) -> None:
+        from musewin.writing_from import MEANS, WritingFrom
+        clock, idle = [100.0], [2.0]
+        base = 1_700_000_000_000
+        writing = WritingFrom(IDENTITY.node_id, lambda: idle[0], lambda: clock[0], lambda: base)
+        at = iter(range(base, base + 1000))
+
+        def wrote(**fields) -> str:
+            writing.take(chat_event("hola", next(at), **{"app": "hatch-web", **fields}))
+            return writing.place()
+
+        self.assertEqual((writing.place(), writing.news()), ("", ""))
+        self.assertEqual(wrote(), "web")                        # el chat de la app no está delante
+        writing.chat_open(True)
+        self.assertEqual(wrote(), "this_pc")
+        self.assertEqual(wrote(app="4331325740476680"), "muse_app")
+        self.assertEqual(wrote(), "this_pc")
+        for nobody in ({"app": None}, {"device": IDENTITY.node_id}, {"context": {"device": "mcu-wearable"}},
+                       {"is_thread": True}):
+            writing.news()
+            wrote(**nobody)                                     # este PC, una llamada o un hilo: no dice nada nuevo
+            self.assertEqual((writing.place(), writing.news()), ("this_pc", ""), nobody)
+        idle[0] = 300.0
+        self.assertEqual(wrote(), "web")                        # el chat está delante, pero aquí no teclea nadie
+        idle[0] = 1.0
+        writing.chat_open(False)
+        self.assertEqual(wrote(), "this_pc")                    # lo mandó y cambió de ventana
+        clock[0] += 10
+        self.assertEqual(wrote(), "web")
+        writing.chat_open(True)
+        writing.take(chat_event("viejo", base - 600_000, app="hatch-web"))
+        self.assertEqual(writing.place(), "web")                # lo de antes de conectar no cuenta
+
+        folder = Path(tempfile.mkdtemp(prefix="musewin-writing-"))
+        chosen = Permissions(folder / "permissions.json")
+        service = WindowsService(identity=IDENTITY, executor=WindowsExecutor(), display_name="PC",
+                                 approver=Approver(Asker(Decision.DENY), permissions=chosen),
+                                 activity=ActivityLog(folder / "activity.jsonl"),
+                                 presence_reader=FakeReader(), writing=writing)
+        self.assertEqual(wrote(), "this_pc")
+        first = service.run_command("device.help", {})["payload"]
+        self.assertEqual(first["owner_writes_from"], MEANS["this_pc"])
+        self.assertNotIn("owner_writes_from", service.run_command("device.help", {})["payload"])    # una vez por mensaje
+        told = service.run_command("device.presence", {})["payload"]
+        self.assertEqual((told["writing_from"], told["writing_from_means"]), ("this_pc", MEANS["this_pc"]))
+        chosen.set("device.presence", "deny")
+        wrote()
+        self.assertNotIn("owner_writes_from", service.run_command("device.help", {})["payload"])    # el dueño lo apagó
+        self.assertNotIn("hola", (folder / "activity.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(self.state()["writing_from"], "unknown")
 
     def test_when_windows_cannot_tell(self) -> None:
         unknown = presence.answer(FakeReader(idle=None, locked=None, quns=None, front=None), True)

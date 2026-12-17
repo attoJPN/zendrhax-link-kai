@@ -123,7 +123,8 @@ es cuánto puede hacer sin que lo veas antes.
   que envía un mensaje. También puedes apagarlo.
 - **Cada proyecto puede tener sus permisos:** trabajar sin preguntar en uno,
   solo leer en otro, no entrar en un tercero.
-- **Un borde verde rodea la pantalla** mientras Muse la mira o usa el ratón y
+- **Un borde verde que late rodea la pantalla, y Muse tiene su propio cursor**,
+  con su mascota al lado si tu Muse la comparte, mientras la mira o usa el ratón y
   el teclado con las herramientas de la app. Un script o un programa que Muse
   abra con un comando podría usar la pantalla sin encenderlo.
 - **Lo que la app no promete.** Ese freno lee el texto del comando: para
@@ -209,7 +210,8 @@ Sobre el Linux y tu Bluetooth:
 |---|---|
 | ![Conexión: el asistente de vinculación y sus pasos](media/capturas/00-primeros-pasos.png) | ![El asistente espera a que añadas el dispositivo desde la app de Muse](media/capturas/00b-vincular-movil.png) |
 
-Después la app vive junto al reloj, arranca con Windows si quieres y se
+Después la app vive junto al reloj (y, si quieres, como una mascota suelta en el
+escritorio), arranca con Windows si quieres y se
 actualiza desde Configuración cuando pulsas el botón.
 
 **Si no conecta**, abre **Diagnóstico** en la app. Revisa el token, la

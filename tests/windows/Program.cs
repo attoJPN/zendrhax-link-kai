@@ -402,6 +402,65 @@ foreach (var corner in new[] { new Box(0, 0, 20, 20), new Box(1900, 0, 20, 20), 
 Check(PointMark.Frame(-10, 1) == 0 && PointMark.Frame(2, 1) == 1 && PointMark.Frame(100, 1) == 0, "el recuadro está hueco y no tapa lo señalado");
 Check(PointMark.Distance(50, 50, 0, 0, 100, 100, 10) < 0 && PointMark.Distance(110, 50, 0, 0, 100, 100, 10) == 10, "la distancia al filo se mide bien");
 
+// El cursor de Muse: solo se mueve mientras usa la pantalla, y su mascota llega aparte.
+var went = new List<(int, int, bool)>();
+var faces = new List<int>();
+engine.CursorMoved += (x, y, press) => went.Add((x, y, press));
+engine.PictureChanged += image => faces.Add(image.Length);
+engine.ClipArrived += (name, clip) => faces.Add(name == "idle" ? -clip.Length : 99);
+engine.Handle("""{"event":"cursor","x":5,"y":6,"press":false}""");
+Check(went.Count == 0, "sin Muse en la pantalla no hay cursor");
+engine.Handle("""{"event":"screen_use","active":true}""");
+engine.Handle("""{"event":"cursor","x":5,"y":-6,"press":true}""");
+engine.Handle("""{"event":"cursor","x":"5","y":6}""");
+Check(went.Count == 1 && went[0] == (5, -6, true), "el cursor va adonde dice el motor, y un aviso raro no lo mueve");
+engine.Handle("""{"event":"screen_use","active":false}""");
+engine.Handle("""{"event":"muse_picture","image":"AAEC"}""");
+engine.Handle("""{"event":"muse_clip","name":"idle","video":"AAECAw=="}""");
+engine.Handle("""{"event":"muse_clip","video":""}""");
+engine.Handle("""{"event":"muse_picture","image":"%%"}""");
+engine.Handle("""{"event":"muse_picture","image":""}""");
+Check(faces.SequenceEqual([3, -4, 0]), "llegan la imagen y la animación; lo que no se entiende se ignora y vacía la quita");
+
+byte[] Picture(int side, (byte, byte, byte) back, Func<int, int, (byte, byte, byte)?> paint)
+{
+    var made = new byte[side * side * 4];
+    for (var at = 0; at < side * side; at++)
+    {
+        var (red, green, blue) = paint(at % side, at / side) ?? back;
+        (made[at * 4], made[at * 4 + 1], made[at * 4 + 2], made[at * 4 + 3]) = (blue, green, red, 255);
+    }
+    return made;
+}
+uint Alpha(Sprite sprite, int x, int y) => (uint)sprite.Pixels[y * sprite.Width + x] >> 24;
+(byte, byte, byte)? Pet(int x, int y) => x is >= 18 and <= 21 && y is >= 18 and <= 21 ? ((byte)255, (byte)255, (byte)255)
+    : x is >= 10 and < 30 && y is >= 10 and < 30 ? ((byte)250, (byte)140, (byte)40) : null;
+var cut = CursorArt.Figure(Picture(40, (255, 255, 255), Pet), 40, 40);
+Check(Alpha(cut, 0, 0) == 0 && Alpha(cut, 15, 15) == 255 && Alpha(cut, 20, 20) == 255, "se quita el fondo blanco, y no lo blanco de dentro");
+var night = CursorArt.Figure(Picture(40, (4, 4, 6), Pet), 40, 40);
+Check(Alpha(night, 0, 0) == 0 && Alpha(night, 15, 15) == 255, "y el fondo negro");
+var photo = CursorArt.Figure(Picture(40, (30, 120, 200), Pet), 40, 40);
+Check(Alpha(photo, 0, 0) == 0 && Alpha(photo, 20, 2) == 255, "con un fondo que no es liso, se queda en un círculo");
+var moved = CursorArt.Figure(Picture(40, (255, 255, 255), (x, y) => Pet(x, y - 4)), 40, 40);
+var walk = CursorArt.Fit([cut, moved], 48);
+Check(walk.Length == 2 && walk[0].Height == 48 && walk[0].Width == 40 && walk[1].Width == 40, "todos los cuadros se recortan igual, para que no baile");
+Check(CursorArt.Fit([CursorArt.Figure(Picture(40, (255, 255, 255), (_, _) => null), 40, 40)], 48).Length == 0 && CursorArt.Fit([], 48).Length == 0,
+    "si no queda figura, sale solo la flecha");
+foreach (var (pointX, pointY) in new[] { (500, 500), (1915, 500), (500, 1075), (1915, 1075) })
+{
+    var (toLeft, upward) = CursorArt.Side(pointX, pointY, 1920, 1080, 1);
+    var (art, tipX, tipY) = CursorArt.Compose(new(52, 52, [.. Enumerable.Repeat(unchecked((int)0xFFFA8C28), 52 * 52)]), 1, toLeft, upward);
+    Check(pointX - tipX + (toLeft ? 0 : art.Width) <= 1920 && pointY - tipY + (upward ? 0 : art.Height) <= 1080,
+        $"la mascota no se sale de la pantalla en {pointX},{pointY}");
+    Check(Alpha(art, tipX + 2, tipY + 6) == 255 && (art.Pixels[(tipY + 6) * art.Width + tipX + 2] & 0xFFFFFF) == 0x26E8A0, "la flecha señala el punto");
+}
+var (bare, _, _) = CursorArt.Compose(null, 1.5, false, false);
+Check(bare.Width < 60 && bare.Height < 62, "sin mascota, solo la flecha");
+Box[] two = [new(0, 0, 1920, 1040), new(1920, 0, 1280, 720)];
+Check(CursorArt.Inside(300, 200, 112, 112, two) == (300, 200), "la mascota se queda donde la dejó el dueño");
+Check(CursorArt.Inside(5000, 900, 112, 112, two) == (3088, 608), "si esa pantalla ya no está, va a la más cercana, entera");
+Check(CursorArt.Inside(-40, 1030, 112, 112, two) == (0, 928), "y no se queda medio fuera");
+
 // Las apps que se pueden excluir: las abiertas y las del menú Inicio, con su .exe en minúsculas.
 var installed = MuseWindows.AppCatalog.Installed();
 Check(installed.Count > 0 && installed.All(a => a.Exe.EndsWith(".exe") && a.Exe == a.Exe.ToLowerInvariant()), "las instaladas salen del menú Inicio con su .exe");

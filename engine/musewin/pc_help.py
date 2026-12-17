@@ -508,7 +508,8 @@ def _overview(state: State) -> str:
     lines.append("- Whether the owner is at the PC (device.presence): " + (
         "turned off by the owner" if not presence else
         "on, including the name of the program in front" if state.modes.get("presence.app") == modes.ALLOW else
-        "on (here, away, locked or busy with something full screen; not what they are doing)"))
+        "on (here, away, locked or busy with something full screen; not what they are doing)")
+        + ("; it also says whether their last message was typed in the app on this PC" if presence else ""))
     lines.append("- Keeping this PC awake while you work: " + (
         "on (it does not go to sleep while a command of yours runs, for 10 minutes after your last one, "
         "or while a session of yours has a job running, up to 3 hours; not on low battery; closing the "

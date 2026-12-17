@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import logging
 import os
 import threading
 import time
@@ -30,6 +31,8 @@ from dataclasses import dataclass, replace
 from typing import Callable, NamedTuple
 
 from musewin import clipboard, press_brake, screen, vaults
+
+log = logging.getLogger(__name__)
 
 MAX_STEPS = 20
 MAX_TEXT_CHARS = 2000
@@ -690,6 +693,17 @@ def _typing_into(desktop: "Desktop", destination: int, index: int) -> None:
 halted: Callable[[], bool] = lambda: False     # noqa: E731
 
 
+# Dónde actúa Muse, para el cursor que dibuja la app (``MuseCursor.cs``): lo pone el servicio. Solo se cuenta.
+shown: Callable[[int, int, bool], None] = lambda x, y, press: None     # noqa: E731
+
+
+def _tell(point: tuple[int, int], press: bool = False) -> None:
+    try:
+        shown(*point, press)
+    except Exception:       # es un adorno: el clic sigue
+        log.exception("the app could not be told where Muse is pointing")
+
+
 def _owner_check(desktop: "Desktop", last: tuple[int, int], index: int, total: int) -> None:
     if halted():
         raise Stopped(f"the owner paused Zendrhax Link, so this stopped before step {index} of {total}")
@@ -721,6 +735,7 @@ def _wait(desktop: "Desktop", seconds: float, last: tuple[int, int], index: int,
 
 def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[int, int] | None, check=None) -> None:
     pause = desktop.pause
+    _tell(point)
     desktop.move(*point)
     time.sleep(pause / 3)
     if check is not None:
@@ -731,6 +746,7 @@ def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[in
             _guard(desktop.at(*end), 0)
     if step.do in ("click", "double_click", "right_click"):
         button = "right" if step.do == "right_click" else "left"
+        _tell(point, press=True)
         for _ in range(2 if step.do == "double_click" else 1):
             desktop.button(button, True)
             time.sleep(pause / 5)
@@ -739,7 +755,9 @@ def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[in
     elif step.do == "scroll":
         desktop.wheel(step.amount)
     elif step.do == "drag":
+        _tell(point, press=True)
         desktop.button("left", True)
+        _tell(end)
         try:
             for part in range(1, 11):
                 time.sleep(pause / 10)
@@ -916,6 +934,10 @@ class Desktop:
 
         def visit(window, _data) -> int:
             if not user32.IsWindowVisible(window) or user32.IsIconic(window) or screen.cloaked(window):
+                return 1
+            # El borde, el cursor de Muse y la mascota no salen en las fotos: no hay nada que tapar ahí.
+            hidden = wintypes.DWORD(0)
+            if user32.GetWindowDisplayAffinity(ctypes.c_void_p(window), ctypes.byref(hidden)) and hidden.value == 0x11:
                 return 1
             area = screen.frame(user32, window)
             if area[2] <= area[0] or area[3] <= area[1]:

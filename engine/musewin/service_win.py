@@ -33,13 +33,13 @@ from musegadget.link_client import Outcome, acknowledgement
 from musegadget.muse_turn import Reply, _bare_message_id, _update_reply
 from musegadget.service import Service
 
-from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects
+from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects, writing_from
 from musewin import approvals, exclusions, local_paths, screen_text, vaults, write_view
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, elevated, notices, own_files, pair_assistant, pause, profiles, senses
-from musewin import pointing, press_brake, project_access, screen_use, secret_store, sessions, text_files, watches, window_watch
+from musewin import muse_picture, pointing, press_brake, project_access, screen_use, secret_store, sessions, text_files, watches, window_watch
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -218,11 +218,13 @@ class WindowsService(Service):
     app_update: app_update.AppUpdate | None = None
     projects: projects.Projects | None = None
     presence_reader: presence.Reader = field(default_factory=presence.Reader)
+    writing: writing_from.WritingFrom | None = None     # desde dónde escribe el dueño; sin app no se sabe
     awake: awake.Awake | None = None
     # El freno del dueño: en pausa no se ejecuta nada de lo que pida Muse.
     pause: pause.Pause | None = None
     # Avisa a la app de cuándo Muse usa la pantalla, para que lo marque con un borde.
     screen_use: screen_use.ScreenUse = field(default_factory=lambda: screen_use.ScreenUse(None))
+    picture: muse_picture.MusePicture = field(default_factory=muse_picture.MusePicture)
     # Para volver a registrarse cuando cambian las herramientas MCP (``register_again``).
     _again: object = field(default=None, repr=False)
     _loop: object = field(default=None, repr=False)
@@ -287,13 +289,24 @@ class WindowsService(Service):
         with self._run_lock:
             self._running += 1
         try:
-            return self._run_command(name, params, timeout_ms)
+            return self._say_where(name, self._run_command(name, params, timeout_ms))
         finally:
             with self._run_lock:
                 self._running -= 1
                 self._last_run = time.monotonic()
             if keeper is not None:
                 keeper.end()
+
+    def _say_where(self, name: str, result: dict) -> dict:
+        """Con lo primero que Muse pide tras cada mensaje del dueño, va desde dónde lo escribió."""
+        payload = result.get("payload") if isinstance(result, dict) else None
+        if self.writing is None or not isinstance(payload, dict) or (
+                self.approver is not None and self.approver.modes().get(presence.COMMAND) == modes.DENY):
+            return result
+        where = self.writing.news()
+        if where and name != presence.COMMAND:
+            payload["owner_writes_from"] = where
+        return result
 
     # Los números de los controles pertenecen a una sola lectura, incluso durante el diálogo.
     _screen_lock: object = field(default_factory=threading.Lock, repr=False)
@@ -339,7 +352,8 @@ class WindowsService(Service):
                 decision, result = Decision.OFF, error(_REFUSALS[Decision.OFF])
             else:
                 decision = Decision.AUTO
-                result = presence.answer(self.presence_reader, current.get(presence.DETAIL) == modes.ALLOW)
+                result = presence.answer(self.presence_reader, current.get(presence.DETAIL) == modes.ALLOW,
+                                         self.writing.place() if self.writing is not None else "")
             if self.activity is not None:
                 self.activity.record(name, params, decision, result, int((time.monotonic() - started) * 1000))
             return result
@@ -592,6 +606,8 @@ class WindowsService(Service):
                         for row in rows or [] if isinstance(row, dict)]
 
             self.chat_approvals.recent = lambda: asyncio.run_coroutine_threadsafe(history(), loop).result(10)
+        painter = (asyncio.ensure_future(self.picture.follow(session, str(vm.get("vm_id") or ""), self.on_status))
+                   if self.on_status is not None else None)
         # Sin app a la que avisar, no hace falta escuchar el chat.
         watcher = asyncio.ensure_future(self._watch_chat(session) if self.on_status is not None else asyncio.sleep(0))
         # La sesión acaba al parar el motor o cuando hay que registrarse otra vez (herramientas MCP nuevas).
@@ -631,7 +647,9 @@ class WindowsService(Service):
                 self.chat_approvals.recent = None
             announcer.cancel()
             watcher.cancel()
-            await asyncio.gather(watcher, return_exceptions=True)
+            if painter is not None:
+                painter.cancel()
+            await asyncio.gather(watcher, *([painter] if painter is not None else []), return_exceptions=True)
             self._status("disconnected")
 
     async def _announce(self, session) -> None:
@@ -670,6 +688,8 @@ class WindowsService(Service):
                         log.info("chat messages: first %r event, fields %s", name, fields)
                     if self.chat_approvals is not None:
                         self.chat_approvals.take(event)
+                    if self.writing is not None:
+                        self.writing.take(event)
                     text = news.take(event)
                     if text and self.on_status is not None:
                         log.info("chat messages: Muse wrote %d characters; the app is told", len(text))
@@ -984,6 +1004,8 @@ def run(app: bool = False) -> int:
     # El freno del dueño: se guarda aparte de los permisos y sobrevive a los reinicios.
     brake = pause.Pause(config.state_dir().parent / "paused.json")
     desktop_input.halted = lambda: brake.active     # corta los pasos de pantalla que estén a medias
+    if link is not None:        # por dónde va Muse, para el cursor que dibuja la app
+        desktop_input.shown = lambda x, y, press: link.send({"event": "cursor", "x": x, "y": y, "press": press})
     mcp_servers.halted = lambda: brake.active       # y la espera de una herramienta MCP
     elevated.halted = lambda: brake.active          # y un comando de administrador, también esperando el aviso
 
@@ -1103,6 +1125,7 @@ def run(app: bool = False) -> int:
             sdk_token=sdk_token,
             approver=approver,
             chat_approvals=chat,
+            writing=writing_from.WritingFrom(identity.node_id, presence.Reader().idle_s) if link is not None else None,
             activity=history,
             on_status=send,
             app_update=update,
@@ -1278,6 +1301,9 @@ def run(app: bool = False) -> int:
                     # Lo pide el dueño desde Diagnóstico. En un hilo: mirar la red y WSL tarda unos segundos.
                     threading.Thread(target=lambda: link.send(doctor.run()),
                                      name="musewin-diagnosis", daemon=True).start()
+                elif message.get("op") == "chat_open":
+                    if service.writing is not None:
+                        service.writing.chat_open(message.get("open") is True)
                 elif message.get("op") == "app_version":
                     if update.set(message.get("installed"), message.get("available")):
                         log.info("the app is version %s; newer version published: %s",

@@ -7,7 +7,7 @@ import hashlib
 import os
 import time
 
-from musewin import desktop_input as di, screen_text
+from musewin import desktop_input as di, screen, screen_text
 
 TASK_SECONDS = 180
 TASK_STEPS = 10
@@ -48,6 +48,10 @@ def run_direct(step, window, desktop, run):
     info, mark = target(step, window, desktop)
     if desktop.escape_held():
         raise di.Stopped("the owner is holding Esc")
+    with screen._RealPixels():      # el ratón del dueño no se mueve; el cursor de Muse sí va hasta el control
+        left, top = desktop.origin(info.handle)
+    spot = (left + mark.x, top + mark.y)
+    di._tell(spot)
     signature = "\t".join((mark.identity, mark.kind, mark.name, mark.value, mark.marks.replace("f", "")))
     command = screen_text._command("-Handles", str(info.handle), "-TargetPid", str(info.pid), "-Act", step.do)
     data, _, code, late = run(command, os.environ.get("SystemRoot", r"C:\Windows"), 10,
@@ -61,6 +65,7 @@ def run_direct(step, window, desktop, run):
         raise di.InputError("Control does not support this operation. No click was sent.")
     if state == b"changed":
         raise di.InputError("Control changed. Nothing sent. Read the window again.")
+    di._tell(spot, press=True)
     return info, mark
 
 

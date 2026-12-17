@@ -725,6 +725,15 @@ public sealed class EngineClient
 
     public event Action? MarkChanged;
 
+    /// <summary>Dónde va a actuar Muse, en píxeles de la pantalla, y si pulsa ahí.</summary>
+    public event Action<int, int, bool>? CursorMoved;
+
+    /// <summary>La imagen del Muse del dueño, tal como llega; vacía si ya no la hay.</summary>
+    public event Action<byte[]>? PictureChanged;
+
+    /// <summary>Una de sus animaciones, en MP4: "working" (trabajando) o "idle" (en reposo). Llegan después de la imagen.</summary>
+    public event Action<string, byte[]>? ClipArrived;
+
     /// <summary>Pone o quita la pausa general. El cambio vale cuando el motor lo confirma.</summary>
     public void SetPaused(bool paused) => Send(new { op = "set_pause", paused });
 
@@ -907,6 +916,10 @@ public sealed class EngineClient
         timer.Start();
     }
 
+    private static byte[]? Bytes(JsonElement message, string name) =>
+        message.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+        && value.TryGetBytesFromBase64(out var bytes) ? bytes : null;
+
     internal void Handle(string line)
     {
         JsonDocument document;
@@ -929,6 +942,7 @@ public sealed class EngineClient
             {
                 case "hello":
                     TellVersion();      // cada motor que arranca vuelve a saber qué versión hay
+                    Send(new { op = "chat_open", open = _chatOpen });
                     NodeId = ActivityEntry.Text(message, "node_id");
                     Shell = ActivityEntry.Text(message, "shell");
                     var paired = message.TryGetProperty("paired", out var value) && value.ValueKind == JsonValueKind.True;
@@ -1192,6 +1206,26 @@ public sealed class EngineClient
                         Mark = null;
                     }
                     MarkChanged?.Invoke();
+                    break;
+                case "cursor":
+                    if (ScreenInUse && !Paused && message.TryGetProperty("x", out var across) && across.ValueKind == JsonValueKind.Number
+                        && across.TryGetInt32(out var x) && message.TryGetProperty("y", out var down)
+                        && down.ValueKind == JsonValueKind.Number && down.TryGetInt32(out var y))
+                    {
+                        CursorMoved?.Invoke(x, y, Flag(message, "press"));
+                    }
+                    break;
+                case "muse_picture":
+                    if (Bytes(message, "image") is { } image)
+                    {
+                        PictureChanged?.Invoke(image);
+                    }
+                    break;
+                case "muse_clip":
+                    if (Bytes(message, "video") is { Length: > 0 } video)
+                    {
+                        ClipArrived?.Invoke(ActivityEntry.Text(message, "name"), video);
+                    }
                     break;
                 case "awake":
                     KeepingAwake = Flag(message, "holding");
@@ -1475,6 +1509,16 @@ public sealed class EngineClient
     {
         if (_failedProfile is { } profile) SetProfile(profile);
         else if (_failedChange is { } change) SetPermission(change.Command, change.Mode);
+    }
+
+    private bool _chatOpen;
+
+    /// <summary>El chat está a la vista y delante, o deja de estarlo: así Muse sabe si se le escribe desde este PC.</summary>
+    public void TellChatOpen(bool open)
+    {
+        if (open == _chatOpen) return;
+        _chatOpen = open;
+        Send(new { op = "chat_open", open });
     }
 
     /// <summary>Le dice al motor qué versión hay instalada y si hay una más nueva, para que Muse lo sepa.</summary>

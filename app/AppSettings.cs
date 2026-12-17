@@ -16,6 +16,9 @@ public static class AppSettings
     private static string _theme = "system";
     private static bool _checkUpdates = true;
     private static string _notifiedVersion = "";
+    private static bool _mascot;
+    private static string _mascotSize = "medium";
+    private static int? _mascotLeft, _mascotTop;
 
     /// <summary>Lo que Windows ejecuta al iniciar sesión: la app, directa a la bandeja.</summary>
     private static string StartupCommand => $"\"{Environment.ProcessPath}\" --tray";
@@ -55,6 +58,20 @@ public static class AppSettings
                 notified.ValueKind is JsonValueKind.String)
             {
                 _notifiedVersion = notified.GetString()!;
+            }
+            if (saved.TryGetProperty("mascot", out var mascot) && mascot.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                _mascot = mascot.GetBoolean();
+            }
+            if (saved.TryGetProperty("mascot_size", out var size) && size.ValueKind == JsonValueKind.String &&
+                size.GetString() is "small" or "medium" or "large")
+            {
+                _mascotSize = size.GetString()!;
+            }
+            if (saved.TryGetProperty("mascot_left", out var left) && left.ValueKind == JsonValueKind.Number && left.TryGetInt32(out var x) &&
+                saved.TryGetProperty("mascot_top", out var top) && top.ValueKind == JsonValueKind.Number && top.TryGetInt32(out var y))
+            {
+                (_mascotLeft, _mascotTop) = (x, y);
             }
         }
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
@@ -180,6 +197,46 @@ public static class AppSettings
         }
     }
 
+    /// <summary>La mascota suelta en el escritorio cuando la ventana no está a la vista.</summary>
+    public static bool Mascot
+    {
+        get => _mascot;
+        set
+        {
+            _mascot = value;
+            Save();
+            MascotChanged?.Invoke();
+        }
+    }
+
+    /// <summary>"small", "medium" o "large".</summary>
+    public static string MascotSize
+    {
+        get => _mascotSize;
+        set
+        {
+            _mascotSize = value;
+            Save();
+            MascotChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Lo que mide, en píxeles a escala 100 %.</summary>
+    public static int MascotPixels => _mascotSize switch { "small" => 72, "large" => 168, _ => 112 };
+
+    public static event Action? MascotChanged;
+
+    /// <summary>Dónde la dejó el dueño; null si nunca la movió.</summary>
+    public static (int? Left, int? Top) MascotPlace
+    {
+        get => (_mascotLeft, _mascotTop);
+        set
+        {
+            (_mascotLeft, _mascotTop) = value;
+            Save();
+        }
+    }
+
     private static void Save()
     {
         try
@@ -188,6 +245,7 @@ public static class AppSettings
             {
                 keep_in_tray = _keepInTray, notify_messages = _notifyMessages, language = _language, theme = _theme,
                 check_updates = _checkUpdates, notified_version = _notifiedVersion,
+                mascot = _mascot, mascot_size = _mascotSize, mascot_left = _mascotLeft, mascot_top = _mascotTop,
             }));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

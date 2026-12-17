@@ -53,6 +53,9 @@ public sealed partial class MainWindow : Window
         Shell.ActualThemeChanged += (_, _) => UpdateThemeButton();
         UpdateThemeButton();
         AppWindow.Closing += OnClosing;
+        // Al avisar, Windows aún puede dar por delante la ventana de antes: se mira justo después.
+        Activated += (_, _) => DispatcherQueue.TryEnqueue(TellChat);
+        AppWindow.Changed += (_, change) => { if (change.DidVisibilityChange) TellChat(); };
 
         HomePage.Initialize(engine);
         HomePage.PageRequested += Show;
@@ -208,6 +211,8 @@ public sealed partial class MainWindow : Window
     public bool ChatInFront =>
         AppWindow.IsVisible && ReferenceEquals(Nav.SelectedItem, ChatItem) &&
         Win32.GetForegroundWindow() == Win32.Handle(this);
+
+    private void TellChat() => _engine.TellChatOpen(ChatInFront);
 
     /// <summary>True si el usuario tiene Configuración a la vista.</summary>
     public bool SettingsInFront =>
@@ -380,6 +385,7 @@ public sealed partial class MainWindow : Window
     private void OnSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         var page = (args.SelectedItem as NavigationViewItem)?.Tag as string ?? "chat";
+        TellChat();
         HomePage.Visibility = ShowIf(page == "home");
         WebHost.Visibility = ShowIf(page == "chat");
         ActivityPage.Visibility = ShowIf(page == "activity");

@@ -5,7 +5,8 @@ ejecutar nada:
 
 - cuánto hace que nadie toca el teclado ni el ratón,
 - si la sesión está bloqueada,
-- si hay algo a pantalla completa (un juego, una película, una presentación).
+- si hay algo a pantalla completa (un juego, una película, una presentación),
+- desde dónde escribió su último mensaje a Muse (``writing_from``).
 
 Con eso Muse no abre ventanas en medio de una partida, no pregunta en el PC a
 quien lleva dos horas fuera y no mueve el ratón mientras el dueño lo usa.
@@ -25,6 +26,8 @@ from ctypes import wintypes
 
 from musegadget.executor import error, ok
 
+from musewin import writing_from
+
 log = logging.getLogger(__name__)
 
 COMMAND = "device.presence"
@@ -33,7 +36,10 @@ AWAY_S = 300                        # sin tocar nada este tiempo, se da al dueñ
 
 SPEC = {
     "description": (
-        "Whether the owner is at this PC right now: how long since the keyboard or mouse was "
+        "Where the owner is writing to you from, and whether they are at this PC right now. The app on this "
+        "PC shows your chat as a web page, so a message marked as from the web may have been typed right "
+        "here: `writing_from` says so. Call it, without mentioning it, before you assume they are on "
+        "another device or ask which computer they mean. It also says how long since the keyboard or mouse was "
         "touched, whether the session is locked, and whether something is full screen (a game, a "
         "film, a presentation). Never asks the owner and changes nothing. Call it before you open "
         "a window, use the mouse or keyboard, or need an answer at the PC: if they are busy or "
@@ -168,8 +174,9 @@ def _ago(seconds: float) -> str:
     return f"{seconds / 3600:.1f} hours"
 
 
-def answer(reader: Reader, detail: bool) -> dict:
-    """El resultado de ``device.presence``. ``detail``: el dueño deja decir qué programa hay delante. Nunca lanza."""
+def answer(reader: Reader, detail: bool, place: str = "") -> dict:
+    """El resultado de ``device.presence``. ``detail``: el dueño deja decir qué programa hay delante. ``place``: desde
+    dónde escribió (``writing_from``), si se sabe. Nunca lanza."""
     try:
         idle = reader.idle_s()
         locked = reader.locked()
@@ -204,6 +211,9 @@ def answer(reader: Reader, detail: bool) -> dict:
     if idle is not None:
         summary += f" (keyboard and mouse last touched {_ago(idle)} ago)"
     payload["summary"] = summary + "."
+    payload["writing_from"] = place or "unknown"
+    payload["writing_from_means"] = writing_from.MEANS.get(
+        place, "No message from the owner has been seen since this PC connected: where they write from is not known yet.")
     if detail and state != "locked":
         from musewin import desktop_input
         if front and front[0] and not desktop_input.blocked_name(front[0]):

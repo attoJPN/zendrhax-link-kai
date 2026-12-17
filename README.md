@@ -120,7 +120,8 @@ first.
   or an Enter that sends a message. You can turn it off too.
 - **Each project can have its own permissions:** work without asking in one,
   read only in another, keep out of a third.
-- **A green border surrounds the screen** while Muse looks at it or uses the
+- **A pulsing green border surrounds the screen, and Muse has its own cursor**,
+  with its mascot beside it if your Muse shares it, while it looks at it or uses the
   mouse and keyboard with the app's own tools. A script or program that Muse
   starts with a command could use the screen without turning it on.
 - **What the app does not promise.** That brake reads the text of the command:
@@ -205,7 +206,8 @@ About the Linux and your Bluetooth:
 |---|---|
 | ![Connection: the pairing assistant and its steps](media/screenshots/00-getting-started.png) | ![The assistant waits for you to add the device from the Muse app](media/screenshots/00b-pair-phone.png) |
 
-After that the app lives in the tray, starts with Windows if you want, and
+After that the app lives in the tray (and, if you want, as a mascot loose on
+the desktop), starts with Windows if you want, and
 updates itself from Settings when you press the button.
 
 **If it does not connect**, open **Diagnostics** in the app. It checks the

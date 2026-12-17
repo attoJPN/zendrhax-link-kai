@@ -34,6 +34,9 @@ public sealed partial class SettingsView : UserControl
         TraySwitch.IsOn = AppSettings.KeepInTray;
         NotifySwitch.IsOn = AppSettings.NotifyMessages;
         UpdatesSwitch.IsOn = AppSettings.CheckUpdates;
+        MascotSwitch.IsOn = AppSettings.Mascot;
+        MascotSizeBox.SelectedItem = MascotSizeBox.Items.OfType<ComboBoxItem>().First(item => (string)item.Tag == AppSettings.MascotSize);
+        MascotSizeBox.IsEnabled = AppSettings.Mascot;
         LanguageBox.SelectedItem = LanguageBox.Items.OfType<ComboBoxItem>()
             .First(item => (string)item.Tag == AppSettings.Language);
         _showing = false;
@@ -283,6 +286,22 @@ public sealed partial class SettingsView : UserControl
         if (!_showing)
         {
             AppSettings.KeepInTray = TraySwitch.IsOn;
+        }
+    }
+
+    private void OnMascotToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_showing)
+        {
+            AppSettings.Mascot = MascotSizeBox.IsEnabled = MascotSwitch.IsOn;
+        }
+    }
+
+    private void OnMascotSizeChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_showing && MascotSizeBox.SelectedItem is ComboBoxItem { Tag: string size } && size != AppSettings.MascotSize)
+        {
+            AppSettings.MascotSize = size;
         }
     }
 
