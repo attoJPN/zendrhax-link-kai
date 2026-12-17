@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
     private readonly EngineClient _engine;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _releaseTimer;
     private WebView2? _web;
+    private readonly ChatRescue _rescue = new();
     private bool _closeForReal;
     private bool _setupOffered;
     private bool _fittingMenu;
@@ -232,15 +233,79 @@ public sealed partial class MainWindow : Window
         _releaseTimer.Stop();
         if (_web is null)
         {
+            ChatFallen.Visibility = Visibility.Collapsed;
             _web = new WebView2 { Source = new Uri(ChatAddress) };
             _web.CoreWebView2Initialized += OnChatReady;
+            _web.CoreProcessFailed += OnChatFailed;
             WebHost.Children.Add(_web);
         }
     }
 
-    private static void OnChatReady(WebView2 sender, CoreWebView2InitializedEventArgs args)
+    /// <summary>
+    /// El navegador del chat es otro programa y se puede caer solo. Sin él, la página se queda en blanco para siempre: hay
+    /// que crear uno nuevo. Si solo se cayó la página, basta con recargarla; lo demás lo arregla él.
+    /// </summary>
+    private void OnChatFailed(WebView2 sender, CoreWebView2ProcessFailedEventArgs args)
     {
-        if (args.Exception is null && sender.CoreWebView2 is { } chat)
+        var what = args.ProcessFailedKind;
+        if (what is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)
+        {
+            // Fuera de su propio aviso: ahí dentro no se le puede cerrar.
+            DispatcherQueue.TryEnqueue(() => ChatFell(sender, what.ToString()));
+        }
+    }
+
+    private async void ChatFell(WebView2 fallen, string why)
+    {
+        if (_closeForReal || !ReferenceEquals(_web, fallen))
+        {
+            return;             // ya se había soltado
+        }
+        Paths.LogAppNote("The chat's web view stopped: " + why);
+        DropChat();
+        if (!_rescue.Again(DateTimeOffset.Now))
+        {
+            ChatFallen.Visibility = Visibility.Visible;
+            return;
+        }
+        await Task.Delay(1000);         // que el que se cayó termine de soltar su carpeta
+        if (!_closeForReal && AppWindow.IsVisible)
+        {
+            Reveal();                   // con la ventana cerrada no hace falta: vuelve al abrirla
+        }
+    }
+
+    private void DropChat()
+    {
+        if (_web is not { } web)
+        {
+            return;
+        }
+        _web = null;
+        WebHost.Children.Remove(web);
+        try
+        {
+            web.Close();
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+        }
+    }
+
+    private void ReopenChat(object sender, RoutedEventArgs args)
+    {
+        _rescue.Forget();
+        Reveal();
+    }
+
+    private void OnChatReady(WebView2 sender, CoreWebView2InitializedEventArgs args)
+    {
+        if (args.Exception is { } error)
+        {
+            DispatcherQueue.TryEnqueue(() => ChatFell(sender, $"it did not start (0x{error.HResult:X8})"));
+            return;
+        }
+        if (sender.CoreWebView2 is { } chat)
         {
             chat.NewWindowRequested += OnNewWindow;
             chat.NavigationStarting += OnChatNavigating;
@@ -325,9 +390,7 @@ public sealed partial class MainWindow : Window
         {
             return;
         }
-        WebHost.Children.Clear();
-        _web.Close();
-        _web = null;
+        DropChat();
     }
 
     public void ShowShutdown()
@@ -454,7 +517,12 @@ public sealed partial class MainWindow : Window
         if (ReferenceEquals(args.InvokedItemContainer, ReloadItem))
         {
             // Recién creado, el navegador aún no está listo y recargar lanza: ya está cargando, no hay nada que hacer.
-            if (_web is { CoreWebView2: not null } web)
+            if (_web is null)
+            {
+                _rescue.Forget();       // se había caído
+                Reveal();
+            }
+            else if (_web is { CoreWebView2: not null } web)
             {
                 try
                 {

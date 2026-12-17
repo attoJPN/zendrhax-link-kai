@@ -1280,5 +1280,9 @@ internal static class Strings
         ["«{0}» no responde"] = "“{0}” is not responding",
         ["¿Dejar que Muse use «{0}» sin preguntar?"] = "Let Muse use “{0}” without asking?",
         ["¿Quitar «{0}»?"] = "Remove “{0}”?",
+        ["El chat se ha cerrado varias veces"] = "The chat has closed several times",
+        ["El resto de la app sigue funcionando. Si usas MSI Afterburner, RivaTuner u otro programa que muestre los FPS encima de los juegos, ciérralo y prueba otra vez."] =
+            "The rest of the app keeps working. If you use MSI Afterburner, RivaTuner or another program that shows FPS on top of games, close it and try again.",
+        ["Volver a cargar el chat"] = "Load the chat again",
     };
 }

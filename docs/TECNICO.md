@@ -2003,6 +2003,20 @@ Queda por verificar la preparación totalmente automática desde un PC sin
 WSL. En la vía alternativa del `.msi` se probaron la búsqueda del instalador
 y la comprobación de firma, pero no se ejecutó la instalación.
 
+## Si el chat se queda en blanco
+
+El chat es una página dentro de WebView2, que corre en procesos aparte y se
+puede caer solo. Visto en cuatro volcados: RivaTuner Statistics Server (viene
+con MSI Afterburner) mete su `RTSSHooks64.dll` en él y a veces lo tumba a los
+6 o 7 segundos de arrancar. Hasta la 0.1.103 la página se quedaba en blanco
+hasta reabrir la app.
+
+Ahora la app lo nota (`CoreProcessFailed`, o un arranque fallido), crea otro y
+lo apunta en `app.log`. Tras tres caídas en dos minutos (`ChatRescue.cs`) deja
+de insistir y lo dice, con un botón para volver a cargarlo; «Recargar Muse»
+hace lo mismo. Si se repite: en RivaTuner, añade `msedgewebview2.exe` y pon su
+"Application detection level" en "None".
+
 ## Problemas conocidos con el Bluetooth
 
 Registro de lo probado el 2026-12-09 en este PC (adaptador interno Realtek

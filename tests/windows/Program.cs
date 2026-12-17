@@ -486,6 +486,15 @@ Check(pressed[(pointY2 + 4) * pointer.Width + pointX2 + 1] != 0 && pressed.Count
 Check(CursorArt.Covers(false, 0, 1) && !CursorArt.Covers(false, 6, 1) && CursorArt.Covers(true, 6, 1) && !CursorArt.Covers(true, 12, 1),
     "el puntero del dueño vuelve en cuanto lo aparta");
 Check(CursorArt.Covers(true, 12, 2) && !CursorArt.Covers(true, 17, 2), "y cuenta la escala de la pantalla");
+// El navegador del chat se cae: vuelve solo, pero no sin fin.
+var rescue = new ChatRescue();
+var fell = new DateTimeOffset(2026, 12, 17, 17, 16, 15, TimeSpan.Zero);
+Check(rescue.Again(fell) && rescue.Again(fell.AddSeconds(8)) && rescue.Again(fell.AddSeconds(16)), "el chat vuelve solo las tres primeras veces");
+Check(!rescue.Again(fell.AddSeconds(24)), "a la cuarta seguida se le dice al dueño");
+rescue.Forget();
+Check(rescue.Again(fell.AddSeconds(30)), "si lo pide el dueño, se intenta otra vez");
+Check(rescue.Again(fell.AddMinutes(10)) && rescue.Again(fell.AddMinutes(20)) && rescue.Again(fell.AddMinutes(30)) && rescue.Again(fell.AddMinutes(40)),
+    "las caídas sueltas no se suman");
 // El globo en el que habla la mascota.
 Check(BubbleArt.Short("Hola") == "Hola" && BubbleArt.Short(" \n \n") == "", "un texto corto va entero, y uno vacío no saca globo");
 var tale = BubbleArt.Short(string.Concat(Enumerable.Repeat("palabra ", 60)));

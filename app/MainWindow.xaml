@@ -246,7 +246,18 @@
                 <Grid Grid.Row="1">
                 <!-- El chat es la web oficial. Se crea al abrir la ventana y se suelta cuando lleva
                      un rato en la bandeja: es lo que más memoria ocupa. -->
-                <Grid x:Name="WebHost" Visibility="Collapsed" />
+                <Grid x:Name="WebHost" Visibility="Collapsed">
+                    <StackPanel x:Name="ChatFallen"
+                                MaxWidth="460"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Spacing="12"
+                                Visibility="Collapsed">
+                        <TextBlock FontSize="20" FontWeight="SemiBold" HorizontalTextAlignment="Center" Text="El chat se ha cerrado varias veces" TextWrapping="Wrap" />
+                        <TextBlock HorizontalTextAlignment="Center" Opacity="0.8" Text="El resto de la app sigue funcionando. Si usas MSI Afterburner, RivaTuner u otro programa que muestre los FPS encima de los juegos, ciérralo y prueba otra vez." TextWrapping="Wrap" />
+                        <Button HorizontalAlignment="Center" Click="ReopenChat" Content="Volver a cargar el chat" Style="{ThemeResource AccentButtonStyle}" />
+                    </StackPanel>
+                </Grid>
                 <views:HomeView x:Name="HomePage" Visibility="Collapsed" />
                 <views:SetupView x:Name="SetupPage" Visibility="Collapsed" />
                 <views:GuideView x:Name="GuidePage" Visibility="Collapsed" />
