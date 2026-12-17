@@ -60,6 +60,13 @@ click opens a **quick chat**, which is also in the tray icon's menu:
 - Everything also stays in your usual chat. A "yes" typed there does not approve
   permissions: those are asked in the app's window.
 
+<p>
+  <img src="media/screenshots/13-mascot-bubble.png" width="49%" alt="The mascot says Muse's message in a bubble with a time bar">
+  <img src="media/screenshots/14-quick-chat-working.png" width="49%" alt="Quick chat: the mascot shows that Muse is working">
+  <img src="media/screenshots/15-quick-chat.png" width="49%" alt="Quick chat: Muse's reply with suggested answers as buttons">
+  <img src="media/screenshots/16-quick-chat-picture.png" width="49%" alt="Quick chat: a chart Muse made">
+</p>
+
 ## You stay in control
 
 Under **Permissions → Excluded apps**, you pick apps Muse can't read, capture
@@ -144,6 +151,9 @@ first.
   with its mascot beside it if your Muse shares it, while it looks at it or uses the
   mouse and keyboard with the app's own tools. A script or program that Muse
   starts with a command could use the screen without turning it on.
+
+  <img src="media/screenshots/17-muse-cursor.png" width="49%" alt="Muse's cursor with its mascot presses a key, with the green border around the screen">
+  <img src="media/screenshots/18-muse-points.png" width="49%" alt="Muse points at a button and says what it is for">
 - **What the app does not promise.** That brake reads the text of the command:
   it stops mistakes, not a script that hides what it does. The app protects
   its own settings and tells you if they change from outside, but it is not a

@@ -60,6 +60,13 @@ icono junto al reloj:
 - Todo queda también en tu chat de siempre. Un «sí» escrito ahí no aprueba
   permisos: esos salen en la ventana de la app.
 
+<p>
+  <img src="media/capturas/13-mascota-globo.png" width="49%" alt="La mascota dice el mensaje de Muse en un globo con barra de tiempo">
+  <img src="media/capturas/14-chat-rapido-trabajando.png" width="49%" alt="Chat rápido: la mascota enseña que Muse está trabajando">
+  <img src="media/capturas/15-chat-rapido.png" width="49%" alt="Chat rápido: la respuesta de Muse con respuestas sugeridas como botones">
+  <img src="media/capturas/16-chat-rapido-imagen.png" width="49%" alt="Chat rápido: un gráfico que hizo Muse">
+</p>
+
 ## Tú mandas
 
 En **Permisos → Apps excluidas** eliges las aplicaciones que Muse no puede leer,
@@ -147,6 +154,9 @@ es cuánto puede hacer sin que lo veas antes.
   con su mascota al lado si tu Muse la comparte, mientras la mira o usa el ratón y
   el teclado con las herramientas de la app. Un script o un programa que Muse
   abra con un comando podría usar la pantalla sin encenderlo.
+
+  <img src="media/capturas/17-cursor-de-muse.png" width="49%" alt="El cursor de Muse con su mascota pulsa una tecla, con el borde verde alrededor de la pantalla">
+  <img src="media/capturas/18-muse-senala.png" width="49%" alt="Muse señala un botón y dice para qué es">
 - **Lo que la app no promete.** Ese freno lee el texto del comando: para
   errores, no un script que esconda lo que hace. La app protege sus propios
   ajustes y te avisa si cambian por fuera, pero no es una caja fuerte frente a
