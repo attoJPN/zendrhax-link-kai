@@ -114,6 +114,10 @@ first.
   disk, touching the boot settings, deleting registry keys, uninstalling,
   deleting an account, emptying the Recycle Bin or discarding work in git. You
   can turn it off.
+- **So is pressing a button that deletes, starts over, sends or buys**, even
+  with the mouse set to "without asking". It reads what the button says, in
+  Spanish or English: it does not see an icon without text, a keyboard shortcut
+  or an Enter that sends a message. You can turn it off too.
 - **Each project can have its own permissions:** work without asking in one,
   read only in another, keep out of a third.
 - **A green border surrounds the screen** while Muse looks at it or uses the

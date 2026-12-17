@@ -24,12 +24,21 @@ $decoder = Get-OperationResult ([Windows.Graphics.Imaging.BitmapDecoder]::Create
 $bitmap = Get-OperationResult ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
 $result = Get-OperationResult ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
 foreach ($line in $result.Lines) {
-    # Delante, el centro de la linea en pixeles de la imagen: asi Muse puede senalarla.
-    $left = [double]::MaxValue; $top = [double]::MaxValue; $right = 0.0; $bottom = 0.0
+    # Delante, donde esta en pixeles de la imagen: izquierda, arriba, ancho y alto. Dos botones a la misma
+    # altura salen en una sola linea: un hueco grande entre palabras la parte.
+    $words = @(); $left = 0.0; $top = 0.0; $right = 0.0; $bottom = 0.0
     foreach ($word in $line.Words) {
         $box = $word.BoundingRect
+        if ($words.Count -and ($box.X - $right) -gt 1.6 * ($bottom - $top)) {
+            [Console]::WriteLine("$([int]$left),$([int]$top),$([int]($right - $left)),$([int]($bottom - $top)) $($words -join ' ')")
+            $words = @()
+        }
+        if (-not $words.Count) { $left = $box.X; $top = $box.Y; $right = 0.0; $bottom = 0.0 }
+        $words += $word.Text
         $left = [Math]::Min($left, $box.X); $top = [Math]::Min($top, $box.Y)
         $right = [Math]::Max($right, $box.X + $box.Width); $bottom = [Math]::Max($bottom, $box.Y + $box.Height)
     }
-    [Console]::WriteLine("$([int](($left + $right) / 2)),$([int](($top + $bottom) / 2)) $($line.Text)")
+    if ($words.Count) {
+        [Console]::WriteLine("$([int]$left),$([int]$top),$([int]($right - $left)),$([int]($bottom - $top)) $($words -join ' ')")
+    }
 }

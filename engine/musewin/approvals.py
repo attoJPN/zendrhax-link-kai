@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Callable
 
 from musewin import screen_actions
-from musewin import brake, clipboard, desktop_input, own_files, permissions as modes, project_access, redact, text_files, write_view
+from musewin import brake, clipboard, desktop_input, own_files, permissions as modes, press_brake, project_access, redact, text_files, write_view
 from musewin.permissions import Permissions
 
 log = logging.getLogger(__name__)
@@ -167,6 +167,9 @@ _GRAVE_HINTS = {
     brake.BIN: "Vacía la Papelera de reciclaje, que es la vuelta atrás de lo borrado: por eso se pregunta siempre",
     brake.GIT: "Descarta trabajo sin guardar o reescribe el historial en git: no tiene vuelta atrás, por eso se pregunta siempre",
     brake.AUTOSTART: "Escribe en la carpeta Inicio de Windows o en un perfil de PowerShell: lo que quede ahí se ejecutará solo, al entrar en Windows o al abrir PowerShell. Por eso se pregunta siempre",
+    press_brake.ERASE: "Va a pulsar algo que borra o empieza de cero: puede no tener vuelta atrás, por eso se pregunta siempre",
+    press_brake.SEND: "Va a pulsar algo que envía o publica en tu nombre: por eso se pregunta siempre",
+    press_brake.BUY: "Va a pulsar algo que compra, paga o da dinero: por eso se pregunta siempre",
     "mcp_code": "Ejecuta dentro de ese programa código que escribe Muse: puede hacer cualquier cosa, por eso se pregunta siempre",
 }
 _INPUT_HINTS = (

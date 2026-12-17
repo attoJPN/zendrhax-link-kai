@@ -120,6 +120,13 @@
                                          Glyph="&#xE962;"
                                          Header="Usar el ratón y el teclado" />
 
+                <controls:PermissionCard x:Name="PressCard"
+                                         CanAsk="False"
+                                         Command="screen.brake"
+                                         Description="Aunque el ratón y el teclado estén en «sin preguntar», se te pregunta antes de pulsar un botón que diga que borra, empieza de cero, envía, publica, compra o paga, en cualquier programa, página o juego. Solo entiende español e inglés, y no ve los iconos sin texto, los atajos de teclado ni un Intro que envía un mensaje: frena los errores, no es una garantía. Necesita el permiso de ver la pantalla."
+                                         Glyph="&#xE7BA;"
+                                         Header="Preguntar antes de borrar, enviar o comprar" />
+
                 <TextBlock TextWrapping="Wrap" Margin="12,0,12,4" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Text="Con el permiso de pantalla, Muse puede reconocer texto en imágenes. Con el permiso de control, también puede activar botones en segundo plano." />
 

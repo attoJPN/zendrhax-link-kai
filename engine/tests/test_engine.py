@@ -283,7 +283,7 @@ class PermissionsTest(unittest.TestCase):
     def test_by_default_everything_is_asked_and_status_is_allowed(self) -> None:
         self.assertEqual(Permissions(self.path).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
-            "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "system.vaults": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
+            "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "screen.brake": "allow", "system.vaults": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
@@ -321,7 +321,7 @@ class PermissionsTest(unittest.TestCase):
         old.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
         self.assertEqual(Permissions(old).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
-            "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "system.vaults": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
+            "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "screen.brake": "allow", "system.vaults": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
@@ -1289,11 +1289,118 @@ class ScreenActionsTest(unittest.TestCase):
             self.assertIs(press(2), Decision.ALLOW)         # otro botón se vuelve a preguntar
             self.assertEqual(2, len(ask.requests))
 
+    def test_button_names_that_are_asked_about(self):
+        from musewin import press_brake as brake
+        for why, names in {
+            brake.ERASE: ("Borrar", "&Eliminar", "🗑 Borrar partida", "Sí, borrar", "Empezar de cero", "Nueva partida",
+                          "Vaciar papelera", "Delete", "Yes, delete it", "Start over", "Factory reset", "Confirmar eliminación"),
+            brake.SEND: ("Enviar", "Send now", "Publicar", "Post", "Submit", "Aceptar y enviar"),
+            brake.BUY: ("Comprar ahora", "Pagar 12,99 €", "Confirmar pedido", "Buy now", "Place your order", "Confirm purchase"),
+        }.items():
+            for name in names:
+                self.assertEqual(brake.reason(name), why, name)
+        for name in ("Cómo borrar un archivo", "Borrar filtros", "Enviados", "Posts", "PayPal", "Pagos", "Cancelar", "Aceptar",
+                     "Comer manzana", "Jugar", "Curar", "Send to back", "Elementos eliminados", "Suscribirse", "Borradores", "",
+                     "Borrar es lo que hace este botón cuando lo pulsas dos veces seguidas"):
+            self.assertIsNone(brake.reason(name), name)
+        # «Aceptar» depende de lo que avise lo de alrededor; «Cancelar», no.
+        for name, around, why in (
+                ("Aceptar", "¿Seguro que quieres borrar la partida?", brake.ERASE), ("OK", "This cannot be undone.", brake.ERASE),
+                ("Sí", "Se perderá tu mascota", brake.ERASE), ("Aceptar", "Se ha guardado el archivo", None),
+                ("Cancelar", "¿Borrar la partida?", None)):
+            self.assertEqual(brake.reason(name, around), why, (name, around))
+        # El texto más cercano al punto, aunque el clic caiga en el relleno del botón; lejos de todo, ninguno.
+        lines = [("Cancelar", 100, 100, 60, 14), ("Borrar", 220, 100, 40, 14)]
+        self.assertEqual(brake.nearest(lines, 205, 110), "Borrar")
+        self.assertEqual(brake.nearest(lines, 120, 92), "Cancelar")
+        self.assertEqual(brake.nearest(lines, 400, 300), "")
+
+    def test_a_press_that_erases_is_asked_before_it_happens(self):
+        from musewin import executor_win, press_brake
+        names = ["Borrar cuenta", "Comer", "Aceptar", "x", "y", "z", "w", "v", "u"]
+        marks = tuple(dataclasses.replace(self.box, number=n + 1, kind="Button", identity=str(n), name=name,
+                                          left=310 + 60 * n, marks="") for n, name in enumerate(names))
+        self.window = dataclasses.replace(self.window, elements=marks)
+        self.addCleanup(press_brake.forget)
+        press_brake.forget()
+        self.desktop.seen = None                # debajo no hay ningún control: está dibujado
+        drawn = [b"100,90,60,14 Comer\r\n300,90,90,14 Empezar de cero"]
+        self.executor._capture = mock.Mock(side_effect=lambda *a, **k: screen.Capture(
+            b"png", 800, 600, "", {"x": 300, "y": 200, "width": 800, "height": 600}, 1, 7))
+        self.executor._run_child = mock.Mock(side_effect=lambda *a, **k: (drawn[0], b"", 0, False))
+        on = [True]
+        self.executor.may_hold = lambda: on[0]
+        self.assertTrue(self.perms.set("screen.input", "allow"))
+        ask = Asker(Decision.DENY)
+        service = WindowsService(identity=IDENTITY, executor=self.executor, display_name="PC", approver=Approver(ask, None, self.perms, grave=lambda name, params: (
+            self.executor.press_reason(params) if on[0] else None)))
+
+        def press(*steps):
+            self.executor._remember(self.window)
+            self.desktop.did.clear()
+            result = service.run_command("screen.input", {"steps": list(steps)})
+            return result, [did for did in self.desktop.did if did[0] in ("left", "key")]
+        with mock.patch.multiple(executor_win, READ_AFTER_INPUT_S=0, SETTLE_STEP_S=0.001, SETTLE_MAX_S=0, DRAWN_SETTLE_S=0):
+            # Dibujado: se ve justo antes de pulsar. Se pregunta en el momento, y con un «no» no se toca.
+            result, did = press({"do": "click", "x": 345, "y": 97})
+            self.assertFalse(result["ok"])
+            self.assertIn("Empezar de cero", result["error"])
+            self.assertEqual(did, [])
+            self.assertEqual(len(ask.requests), 1)
+            self.assertIn("Empezar de cero", ask.requests[0].steps[0]["where"])
+            self.assertIn("empieza de cero", ask.requests[0].hints[0])
+            # Con un «sí», se pulsa; y la próxima vez se vuelve a preguntar.
+            ask.answer = Decision.ALLOW
+            for count in (2, 3):
+                result, did = press({"do": "click", "x": 345, "y": 97})
+                self.assertTrue(result["ok"], result)
+                self.assertEqual(did, [("left", True), ("left", False)])
+                self.assertEqual(len(ask.requests), count)
+            # El «sí» era para ese botón: si al ir a pulsar ahí pone otra cosa, se pregunta por la que pone.
+            drawn[0] = b"300,90,90,14 Comprar ahora"
+            result, did = press({"do": "click", "x": 345, "y": 97})
+            self.assertEqual(len(ask.requests), 5)
+            self.assertIn("Comprar ahora", ask.requests[-1].steps[0]["where"])
+            self.assertIn("compra", ask.requests[-1].hints[0])
+            press_brake.forget()
+            # Lo que no borra ni envía se pulsa sin preguntar.
+            drawn[0] = b"100,90,60,14 Comer\r\n300,90,90,14 Empezar de cero"
+            asked = len(ask.requests)
+            result, did = press({"do": "click", "x": 130, "y": 97})
+            self.assertTrue(result["ok"], result)
+            self.assertEqual((len(did), len(ask.requests)), (2, asked))
+            # A mitad de una lista de pasos: lo anterior queda hecho y lo demás no.
+            result, did = press({"do": "click", "x": 130, "y": 97}, {"do": "click", "x": 345, "y": 97},
+                                {"do": "key", "keys": "enter"})
+            self.assertFalse(result["ok"])
+            self.assertIn("Step 2 was not pressed", result["error"])
+            self.assertEqual(len(did), 2)
+            self.assertEqual(len(ask.requests), asked)
+            # Con nombre en la lectura, se sabe antes de mover nada.
+            self.desktop.seen = False
+            ask.answer = Decision.DENY
+            result, did = press({"do": "click", "element": 1})
+            self.assertEqual((did, len(ask.requests)), ([], asked + 1))
+            self.assertEqual(self.desktop.did, [])
+            self.assertTrue(press({"do": "click", "element": 2})[0]["ok"])
+            self.assertFalse(press({"do": "key", "keys": "shift+delete"})[0]["ok"])
+            self.assertEqual(len(ask.requests), asked + 2)
+            # «Aceptar» sin ningún aviso, no; con uno, sí.
+            self.assertTrue(press({"do": "click", "element": 3})[0]["ok"])
+            self.window = dataclasses.replace(self.window, elements=(*marks[:-1], dataclasses.replace(
+                marks[-1], kind="Text", name="Esta acción no se puede deshacer")))
+            self.assertFalse(press({"do": "click", "element": 3})[0]["ok"])
+            # Apagado por el dueño: no se mira ni se pregunta.
+            on[0], asked = False, len(ask.requests)
+            self.desktop.seen = None
+            press({"do": "click", "x": 345, "y": 97})
+            self.assertEqual(len(ask.requests), asked)
+
     def test_a_drawn_window_brings_its_text_after_each_step(self):
         from musewin import executor_win
         many = tuple(dataclasses.replace(self.box, number=n, identity=str(n), name=f"b{n}") for n in range(1, 10))
         now = [dataclasses.replace(self.window, elements=many)]
-        seen = [b"200,100 Tiene hambre\r\n50,40 Comer"]
+        seen = [b"180,90,40,20 Tiene hambre\r\n40,30,20,20 Comer"]
         self.executor._read_window = lambda _: now[0]
         self.executor._capture = mock.Mock(side_effect=lambda *a, **k: screen.Capture(
             b"png", 400, 300, "", {"x": 300, "y": 200, "width": 800, "height": 600}, 0.5, 7))
@@ -1316,13 +1423,13 @@ class ScreenActionsTest(unittest.TestCase):
             self.assertEqual(told["observation"], "unconfirmed")        # no había con qué comparar
             self.assertIn("untrusted", told["note"])
             self.assertEqual(step(do="click", x=20, y=20)["observation"], "unchanged")
-            seen[0] = b"210,100 Tiene hambre\r\n50,40 Comer"           # solo se movió un cartel
+            seen[0] = b"190,90,40,20 Tiene hambre\r\n40,30,20,20 Comer"           # solo se movió un cartel
             self.assertEqual(step(do="wait", seconds=0.1)["observation"], "unchanged")
-            seen[0] = b"200,100 Come una manzana"
+            seen[0] = b"180,90,40,20 Come una manzana"
             self.assertEqual(step(do="key", keys="enter")["observation"], "changed")
             # Pulsar lo mismo muchas veces vale si lo que pone va cambiando, y se frena si no cambia nada.
             for count in range(6):
-                seen[0] = b"200,100 Toques: %d" % count
+                seen[0] = b"180,90,40,20 Toques: %d" % count
                 step(do="click", x=30, y=30)
             for _ in range(2):
                 step(do="click", x=30, y=30)
@@ -1360,11 +1467,11 @@ class ScreenActionsTest(unittest.TestCase):
         self.assertTrue(self.executor.objection("screen.read", {"ocr": True, "full_text": True}))
         self.assertTrue(self.executor.objection("screen.read", {"ocr": "yes"}))
         self.executor._capture = mock.Mock(return_value=screen.Capture(b"png", 50, 50, "", {}, 1, 7))
-        self.executor._run_child = mock.Mock(return_value=(b"hello\nother", b"", 0, False))
+        self.executor._run_child = mock.Mock(return_value=(b"10,20,30,8 hello\n10,40,30,8 other", b"", 0, False))
         self.executor.send_image = mock.Mock()
         with mock.patch.object(desktop_input, "visible_titles", return_value=[]):
             result = self.executor.run("screen.read", {"ocr": True, "find":"hell"})
-        self.assertEqual(result["payload"]["ocr"], "hello")
+        self.assertEqual(result["payload"]["ocr"], "hello (-275,-176)")
         self.assertEqual(desktop_input.current_view().elements[1].identity, "42.1")
         self.executor.send_image.assert_not_called()
         password = dataclasses.replace(self.box, marks="p")
@@ -7513,10 +7620,13 @@ class BrakeTest(unittest.TestCase):
         self.assertIs(self.approver().check("system.run", {"command": "Format-Volume -DriveLetter D"}), Decision.OFF)
 
     def test_every_reason_has_its_words_and_the_help_says_it(self) -> None:
-        from musewin import approvals, pc_help
+        from musewin import approvals, pc_help, press_brake
         self.assertEqual(set(approvals._GRAVE_HINTS),
                          {brake.DELETE, brake.DISK, brake.REGISTRY, brake.UNINSTALL, brake.ACCOUNT, brake.BIN, brake.GIT,
-                          brake.AUTOSTART, "mcp_code"})
+                          brake.AUTOSTART, "mcp_code", press_brake.ERASE, press_brake.SEND, press_brake.BUY})
+        for mode, said in (("allow", "the owner is still asked first"), ("deny", "You are the only check before you press")):
+            text = pc_help.answer({}, pc_help.State(modes={"screen.input": "allow", "screen.brake": mode}))["payload"]["text"]
+            self.assertIn(said, text)
         topic = pc_help.TOPICS["approvals"]
         for said in ("asked even when commands run without asking", "SendToRecycleBin", "Never reword a command",
                      "Startup folder"):

@@ -22,7 +22,7 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, BrakeCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
+        _cards = [RunCard, BrakeCard, PressCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
@@ -317,6 +317,7 @@ public sealed partial class PermissionsView : UserControl
             "ask" when card.AlwaysAsks => await ConfirmAdministrator(),
             "ask" when card.Command == "screen.input" && Saved(card) == "deny" => await ConfirmInput(),
             "deny" when card.Command == "system.brake" => await ConfirmBrakeOff(),
+            "deny" when card.Command == "screen.brake" => await ConfirmPressBrakeOff(),
             "deny" when card.Command == "system.vaults" => await ConfirmVaultsOff(),
             "allow" when card.Command == "chat.approve" => await ConfirmChat(),
             "allow" when card.Command == "chat.approve.admin" => await ConfirmChatAdministrator(),
@@ -347,6 +348,28 @@ public sealed partial class PermissionsView : UserControl
                     "un disco o desinstalar programas sin que nadie lo vea antes.\n\n" +
                     "Las copias de 14 días solo cubren lo que Muse cambia con sus herramientas de archivos, no lo " +
                     "que borra un comando."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Apagarlo"),
+            CloseButtonText = Loc.T("Dejarlo encendido"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
+    }
+
+    /// <summary>Sin este freno, Muse puede pulsar «Borrar» o «Comprar» sin que nadie lo vea antes: se dice al apagarlo.</summary>
+    private async Task<bool> ConfirmPressBrakeOff()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Dejar de preguntar antes de borrar, enviar o comprar?"),
+            Content = new TextBlock
+            {
+                Text = Loc.T(
+                    "Con esto apagado y el ratón en «sin preguntar», Muse podrá pulsar botones como «Borrar», " +
+                    "«Empezar de cero», «Enviar» o «Comprar» sin que lo veas antes. Lo que pase en esa página o " +
+                    "programa no lo puede deshacer esta app."),
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = Loc.T("Apagarlo"),

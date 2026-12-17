@@ -123,6 +123,7 @@ sustituye lo que depende de Linux:
 | `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
 | `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
 | `caution.py` | No sustituye nada: lo que el PC le recuerda a Muse cuando un comando se ejecuta sin que el dueño lo vea |
+| `press_brake.py` | No sustituye nada: reconoce los botones que borran, envían o compran, para preguntar antes de pulsarlos |
 | `pc_help.py` | No sustituye nada: `device.help`, lo que Muse puede hacer en este PC ahora mismo y cómo |
 | `app_update.py` | No sustituye nada: lo que la app cuenta de su versión, para que Muse lo sepa y avise de una nueva |
 | `file_backup.py` | No sustituye nada: guarda cada archivo antes de que `file.create`, `file.write` o `file.edit` lo cambien, y añade `file.backups` y `file.restore` para deshacer |
@@ -157,8 +158,8 @@ pregunta nada:
   vuelta atrás (borrar, sobrescribir, desinstalar, ajustes del sistema),
   preferir el camino reversible, preguntar en el chat si duda y contar después
   lo que cambió.
-- El PC no sabe qué hace un botón dentro de una página o un programa, y ahí no
-  hay freno. La guía, la ayuda y `screen.input` le piden que pregunte antes de
+- Ante un botón de una página o un programa el freno es `press_brake.py`, que solo
+  lee su nombre. Para lo que no ve, la guía, la ayuda y `screen.input` le piden que pregunte antes de
   pulsar lo que borra, reinicia, envía, publica o compra, salvo que se lo hayan
   pedido. Es una instrucción, no un bloqueo.
 - El primer comando sin revisar de cada arranque devuelve esa misma
@@ -1378,6 +1379,30 @@ apagarlo pide confirmación.
 **Lo que no ve.** Solo lee el texto del comando: un script que borra por
 dentro, un programa propio o un comando armado con variables pasan. Frena el
 error, que es lo corriente; no a quien quiera saltárselo.
+
+### El freno de los botones (`press_brake.py`)
+
+Con el ratón y el teclado en «sin preguntar», un clic en algo que borra, empieza de
+cero, envía, publica, compra o paga se le pregunta al dueño igual, en el PC o en el
+chat. El interruptor es `screen.brake` (Permisos › Acciones), encendido de fábrica y
+aparte del de los comandos: quien no quiera que se le pregunte por cada «Enviar» no
+tiene que quitar el otro. Ningún perfil lo toca.
+
+- **Con número de elemento**, el nombre ya se sabe de la lectura: se pregunta antes de
+  mover nada. Justo antes de pulsar se comprueba, como siempre, que sigue siendo ese.
+- **Por píxeles**, se mira con el ratón ya encima y antes de pulsar: el control que haya
+  debajo o, si está dibujado, el texto reconocido más cercano (0,1 s o 0,4 s). Si es de
+  los que se preguntan no se pulsa, el motor pregunta en ese momento y, con un sí, repite
+  la petición. El sí vale para ese botón: si entonces pone otra cosa, se pregunta otra vez.
+- **A mitad de una lista de pasos** se para ahí, y a Muse se le dice qué quedó hecho.
+- **«Aceptar», «Sí», «OK»** solo cuentan si alrededor se avisa de una pérdida («no se puede
+  deshacer», «¿borrar…?»).
+- También Mayús+Supr, e Intro o Espacio si el foco de la última lectura está en un botón de
+  esos.
+
+**Lo que no ve.** Otro idioma, un icono sin nombre, un atajo, un Intro que envía un
+mensaje, o un clic dado desde un comando. Y necesita el permiso de ver la pantalla: si está
+desactivado, no mira. Frena el error, no a quien quiera saltárselo.
 
 ### Sesiones (`muse-session`)
 

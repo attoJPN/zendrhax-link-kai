@@ -29,7 +29,7 @@ from ctypes import wintypes
 from dataclasses import dataclass, replace
 from typing import Callable, NamedTuple
 
-from musewin import clipboard, screen, vaults
+from musewin import clipboard, press_brake, screen, vaults
 
 MAX_STEPS = 20
 MAX_TEXT_CHARS = 2000
@@ -398,7 +398,8 @@ def plan(params: dict, desktop: "Desktop | None" = None) -> list[dict]:
         desktop = None
     # Adónde va lo que se escribe: el dueño lo ve en el permiso, y luego no puede ir a otra ventana.
     destination = window or (view.title or view.what if view is not None and view.handle else "")
-    for step in steps:
+    labels = press_brake.of_steps(steps, view)
+    for step, risky in zip(steps, labels):
         line: dict = {"do": step.do}
         if step.do in DIRECT:
             mark = (view.elements or {}).get(step.element) if view else None
@@ -406,6 +407,8 @@ def plan(params: dict, desktop: "Desktop | None" = None) -> list[dict]:
         elif step.do in POINTER_STEPS:
             named = (view.elements or {}).get(step.element) if view is not None and step.element else None
             line["where"] = named.label if named else window or _where(view, step, desktop)
+            if risky and (named is None or not named.name):
+                line["where"] = " — ".join(part for part in (risky[1], line["where"]) if part)
             if step.do == "scroll":
                 line["amount"] = step.amount
             if step.do == "drag":
@@ -418,7 +421,8 @@ def plan(params: dict, desktop: "Desktop | None" = None) -> list[dict]:
             line["where"] = destination
         elif step.do == "key":
             line["keys"] = shown_keys(step.keys)
-            line["where"] = destination
+            line["where"] = " — ".join(part for part in (risky[1], destination) if part) if (
+                risky and len(step.keys) == 1) else destination
             if clipboard.pastes(step.keys):
                 line["paste"], line["text"] = clipboard.peek()
         else:
@@ -512,24 +516,35 @@ def _still_there(view: View, number: int | None, point: tuple[int, int], eye, in
         else "could not be checked just now"), max(0, index - 1))
 
 
+class Held(InputError):
+    """Iba a pulsar algo que se le pregunta antes al dueño (``press_brake``). No se pulsó."""
+
+    def __init__(self, label: str, done: int) -> None:
+        super().__init__(f"what it would press says {label!r}")
+        self.label, self.done = label, done
+
+
 def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | None" = None, *, observe=None,
-            calm: "Callable[[threading.Event], bool] | None" = None) -> dict:
+            calm: "Callable[[threading.Event], bool] | None" = None, brake=None) -> dict:
     """Hace los pasos, de uno en uno. ``InputError`` si alguno no se pudo; ``Stopped`` si el dueño lo paró.
 
     ``calm`` mira, en otro hilo, si la ventana ya cambió y se quedó quieta: entonces una pausa larga que sea el
     último paso termina antes. Si no lo sabe, o lo duda, la pausa dura lo que pidió Muse.
+
+    ``brake(vista, paso, punto, hechos, eye)`` se llama con el ratón ya encima de lo que se señaló por píxeles,
+    justo antes de pulsar, y lanza ``Held`` si eso se pregunta antes.
     """
     if not _busy.acquire(timeout=30):
         raise InputError("another screen.input is still running; wait for it")
     try:
         with screen._RealPixels():
-            return _perform(steps, window, desktop or Desktop(), observe, calm)
+            return _perform(steps, window, desktop or Desktop(), observe, calm, brake)
     finally:
         forget_pages()
         _busy.release()
 
 
-def _perform(steps: list[Step], window: str | None, desktop: "Desktop", observe=None, calm=None) -> dict:
+def _perform(steps: list[Step], window: str | None, desktop: "Desktop", observe=None, calm=None, brake=None) -> dict:
     if any(step.do in DIRECT for step in steps):
         raise InputError("direct steps require the window reader")
     view = _view
@@ -543,17 +558,17 @@ def _perform(steps: list[Step], window: str | None, desktop: "Desktop", observe=
                         "use screen.read again")
     # Arranca ya, mientras la ventana viene al frente, para no hacer esperar al primer clic.
     verify = observe is not None and observe() and isinstance(desktop, Desktop) and any(s.do != "wait" for s in steps)
-    aim = any(step.do in PRESS_STEPS and (step.element or step.to_element) for step in steps)
+    aim = any(step.do in PRESS_STEPS and (step.element or step.to_element or brake is not None) for step in steps)
     eye = desktop.eye() if aim or verify else None
     try:
-        return _aimed(steps, window, view, pointing, desktop, eye, observe if verify else None, calm)
+        return _aimed(steps, window, view, pointing, desktop, eye, observe if verify else None, calm, brake)
     finally:
         if eye is not None:
             eye.close()
 
 
 def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: bool, desktop: "Desktop", eye, observe=None,
-           calm=None) -> dict:
+           calm=None, brake=None) -> dict:
     target = 0
     early = 0.0
     keyboard = any(step.do in KEY_STEPS for step in steps)
@@ -612,6 +627,10 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                     _still_there(view, step.element, point, eye, index)
                     if end is not None:
                         _still_there(view, step.to_element, end, eye, index)
+                    if brake is not None and step.do in ("click", "double_click"):
+                        brake(view, step, point, index - 1, eye)
+                        # Mirar lleva unas décimas: si el dueño cogió el ratón entretanto, el clic caería en otro sitio.
+                        _owner_check(desktop, point, index, total)
                 _point(desktop, step, point, end, check if step.do in PRESS_STEPS else None)
                 last = end or point     # donde lo dejó Muse: si luego está en otro sitio, lo movió el dueño
             elif step.do == "wait":
@@ -643,7 +662,7 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                 checks.append("pointer_in_place" if step.do in POINTER_STEPS else "sent_unconfirmed")
             if index < total and blocked(after) and step.do != "wait":
                 raise Stopped(f"focus entered a blocked app after step {index}")
-        except (Stopped, Changed):
+        except (Stopped, Changed, Held):
             raise
         except InputError as problem:
             done = f"; the {index - 1} step(s) before it were done" if index > 1 else ""

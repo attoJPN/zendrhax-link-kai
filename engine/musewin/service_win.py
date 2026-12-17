@@ -39,7 +39,7 @@ from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, elevated, notices, own_files, pair_assistant, pause, profiles, senses
-from musewin import pointing, project_access, screen_use, secret_store, sessions, text_files, watches, window_watch
+from musewin import pointing, press_brake, project_access, screen_use, secret_store, sessions, text_files, watches, window_watch
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -374,6 +374,19 @@ class WindowsService(Service):
                 began_ms = int(time.time() * 1000)
                 with self.screen_use.during(name):
                     result = self.executor.run(name, params, timeout_ms)
+                if name == "screen.input" and self.approver is not None and self.executor.asks_first():
+                    # Vio qué iba a pulsar y no lo pulsó: se pregunta ahora, y solo con un sí se hace.
+                    decision = self.approver.check(name, params)
+                    if self._paused(name):
+                        decision, result = Decision.PAUSED, error(pause.REFUSAL)
+                    elif not decision.allowed:
+                        log.info("%s not run: %s", name, decision.value)
+                        result = error(_REFUSALS[decision] + self._would_press(name))
+                    elif shut := self._shut(name, params, outputs):
+                        decision, result = Decision.PROTECTED, error(shut)
+                    else:
+                        with self.screen_use.during(name):
+                            result = self.executor.run(name, params, timeout_ms)
                 if name == "screen.input" and self.chat_approvals is not None:
                     self.chat_approvals.pc_typed(began_ms, int(time.time() * 1000))
                 if self.approver is not None and not self.approver.read_still_good(name, params):
@@ -387,7 +400,7 @@ class WindowsService(Service):
                     self._remind(name, params, result)
             else:
                 log.info("%s not run: %s", name, decision.value)
-                result = error(_REFUSALS[decision] + (_ADMIN_IN_CHAT if (
+                result = error(_REFUSALS[decision] + self._would_press(name) + (_ADMIN_IN_CHAT if (
                     name == "system.admin" and decision is Decision.ASKED_CHAT) else "")
                     + (_writing_in_chat(name, params, self._reads_freely(params)) if decision is Decision.ASKED_CHAT else ""))
         except Exception as exc:
@@ -397,6 +410,13 @@ class WindowsService(Service):
             self.activity.record(name, params, decision, result,
                                  int((time.monotonic() - started) * 1000))
         return result
+
+    def _would_press(self, name: str) -> str:
+        """Si se preguntó por un botón que borra, envía o compra, cuál: Muse se lo cuenta al dueño."""
+        shown = getattr(self.executor, "shown_presses", None) if name == "screen.input" else None
+        labels = shown() if shown is not None else []
+        return (f" It was asked because it would press {', '.join(repr(label) for label in labels)}: say so to the owner."
+                if labels else "")
 
     @staticmethod
     def _hidden_path(path: object) -> bool:
@@ -937,6 +957,7 @@ def run(app: bool = False) -> int:
     executor.may_read_screen = lambda: permissions.mode("screen.capture") != "deny" and not brake.active
     executor.may_send_screen = lambda: permissions.mode("screen.capture") == "allow" and not brake.active
     executor.may_control = lambda: permissions.mode("screen.input") == "allow"
+    executor.may_hold = lambda: permissions.mode(press_brake.SWITCH) == "allow"
     if link is not None:
         executor.pointer = pointing.Pointer(link.send)      # la marca la dibuja la app
     # El PC solo le escribe a Muse por su cuenta si el dueño lo deja.
@@ -1006,6 +1027,8 @@ def run(app: bool = False) -> int:
         """El freno: lo que no tiene vuelta atrás se pregunta siempre, si el dueño no lo apagó."""
         if irreversible.autostart(name, params):    # esto se pregunta siempre, con el freno o sin él
             return irreversible.AUTOSTART
+        if name == "screen.input":      # un botón que borra, envía o compra, con su propio interruptor
+            return executor.press_reason(params) if executor.may_hold() else None
         if permissions.mode(irreversible.SWITCH) != "allow":
             return None
         if name.startswith(mcp_servers.PREFIX):     # una herramienta que ejecuta código que escribe Muse

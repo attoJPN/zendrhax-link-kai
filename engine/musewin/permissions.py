@@ -48,6 +48,8 @@ MODES = {
     "pause.terminals": (ALLOW, DENY),
     # Tampoco: que lo que no tiene vuelta atrás se pregunte aunque los comandos no se pregunten (brake.py).
     "system.brake": (ALLOW, DENY),
+    # Tampoco: lo mismo con los botones que borran, envían o compran (press_brake.py).
+    "screen.brake": (ALLOW, DENY),
     # Tampoco: que los gestores de contraseñas y autenticadores queden fuera de todo (vaults.py). De fábrica.
     "system.vaults": (ALLOW, DENY),
     # No es un comando de Muse: es que el PC le escriba cuando ocurre algo que él encargó (muse-watch).
@@ -68,7 +70,7 @@ MODES = {
 DEFAULTS = {
     "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
     "device.health": ALLOW, "device.presence": ALLOW, "presence.app": DENY, "pc.awake": ALLOW, "pc.notice": ALLOW, "chat.approve": DENY,
-    "chat.approve.admin": DENY, "pause.terminals": DENY, "system.brake": ALLOW, "system.vaults": ALLOW,
+    "chat.approve.admin": DENY, "pause.terminals": DENY, "system.brake": ALLOW, "screen.brake": ALLOW, "system.vaults": ALLOW,
     "sense.disk": DENY, "sense.crash": DENY, "sense.downloads": DENY, "sense.restart": DENY, "sense.act": DENY,
 }
 

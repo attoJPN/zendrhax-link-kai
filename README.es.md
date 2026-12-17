@@ -117,6 +117,10 @@ es cuánto puede hacer sin que lo veas antes.
   formatear un disco, tocar el arranque, borrar claves del registro,
   desinstalar, borrar una cuenta, vaciar la Papelera o descartar trabajo en
   git. Puedes apagarlo.
+- **Y antes de pulsar un botón que borra, empieza de cero, envía o compra**,
+  aunque el ratón esté en "sin preguntar". Lee lo que pone en el botón, en
+  español o inglés: no ve un icono sin texto, un atajo de teclado ni un Intro
+  que envía un mensaje. También puedes apagarlo.
 - **Cada proyecto puede tener sus permisos:** trabajar sin preguntar en uno,
   solo leer en otro, no entrar en un tercero.
 - **Un borde verde rodea la pantalla** mientras Muse la mira o usa el ratón y

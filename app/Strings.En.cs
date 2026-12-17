@@ -1118,6 +1118,20 @@ internal static class Strings
             "Stop asking before what cannot be undone?",
         ["Con esto apagado y los comandos en «sin preguntar», Muse podrá borrar carpetas enteras, formatear un disco o desinstalar programas sin que nadie lo vea antes.\n\nLas copias de 14 días solo cubren lo que Muse cambia con sus herramientas de archivos, no lo que borra un comando."] =
             "With this off and commands set to “without asking”, Muse can delete whole folders, format a disk or uninstall programs without anyone seeing it first.\n\nThe 14-day copies only cover what Muse changes with its file tools, not what a command deletes.",
+        ["Preguntar antes de borrar, enviar o comprar"] =
+            "Ask before deleting, sending or buying",
+        ["Aunque el ratón y el teclado estén en «sin preguntar», se te pregunta antes de pulsar un botón que diga que borra, empieza de cero, envía, publica, compra o paga, en cualquier programa, página o juego. Solo entiende español e inglés, y no ve los iconos sin texto, los atajos de teclado ni un Intro que envía un mensaje: frena los errores, no es una garantía. Necesita el permiso de ver la pantalla."] =
+            "Even with the mouse and keyboard set to “without asking”, you are asked before Muse presses a button that says it deletes, starts over, sends, publishes, buys or pays, in any program, page or game. It only understands Spanish and English, and it does not see icons without text, keyboard shortcuts or an Enter that sends a message: it stops mistakes, it is not a guarantee. It needs the permission to see the screen.",
+        ["¿Dejar de preguntar antes de borrar, enviar o comprar?"] =
+            "Stop asking before deleting, sending or buying?",
+        ["Con esto apagado y el ratón en «sin preguntar», Muse podrá pulsar botones como «Borrar», «Empezar de cero», «Enviar» o «Comprar» sin que lo veas antes. Lo que pase en esa página o programa no lo puede deshacer esta app."] =
+            "With this off and the mouse set to “without asking”, Muse can press buttons like “Delete”, “Start over”, “Send” or “Buy” without you seeing it first. This app cannot undo what happens in that page or program.",
+        ["Va a pulsar algo que borra o empieza de cero: puede no tener vuelta atrás, por eso se pregunta siempre"] =
+            "It is about to press something that deletes or starts over: it may not be possible to undo, so it is always asked",
+        ["Va a pulsar algo que envía o publica en tu nombre: por eso se pregunta siempre"] =
+            "It is about to press something that sends or publishes in your name, so it is always asked",
+        ["Va a pulsar algo que compra, paga o da dinero: por eso se pregunta siempre"] =
+            "It is about to press something that buys, pays or gives money, so it is always asked",
         ["Apagarlo"] =
             "Turn it off",
         ["Dejarlo encendido"] =

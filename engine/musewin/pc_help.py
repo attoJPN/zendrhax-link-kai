@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from musegadget.executor import error, ok
 
-from musewin import brake
+from musewin import brake, press_brake
 from musewin import permissions as modes
 from musewin import projects as project_list
 
@@ -274,7 +274,9 @@ Seeing and using the screen.
   `screen.read`: if the window changed and that element is no longer there, nothing is clicked
   and you get a new reading (x and y have no such check). Its result brings a new reading, or a
   new picture when the window can't be read. It never reads or acts on this app's own windows. Never type passwords or payment details.
-- This PC cannot tell what a button does: no question stops you there, only you. Before pressing
+- Unless the owner turned it off, this PC reads what you are about to press and asks them first if it says it
+  deletes, sends or buys. Never use a key, a command or another way in to get past that
+  question. It misses icons, other languages, shortcuts and Enter, so you are still the check: before pressing
   something that deletes, resets or starts over (a saved game, a draft, a list), sends, posts, buys or
   accepts terms, ask the owner in the chat and end your turn, unless they asked for exactly that. "Try it" or
   "test it" is not a yes to losing what was there. If a page warns that something will be lost, stop and ask.
@@ -497,6 +499,11 @@ def _overview(state: State) -> str:
             "- What cannot be undone (deleting whole folders, disks, uninstalling...): still asked first, see topic `approvals`"
             if state.modes.get(brake.SWITCH, modes.ALLOW) == modes.ALLOW else
             "- What cannot be undone: the owner turned its question off. Nobody sees those commands first: you are the only check")
+    if state.modes.get("screen.input") == modes.ALLOW:
+        lines.append(
+            "- A button that says it deletes, starts over, sends, publishes or buys: the owner is still asked first, see topic `screen`"
+            if state.modes.get(press_brake.SWITCH, modes.ALLOW) == modes.ALLOW else
+            "- A button that deletes, sends or buys: the owner turned its question off. You are the only check before you press it")
     presence = state.modes.get("device.presence", modes.ALLOW) == modes.ALLOW
     lines.append("- Whether the owner is at the PC (device.presence): " + (
         "turned off by the owner" if not presence else

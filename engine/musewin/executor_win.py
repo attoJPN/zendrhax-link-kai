@@ -42,7 +42,7 @@ from pathlib import Path
 
 from musegadget import __version__, config, fileops
 from musewin import screen_actions
-from musewin import desktop_input, elevated, file_backup, long_output, notices, own_files, pc_help, pointing, presence, screen, screen_text, text_files, vaults
+from musewin import desktop_input, elevated, file_backup, long_output, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -387,16 +387,6 @@ def find_shell() -> str:
     return shutil.which("pwsh") or shutil.which("powershell") or "powershell.exe"
 
 
-def _placed(line: str, shot, area: dict) -> str:
-    """Una línea de ``ocr.ps1`` («x,y texto», en píxeles de la foto) como la ve Muse: «texto (x,y)», en los de la ventana."""
-    found = re.match(r"(\d+),(\d+) (.*)", line)
-    if not found:
-        return line
-    x = round(int(found[1]) / (shot.scale or 1) + shot.area.get("x", 0) - area["x"])
-    y = round(int(found[2]) / (shot.scale or 1) + shot.area.get("y", 0) - area["y"])
-    return f"{found[3]} ({x},{y})"
-
-
 def _words(text: str) -> bytes:
     """La huella de lo que pone, sin dónde: un cartel que se mueve no es un cambio."""
     words = sorted(re.sub(r" \(-?\d+,-?\d+\)$", "", line) for line in text.splitlines())
@@ -440,6 +430,10 @@ class WindowsExecutor(base.Executor):
         # La ventana que Muse maneja por píxeles porque está dibujada (un juego, un lienzo): handle y título.
         self._drawn: tuple[int, str] | None = None
         self._drawn_text: bytes | None = None       # la huella del último texto reconocido en ella
+        # Lo pone el servicio: si se pregunta antes de pulsar lo que borra, envía o compra (``press_brake``).
+        self.may_hold = None
+        self._shown: list[tuple[str, str]] = []     # lo que el dueño vio en el permiso de este ``screen.input``
+        self._ask_first = False                     # el último no pulsó nada: antes hay que preguntar
         # Lo pone el servicio: dice si el dueño deja que el PC le escriba a Muse (muse-watch).
         self.may_notify = None
         # Lo pone el servicio: dónde se guarda cada archivo antes de cambiarlo (``file_backup``).
@@ -908,13 +902,24 @@ class WindowsExecutor(base.Executor):
     def screen_input(self, params: dict) -> dict:
         """Clics y teclas en los programas del dueño, con las coordenadas de la última foto."""
         self._last_marks.clear()        # lo que cambie ahora lo cambia él
+        self._ask_first = False
         try:
             steps = desktop_input.parse(params.get("steps"))
             window = desktop_input.window_of(params)
             before = self._progress.check(steps, window)
             if steps[0].do in desktop_input.DIRECT:
                 return self._direct(steps[0], window, before)
-            done = desktop_input.perform(steps, window, self._desktop(), observe=self.may_read_screen, calm=self._calm)
+            done = desktop_input.perform(steps, window, self._desktop(), observe=self.may_read_screen, calm=self._calm,
+                                         brake=self._hold if self.may_hold is not None and self.may_hold() else None)
+        except desktop_input.Held as exc:
+            log.info("screen.input: held before a press that the owner is asked about; %d steps done", exc.done)
+            said = f"it says {exc.label!r}, and the owner of this PC is asked before that. "
+            if not exc.done:
+                self._ask_first = True      # no se tocó nada: el servicio pregunta ahora mismo y lo repite
+                return error(f"Nothing was pressed: {said}Send exactly the same steps again.")
+            return error(self._fresh_view(params, f"Step {exc.done + 1} was not pressed: {said}The {exc.done} step(s) "
+                                          "before it were done: do not repeat them. Send only that press, alone, if "
+                                          "it is what the owner wants. ", "changed"))
         except desktop_input.Stale:
             log.info("screen.input: what Muse last saw was too old; nothing done, a fresh view goes back")
             return error(self._fresh_view(params))
@@ -966,6 +971,77 @@ class WindowsExecutor(base.Executor):
                            + (_DRAWN if drawn else "")
                            + (_WAIT_CUT if early else "")
                            + (_ANSWER_COMES if desktop_input.sends(steps) else "")})
+
+    def press_reason(self, params: dict) -> str | None:
+        """Por qué se pregunta antes lo que pulsarían estos pasos, con lo que ya se sabe. Lo mira el permiso."""
+        self._shown = []
+        try:
+            steps = desktop_input.parse(params.get("steps"))
+        except desktop_input.InputError:
+            return None
+        self._shown = [found for found in press_brake.of_steps(steps, desktop_input.current_view()) if found]
+        return self._shown[0][0] if self._shown else None
+
+    def shown_presses(self) -> list[str]:
+        return [label for _, label in self._shown]
+
+    def asks_first(self) -> bool:
+        """Si el último ``screen.input`` no tocó nada porque antes hay que preguntar. Se contesta una vez."""
+        asked, self._ask_first = self._ask_first, False
+        return asked
+
+    def _hold(self, view, step, point, done: int, eye) -> None:
+        """Con el ratón encima y antes de pulsar: si lo que hay ahí borra, envía o compra, ``Held``.
+
+        Lo que el dueño ya vio en el permiso pasa. Lo que se mira no sale del PC ni se le cuenta a Muse, salvo
+        el nombre del botón.
+        """
+        if self.may_read_screen is None or not self.may_read_screen():
+            return          # el dueño no deja mirar la pantalla: no hay con qué saberlo
+        marks = view.elements or {}
+        mark = marks.get(step.element) if step.element is not None else None
+        if mark is not None and mark.name:
+            return          # tiene nombre: se miró antes de pedir permiso, y sigue siendo ese
+        label, certain = press_brake.named(eye.under(*point) if eye is not None else None)
+        around = " ".join(other.name for other in marks.values() if other.name)
+        if not certain or press_brake.neutral(label):
+            lines = self._texts_at(point)
+            label = label or press_brake.nearest(lines, *point)
+            around += " " + " ".join(line[0] for line in lines)
+        why = press_brake.reason(label, around)
+        if why is None or any(press_brake.same((why, label), seen) for seen in self._shown):
+            return
+        press_brake.hold(view, step, (why, label))
+        raise desktop_input.Held(label, done)
+
+    def _texts_at(self, point: tuple[int, int]) -> list[tuple]:
+        """El texto que se ve en la ventana que hay en ese punto, en píxeles de la pantalla. Vacío si no se pudo."""
+        desktop = self._desktop() or desktop_input.Desktop()
+        try:
+            info = desktop.at(*point)
+            if not info.title:
+                return []
+            shot = self._capture(None, info.title, exact=True)
+            if shot.handle != info.handle:
+                return []
+            return [(text, shot.area["x"] + left, shot.area["y"] + top, width, height)
+                    for text, left, top, width, height in self._recognize(shot) or ()]
+        except (screen.CaptureError, OSError, desktop_input.InputError):
+            return []
+
+    def _recognize(self, shot) -> list[tuple] | None:
+        """El texto de una foto, sin que salga del PC: (texto, izquierda, arriba, ancho, alto) en píxeles de la ventana."""
+        cmd = screen_text._command()
+        cmd[-1] = str(screen_text.SCRIPT.with_name("ocr.ps1"))
+        data, _, code, late = self._run_child(cmd, os.environ.get("SystemRoot", r"C:\Windows"), 12, stdin=shot.image)
+        if code or late:
+            return None
+        found = []
+        for line in data.decode("utf-8", "replace").splitlines():
+            place = re.match(r"(\d+),(\d+),(\d+),(\d+) (.*)", line)
+            if place:
+                found.append((place[5], *(round(int(n) / (shot.scale or 1)) for n in place.groups()[:4])))
+        return found
 
     def _direct(self, step, window, before):
         if self.may_read_screen is None or not self.may_read_screen():
@@ -1042,13 +1118,12 @@ class WindowsExecutor(base.Executor):
             shot = self._capture(None, reading.title, exact=True)
             if shot.handle != reading.handle or not valid():
                 return {"ocr_error": "Window changed. Read again."}
-            cmd = screen_text._command()
-            cmd[-1] = str(screen_text.SCRIPT.with_name("ocr.ps1"))
-            data, _, code, late = self._run_child(cmd, os.environ.get("SystemRoot", r"C:\Windows"), 12,
-                                                   stdin=shot.image)
-            if not code and not late and valid():
-                lines = data.decode("utf-8", "replace").splitlines()
-                placed = [_placed(line, shot, reading.area) for line in lines]
+            lines = self._recognize(shot)
+            if lines is not None and valid():
+                # Como la ve Muse: «texto (x,y)», el centro, desde la esquina de la ventana que leyó.
+                aside, down = shot.area.get("x", 0) - reading.area["x"], shot.area.get("y", 0) - reading.area["y"]
+                placed = [f"{text} ({left + width // 2 + aside},{top + height // 2 + down})"
+                          for text, left, top, width, height in lines]
                 return {"ocr": "\n".join(s for s in placed if not find or find.casefold() in s.casefold())[:12000]}
         except (screen.CaptureError, OSError, desktop_input.InputError):
             pass
