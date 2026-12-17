@@ -1341,6 +1341,53 @@ class ScreenActionsTest(unittest.TestCase):
                             ("Comparar", "Comparar"), ("Comer manzana", "Comer manzana"), ("", "")):
             self.assertEqual(brake.reread(read), meant)
 
+    def test_the_brake_looks_close_first_and_at_the_whole_window_only_if_needed(self):
+        from musewin import press_brake
+        self.addCleanup(press_brake.forget)
+        self.executor.may_read_screen = lambda: True
+        view, step = types.SimpleNamespace(elements={}, handle=7, scale=1), types.SimpleNamespace(element=None, x=5, y=5)
+        row = lambda text: [(text, 100, 100, 60, 14)]
+        for close, whole, looks, asked in (
+                (row("Jugar"), [], [False], None), (row("Borrar"), [], [False], "Borrar"),
+                ([], row("Borrar"), [False, True], "Borrar"), ([], [], [False, True], None),
+                (row("Aceptar"), row("Aceptar") + [("Se perderá para siempre", 100, 20, 200, 14)], [False, True], "Aceptar"),
+                (row("Aceptar"), row("Aceptar"), [False, True], None)):
+            seen = []
+
+            def texts(_point, wide, close=close, whole=whole, seen=seen):
+                seen.append(wide)
+                return whole if wide else close
+            with mock.patch.object(self.executor, "_texts_at", texts):
+                try:
+                    self.executor._hold(view, step, (130, 107), 0, None)
+                    held = None
+                except desktop_input.Held as exc:
+                    held = exc.label
+            self.assertEqual((seen, held), (looks, asked), (close, whole))
+
+    def test_the_picture_read_on_this_pc_is_enlarged_and_never_shrunk(self):
+        image = screen.encode_bmp(b"\x01\x02\x03\xff" * 6, 3, 2)
+        self.assertEqual((image[:2], len(image)), (b"BM", 54 + 24))
+        self.assertEqual(struct.unpack("<ii", image[18:26]), (3, -2))          # de arriba abajo
+        asked = []
+        with mock.patch.object(screen, "_windows", return_value=[(7, "Juego")]), \
+                mock.patch.object(screen, "_pixels", lambda u, g, c, x, y, w, h, width, height, f: (
+                    asked.append((x, y, w, h, width, height)), bytes(width * height * 4))[1]):
+            user32, gdi32 = mock.MagicMock(), mock.MagicMock()
+            user32.IsIconic.return_value = 0
+
+            def place(_handle, rect):
+                box = ctypes.cast(rect, ctypes.POINTER(screen._Rect)).contents
+                box.left, box.top, box.right, box.bottom = -8, -8, 1928, 1048
+            user32.GetWindowRect.side_effect = place
+            whole = screen._capture_window(user32, gdi32, "juego", exact=True)
+            near = screen._capture_window(user32, gdi32, "juego", exact=True, close=(1700, 900, 800, 220))
+            with self.assertRaises(screen.CaptureError):
+                screen._capture_window(user32, gdi32, "juego", exact=True, close=(3000, 0, 10, 10))
+        self.assertEqual(asked, [(0, 0, 1936, 1056, 3872, 2112), (1708, 908, 228, 148, 456, 296)])
+        self.assertEqual((whole.scale, near.scale), (2, 2))
+        self.assertEqual(near.area, {"x": 1700, "y": 900, "width": 228, "height": 148})
+
     def test_a_press_that_erases_is_asked_before_it_happens(self):
         from musewin import executor_win, press_brake
         names = ["Borrar cuenta", "Comer", "Aceptar", "x", "y", "z", "w", "v", "u"]

@@ -58,6 +58,7 @@ SEND_IMAGE_WAIT_S = 8      # lo que screen.capture espera el acuse de Muse antes
 READ_AFTER_INPUT_S = 0.4   # lo que se deja a un programa reaccionar antes de leer cómo quedó
 SETTLE_STEP_S = 0.15       # después se lee otra vez, hasta que dos lecturas seguidas digan lo mismo...
 SETTLE_MAX_S = 1.2         # ...y algo haya cambiado desde lo que Muse vio, o pase este rato
+LOOK_PX = (400, 110)            # cuánto se mira alrededor de un clic: a los lados y arriba y abajo
 DRAWN_SETTLE_S = 0.4       # en una ventana dibujada la lista no cambia nunca: no se espera tanto a que lo haga
 MAX_DRAWN_TEXT = 4000      # caracteres del texto reconocido que acompañan a un paso sin que Muse los pida
 CALM_EVERY_S = 0.25        # en una pausa larga, cada cuánto se mira si la ventana ya terminó de cambiar
@@ -1008,25 +1009,35 @@ class WindowsExecutor(base.Executor):
         around = " ".join(other.name for other in marks.values() if other.name)
         labels, lines = [label] if label else [], []
         if not certain or press_brake.neutral(label):
-            lines = self._texts_at(point)
-            labels += [press_brake.reread(text) for text in press_brake.near(lines, *point)]
-            around += " " + " ".join(line[0] for line in lines)
+            # Primero de cerca, que se lee mejor. La ventana entera, si ahí no hay nada o es un «Aceptar» que
+            # depende de lo que avise el resto.
+            for whole in (False, True):
+                lines = self._texts_at(point, whole)
+                drawn = [press_brake.reread(text) for text in press_brake.near(lines, *point)]
+                labels = ([label] if label else []) + drawn
+                around += " " + " ".join(line[0] for line in lines)
+                if any(press_brake.reason(name, around, button) for name in labels) or (
+                        drawn and not any(press_brake.neutral(name) for name in labels)):
+                    break
         found = [(why, name) for name in labels if (why := press_brake.reason(name, around, button))]
-        log.info("press brake: %s, %d texts in the window, %d on the button, asks: %s",
+        log.info("press brake: %s, %d texts around, %d on the button, asks: %s",
                  "named control" if certain else "drawn", len(lines), len(labels), found[0][0] if found else "no")
         if not found or any(press_brake.same(one, shown) for one in found for shown in self._shown):
             return
         press_brake.hold(view, step, found[0])
         raise desktop_input.Held(found[0][1], done)
 
-    def _texts_at(self, point: tuple[int, int]) -> list[tuple]:
-        """El texto que se ve en la ventana que hay en ese punto, en píxeles de la pantalla. Vacío si no se pudo."""
+    def _texts_at(self, point: tuple[int, int], whole: bool = True) -> list[tuple]:
+        """El texto que se ve en la ventana que hay en ese punto, en píxeles de la pantalla. Vacío si no se pudo.
+
+        Sin ``whole``, solo lo que hay alrededor del punto."""
+        close = None if whole else (point[0] - LOOK_PX[0], point[1] - LOOK_PX[1], 2 * LOOK_PX[0], 2 * LOOK_PX[1])
         desktop = self._desktop() or desktop_input.Desktop()
         try:
             info = desktop.at(*point)
             if not info.title:
                 return []
-            shot = self._capture(None, info.title, exact=True)
+            shot = self._capture(None, info.title, exact=True, close=close)
             if shot.handle != info.handle:
                 return []
             return [(text, shot.area["x"] + left, shot.area["y"] + top, width, height)
@@ -1185,7 +1196,8 @@ class WindowsExecutor(base.Executor):
     def _desktop(self):
         return None     # el de verdad; las pruebas ponen otro
 
-    def _capture(self, monitor: int | None, window: str | None, exact: bool = False):
+    def _capture(self, monitor: int | None, window: str | None, exact: bool = False,
+                 close: tuple[int, int, int, int] | None = None):
         desktop = self._desktop() or desktop_input.Desktop()
         if not window and desktop_input.whole_screen_blocked(desktop):
             raise screen.CaptureError("App exclusions are active, or a password manager is open. Specify an "
@@ -1197,7 +1209,7 @@ class WindowsExecutor(base.Executor):
                 raise screen.CaptureError(desktop_input.BLOCKED)
             return desktop_input.own(info)
 
-        shot = screen.capture(monitor, window, skip=skip, hide=desktop.own_areas, exact=exact)
+        shot = screen.capture(monitor, window, skip=skip, hide=desktop.own_areas, exact=exact, close=close)
         desktop_input.forget_pages()        # la pestaña pudo cambiar mientras tanto: se mira otra vez, sin recordar
         if (not shot.handle and desktop_input.whole_screen_blocked(desktop)) or (shot.handle and skip(shot.handle)):
             raise screen.CaptureError("Screen access changed during capture.")

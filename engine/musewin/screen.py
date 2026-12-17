@@ -31,6 +31,8 @@ MAX_EDGE = 1920
 JPEG_QUALITY = 90                       # con menos, el texto pequeño de color se emborrona
 MAX_BYTES = 2 * 1024 * 1024 - 8192      # el límite de Muse, con margen
 MAX_LISTED_WINDOWS = 30
+LOCAL_ZOOM = 2.0                        # la que se lee en este PC, ampliada: encogida, el texto pequeño se pierde
+MAX_LOCAL_EDGE = 5000
 _SRCCOPY, _CAPTUREBLT, _HALFTONE = 0x00CC0020, 0x40000000, 4
 _PER_MONITOR_AWARE_V2 = -4
 
@@ -244,6 +246,12 @@ def encode_png(bgra: bytes, width: int, height: int) -> bytes:
             + chunk(b"IEND", b""))
 
 
+def encode_bmp(bgra: bytes, width: int, height: int) -> bytes:
+    """Sin comprimir: para leerla aquí mismo, hacer un PNG tardaría más que reconocer el texto."""
+    return (struct.pack("<2sIHHI", b"BM", 54 + len(bgra), 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 32, 0, len(bgra), 0, 0, 0, 0) + bgra)
+
+
 class _Guid(ctypes.Structure):
     _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
 
@@ -400,17 +408,20 @@ def blacked(bgra: bytes, width: int, height: int, area: dict, hidden: list[tuple
 
 def capture(monitor: int | None = None, window: str | None = None,
             skip: Callable[[int], bool] | None = None,
-            hide: Callable[[], list[tuple[int, int, int, int]]] | None = None, exact: bool = False) -> Capture:
+            hide: Callable[[], list[tuple[int, int, int, int]]] | None = None, exact: bool = False,
+            close: tuple[int, int, int, int] | None = None) -> Capture:
     """La pantalla principal, la número ``monitor`` (0: todas juntas) o la ventana cuyo título contiene ``window``.
 
     ``skip`` dice qué ventana no se fotografía por su nombre: la de la propia app. Si es la que toca, no se
     pasa a otra con un título parecido: se dice que no, igual que al leerla. ``hide`` dice qué trozos salen en
-    negro en una foto de la pantalla: donde se ve la propia app. ``exact`` la pide en PNG, sin perder nada.
+    negro en una foto de la pantalla: donde se ve la propia app. ``exact`` la pide en PNG, sin perder nada;
+    la de una ventana, ampliada y en BMP, que es para leerla en este PC. ``close`` pide solo un trozo de la
+    ventana: izquierda, arriba, ancho y alto en la pantalla.
     """
     user32, gdi32 = _api()
     with _RealPixels():
         if window:
-            return _capture_window(user32, gdi32, window, skip, exact)
+            return _capture_window(user32, gdi32, window, skip, exact, close)
         screens = _monitors(user32)
         if not screens:
             raise CaptureError("no screen found")
@@ -441,7 +452,7 @@ def capture(monitor: int | None = None, window: str | None = None,
 
 
 def _capture_window(user32, gdi32, wanted: str, skip: Callable[[int], bool] | None = None,
-                    exact: bool = False) -> Capture:
+                    exact: bool = False, close: tuple[int, int, int, int] | None = None) -> Capture:
     matches = [(handle, title) for handle, title in _windows(user32) if wanted.lower() in title.lower()]
     if not matches:
         raise CaptureError(f"no open window has {wanted!r} in its title")
@@ -464,11 +475,24 @@ def _capture_window(user32, gdi32, wanted: str, skip: Callable[[int], bool] | No
         if not user32.PrintWindow(handle, canvas, 2):       # PW_RENDERFULLCONTENT
             raise CaptureError(f"the window {title!r} could not be copied")
 
-        def grab(width: int, height: int) -> bytes:
-            return _pixels(user32, gdi32, canvas, 0, 0, area["width"], area["height"],
-                           width, height, _SRCCOPY)
+        piece = area
+        if close is not None:
+            left, top = max(close[0], area["x"]), max(close[1], area["y"])
+            piece = {"x": left, "y": top, "width": min(close[0] + close[2], area["x"] + area["width"]) - left,
+                     "height": min(close[1] + close[3], area["y"] + area["height"]) - top}
+            if piece["width"] <= 0 or piece["height"] <= 0:
+                raise CaptureError("that spot is outside the window")
 
-        image, width, height, scale = _shrunk(grab, area["width"], area["height"], exact)
+        def grab(width: int, height: int) -> bytes:
+            return _pixels(user32, gdi32, canvas, piece["x"] - area["x"], piece["y"] - area["y"],
+                           piece["width"], piece["height"], width, height, _SRCCOPY)
+
+        if exact:
+            scale = min(LOCAL_ZOOM, MAX_LOCAL_EDGE / max(piece["width"], piece["height"]))
+            width, height = max(1, round(piece["width"] * scale)), max(1, round(piece["height"] * scale))
+            image, area = encode_bmp(grab(width, height), width, height), piece
+        else:
+            image, width, height, scale = _shrunk(grab, area["width"], area["height"])
     finally:
         gdi32.SelectObject(canvas, previous)
         gdi32.DeleteObject(bitmap)

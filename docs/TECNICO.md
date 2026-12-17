@@ -225,7 +225,8 @@ ventana, por una parte de su título) y el motor se la manda.
 - `screen.py` usa la API de Windows con `ctypes`, sin dependencias. La foto va en
   JPEG de calidad 90, que hace GDI+: en una pantalla de 2560 x 1440 tarda unas
   centésimas (el PNG de antes, más de medio segundo) y pesa la tercera parte.
-  Si GDI+ no puede, va en PNG; el OCR, que no sale del PC, usa siempre el PNG.
+  Si GDI+ no puede, va en PNG; el OCR, que no sale del PC, usa una imagen ampliada y sin
+  comprimir (BMP): encogida, como la que se manda, perdía líneas enteras.
   Muse acepta imágenes de hasta 2 MiB: la foto se reduce a 1920 px de lado largo
   y, si aun así pesa más, se sigue reduciendo. Una ventana sola suele llegar a
   tamaño real.
@@ -1394,7 +1395,9 @@ tiene que quitar el otro. Ningún perfil lo toca.
   mover nada. Justo antes de pulsar se comprueba, como siempre, que sigue siendo ese.
 - **Por píxeles**, se mira con el ratón ya encima y antes de pulsar: el control que haya
   debajo o, si está dibujado, el texto reconocido más cercano (0,1 s o 0,4 s), con las líneas que
-  tenga pegadas encima y debajo: en una fila de menú, el título y su explicación son un botón. Una palabra
+  tenga pegadas encima y debajo: en una fila de menú, el título y su explicación son un botón. Se
+  lee un primer plano del clic, ampliado al doble, y la ventana entera si ahí no hay nada o es un «Aceptar»
+  (una foto encogida pierde líneas enteras). Una palabra
   mal reconocida («Ace ptar») se corrige solo si es de las que deciden algo. El registro dice qué miró y
   si pregunta, nunca lo que ponía. Si es de
   los que se preguntan no se pulsa, el motor pregunta en ese momento y, con un sí, repite
