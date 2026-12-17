@@ -8064,8 +8064,39 @@ class McpTest(unittest.TestCase):
             service.register_again() if again else stop.set()
             return await asyncio.wait_for(task, 5)
 
+        self.assertTrue(service.in_use())                              # acaba de terminar una orden
+        service._last_run = None                                       # como si hiciera rato
         self.assertEqual(asyncio.run(once(True)), Outcome.CLOSED)      # se vuelve a conectar enseguida
         self.assertEqual(asyncio.run(once(False)), Outcome.STOPPED)    # parar el motor sigue parándolo
+
+        # Un servidor lento acaba el repaso cuando Muse ya tiene esas herramientas: no se corta la conexión.
+        calls = []
+        with mock.patch.object(service, "register_again", lambda: calls.append(1)):
+            service.describe()
+            service.tools_changed()
+            self.assertEqual(calls, [])
+            with mock.patch.object(hub, "specs", lambda: {}):
+                service.tools_changed()
+            self.assertEqual(calls, [1])
+
+        # Y si de verdad cambiaron a media tarea, se espera a que Muse acabe; parar el motor no espera.
+        async def held(stopping: bool) -> tuple:
+            stop, service._running = asyncio.Event(), 1
+            task = asyncio.ensure_future(service.serve(Session(), {}, stop))
+            await asyncio.sleep(0.05)
+            service.register_again()
+            await asyncio.sleep(0.3)
+            waiting = not task.done()
+            if stopping:
+                stop.set()
+            else:
+                service._running, service._last_run = 0, None
+            return waiting, await asyncio.wait_for(task, 5)
+
+        with mock.patch.object(service_win, "HOLD_POLL_S", 0.05):
+            self.assertEqual(asyncio.run(held(False)), (True, Outcome.CLOSED))
+            self.assertEqual(asyncio.run(held(True)), (True, Outcome.STOPPED))
+        service._running = 0
 
 
 class DiagnosisTest(unittest.TestCase):

@@ -1020,7 +1020,9 @@ quitar ninguno.
   avisa de que cambió (`notifications/tools/list_changed`). Los servidores arrancan a la vez,
   hasta 90 s cada uno. Uno que no responde (un puente a un programa cerrado) se vuelve a probar
   cada 2 minutos, o al pulsar «Probar»; así un programa que se abre después entra solo. Si cambian las herramientas que ve
-  Muse, el motor cierra la sesión y se registra otra vez al momento.
+  Muse, el motor cierra la sesión y se registra otra vez; si Muse está a media tarea (una orden en
+  marcha, o la última hace menos de 30 s), cuando acabe, con 10 minutos de tope. Si son las que Muse
+  ya tiene, no se corta nada: al arrancar, un programa cerrado hace terminar el repaso 90 s después.
 - «Probar» arranca el servidor un momento, aunque esté apagado, y enseña sus herramientas.
 
 ### La ayuda para Muse (`device.help`)

@@ -107,6 +107,9 @@ def rules_path() -> Path:
 
 CHAT_RETRY_S = 15           # si Muse no deja suscribirse al chat
 CHAT_AGAIN_S = 2            # si la suscripción se corta sola: Muse cierra las que llevan un rato calladas
+MID_TASK_S = 30.0           # tanto después de una orden de Muse, se entiende que sigue con la tarea
+MAX_HOLD_S = 600.0          # lo más que se aplaza registrarse otra vez
+HOLD_POLL_S = 1.0
 CHAT_STEADY_S = 30          # una suscripción que dura menos no cuenta como que funcionó
 MAX_NEWS_CHARS = 400
 _REPLY_EVENTS = ("delta.message_start", "delta.text_append", "delta.message_done", "message.assistant")
@@ -223,6 +226,28 @@ class WindowsService(Service):
     # Para volver a registrarse cuando cambian las herramientas MCP (``register_again``).
     _again: object = field(default=None, repr=False)
     _loop: object = field(default=None, repr=False)
+    _told_mcp: dict | None = field(default=None, repr=False)    # las herramientas MCP que Muse ya tiene
+    _running: int = field(default=0, repr=False)                # órdenes de Muse en marcha, y cuándo acabó la última
+    _last_run: float | None = field(default=None, repr=False)
+    _run_lock: object = field(default_factory=threading.Lock, repr=False)
+
+    def tools_changed(self) -> None:
+        """Cambiaron las herramientas MCP. Solo se corta la conexión si Muse no las tiene ya: al arrancar, un
+        servidor que no responde hace terminar el repaso mucho después de que Muse se registrara con los demás."""
+        if self._told_mcp is not None and self._mcp_specs() == self._told_mcp:
+            log.info("the MCP tools are the ones Muse already has")
+            return
+        self.register_again()
+
+    def _mcp_specs(self) -> dict:
+        hub = getattr(self.executor, "mcp", None)
+        return hub.specs() if hub is not None else {}
+
+    def in_use(self) -> bool:
+        """Muse está a media tarea en este PC: hay una orden en marcha o acaba de terminar otra."""
+        with self._run_lock:
+            return self._running > 0 or (self._last_run is not None
+                                         and time.monotonic() - self._last_run < MID_TASK_S)
 
     def register_again(self) -> None:
         """Las herramientas MCP cambiaron: se cierra la sesión y se registra otra vez. Desde cualquier hilo."""
@@ -232,7 +257,9 @@ class WindowsService(Service):
 
     def describe(self):
         """Lo que se registra con Muse; sus comandos se recuerdan para ``device.help``."""
+        told = self._mcp_specs()        # antes: si cambian entre medias, se vuelve a registrar
         description = super().describe()
+        self._told_mcp = told
         self._commands = self._registered(description)
         return description
 
@@ -257,9 +284,14 @@ class WindowsService(Service):
         keeper = self.awake
         if keeper is not None:
             keeper.begin()
+        with self._run_lock:
+            self._running += 1
         try:
             return self._run_command(name, params, timeout_ms)
         finally:
+            with self._run_lock:
+                self._running -= 1
+                self._last_run = time.monotonic()
             if keeper is not None:
                 keeper.end()
 
@@ -567,6 +599,10 @@ class WindowsService(Service):
             waits = [asyncio.ensure_future(stop.wait()), asyncio.ensure_future(again.wait())]
             try:
                 await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+                # Registrarse corta la conexión un par de segundos: a media tarea de Muse, se espera a que acabe.
+                waited = time.monotonic()
+                while not stop.is_set() and self.in_use() and time.monotonic() - waited < MAX_HOLD_S:
+                    await asyncio.wait(waits[:1], timeout=HOLD_POLL_S)
                 ending.set()
             finally:
                 for wait in waits:
@@ -1071,7 +1107,7 @@ def run(app: bool = False) -> int:
             pause=brake,
             screen_use=screen_use.ScreenUse(link.send if link is not None else None),
         )
-        hub.on_change = service.register_again
+        hub.on_change = service.tools_changed
         log.info("commands run as %s with %s", executor.account.name, executor.shell)
         if link is not None:
             loop = asyncio.get_running_loop()
