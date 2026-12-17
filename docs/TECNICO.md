@@ -217,10 +217,13 @@ ventana, por una parte de su título) y el motor se la manda.
   ese mensaje. El parámetro `note` vuelve con la imagen, para que Muse sepa qué
   buscaba. El resultado del comando trae el tamaño, la zona de pantalla que
   cubre, la escala y los títulos de las ventanas abiertas.
-- `screen.py` usa la API de Windows con `ctypes` y arma el PNG con `zlib`, sin
-  dependencias. Muse acepta imágenes de hasta 2 MiB: la foto se reduce a 1920 px
-  de lado largo y, si aun así pesa más (un fondo de pantalla con mucha textura),
-  se sigue reduciendo. Una ventana sola suele llegar a tamaño real.
+- `screen.py` usa la API de Windows con `ctypes`, sin dependencias. La foto va en
+  JPEG de calidad 90, que hace GDI+: en una pantalla de 2560 x 1440 tarda unas
+  centésimas (el PNG de antes, más de medio segundo) y pesa la tercera parte.
+  Si GDI+ no puede, va en PNG; el OCR, que no sale del PC, usa siempre el PNG.
+  Muse acepta imágenes de hasta 2 MiB: la foto se reduce a 1920 px de lado largo
+  y, si aun así pesa más, se sigue reduciendo. Una ventana sola suele llegar a
+  tamaño real.
 - Permiso propio en la app ("Ver la pantalla"), con pregunta de fábrica. Cada
   foto es distinta: no hay "no volver a preguntarme" por petición, solo el
   interruptor general.
@@ -304,8 +307,13 @@ no sale nada en el chat. Es la forma normal de mirar la pantalla.
   ventana de permiso dice qué ventana y avisa de que verá sus textos.
 - Límite conocido: no todos los programas describen su ventana. Vídeo, juegos
   y algunas apps (por ejemplo una de Flutter mostrando vídeo) devuelven cero
-  elementos; a Muse se le dice que ahí use la foto. Una lectura tarda entre
-  medio segundo y segundo y medio.
+  elementos; a Muse se le dice que ahí use la foto.
+- **El lector se queda abierto** (`screen_text.Helper`, el script con `-Follow`):
+  arrancarlo cuesta de medio segundo a dos, y abierto contesta en centésimas.
+  Sirve las lecturas, la comprobación de antes de pulsar y la dirección de la
+  pestaña. Entre pregunta y pregunta no mira nada. Se cierra a los 3 minutos sin
+  ninguna y cuando se cierra el motor; si falla o tarda, se cierra y se abre otro.
+  `full_text`, las vigilancias y las acciones directas siguen con su propio proceso.
 
 ### Usar el ratón y el teclado (`screen.input`)
 
@@ -336,8 +344,7 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
     se pulsa: pasa con lo que cambia de nombre solo (un reloj) o tiene encima una
     capa que no se ve.
   - Los navegadores contestan la primera vez con lo que recordaban, así que se
-    pregunta dos veces y cuenta la segunda. Arrancar el vigilante añade algo más
-    de medio segundo a cada petición con clics en elementos, no a cada clic.
+    pregunta dos veces y cuenta la segunda: una décima por clic.
   - Límites: con `x` e `y` no hay nombre con el que comparar y no se comprueba;
     mover el ratón y la rueda tampoco. Entre mirar y pulsar quedan unas centésimas.
 - **Ventanas que Muse no puede tocar:** las de esta app (ahí es donde el dueño
@@ -362,7 +369,10 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
 - Una petición mal formada se le devuelve a Muse sin molestar al dueño.
 - El resultado trae **una lectura nueva de la ventana que quedó delante**
   (si el dueño deja ver la pantalla), así que Muse comprueba qué pasó sin
-  pedir otra foto. La ventana de permiso lo avisa.
+  pedir otra foto. La ventana de permiso lo avisa. Se lee a los 0,4 s y se repite
+  hasta que dos lecturas seguidas dicen lo mismo y algo ha cambiado desde lo que
+  Muse vio, o hasta que pasan 1,2 s más: leer ya es tan rápido que, si no, la
+  ventana saldría a medio cambiar.
 - Límite conocido: con "Ejecutar comandos" sin preguntar, un comando de Muse
   corre como el dueño y también podría manejar ventanas o cambiar estos
   permisos; `screen.input` no añade ni quita nada a eso.

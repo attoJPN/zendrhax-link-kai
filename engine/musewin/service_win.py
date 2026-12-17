@@ -518,7 +518,8 @@ class WindowsService(Service):
 
         async def post_image(data: bytes, mime_type: str, message: str, chat: str | None) -> dict:
             return acknowledgement(await session.send_image(
-                data, mime_type, chat, message=message, filename="screenshot.png"))
+                data, mime_type, chat, message=message, 
+                filename="screenshot.jpg" if mime_type == "image/jpeg" else "screenshot.png"))
 
         def send_image(data: bytes, mime_type: str, message: str, chat: str | None):
             """Para ``screen.capture``, que corre en un hilo: manda la imagen por esta sesión."""

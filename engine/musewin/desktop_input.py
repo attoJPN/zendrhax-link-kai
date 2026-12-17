@@ -237,7 +237,7 @@ def remember(shot: screen.Capture) -> None:
     """Muse acaba de recibir esta foto: sus próximas coordenadas se refieren a ella."""
     global _view
     _view = View(dict(shot.area), shot.scale, shot.width, shot.height, shot.handle, shot.what, time.monotonic(),
-                 image_digest=hashlib.sha256(shot.png).digest())
+                 image_digest=hashlib.sha256(shot.image).digest())
 
 
 def remember_reading(reading) -> None:

@@ -993,6 +993,18 @@ class ScreenTest(unittest.TestCase):
 
         self.executor.send_image = send_image
 
+    def test_a_picture_is_a_jpeg_unless_it_has_to_be_exact_or_windows_cannot(self) -> None:
+        pixels = (bytes([0, 0, 255, 0]) * 32 + bytes([255, 0, 0, 0]) * 32) * 64
+        picture = screen._encoded(pixels, 64, 64, False)
+        self.assertEqual((picture[:3], picture[-2:]), (b"\xff\xd8\xff", b"\xff\xd9"))
+        self.assertEqual(screen.Capture(picture, 64, 64, "", {}, 1).mime, "image/jpeg")
+        exact = screen._encoded(pixels, 64, 64, True)
+        self.assertEqual(screen.Capture(exact, 64, 64, "", {}, 1).mime, "image/png")
+        with mock.patch.object(screen, "encode_jpeg", side_effect=OSError("no")):
+            self.assertEqual(screen._encoded(pixels, 64, 64, False), exact)
+        with self.assertRaises(OSError):
+            screen.encode_jpeg(pixels[:-4], 64, 64)         # nunca se lee fuera de lo que hay
+
     def test_a_png_holds_the_pixels_it_was_given(self) -> None:
         # Dos píxeles BGRA: rojo y azul.
         png = screen.encode_png(bytes([0, 0, 255, 0, 255, 0, 0, 0]), 2, 1)
@@ -1010,9 +1022,8 @@ class ScreenTest(unittest.TestCase):
         self.assertLessEqual(max(payload["width"], payload["height"]), screen.MAX_EDGE)
         self.assertIsInstance(payload["windows"], list)
         (data, mime_type, message, chat), = self.sent
-        self.assertEqual((data[:8], mime_type, chat), (b"\x89PNG\r\n\x1a\n", "image/png", None))
+        self.assertEqual((data[:2], mime_type, chat), (b"\xff\xd8", "image/jpeg", None))
         self.assertLessEqual(len(data), screen.MAX_BYTES)
-        self.assertEqual(struct.unpack(">II", data[16:24]), (payload["width"], payload["height"]))
         head, block = message.split("\n")
         self.assertRegex(head, r"^Screenshot of (the screen|all screens|screen \d+) on your PC, at \d{1,2}:\d\d:\d\d [AP]M\.$")
         self.assertTrue(block.startswith("[For Muse, automatic picture; the owner did not type this. "), block)
@@ -1636,7 +1647,7 @@ class ReadTest(unittest.TestCase):
             asked.append(window)
             if len(asked) == 1:
                 raise screen.Minimized(f"the window {window!r} is minimized. {screen.Minimized.HOW}")
-            return screen.Capture(png=b"png", width=400, height=300, scale=0.5, what=f"the window {window!r}",
+            return screen.Capture(image=b"png", width=400, height=300, scale=0.5, what=f"the window {window!r}",
                                   area={"x": 300, "y": 200, "width": 800, "height": 600})
         self.executor.send_image = send
         self.executor._capture = capture
@@ -1719,6 +1730,34 @@ class ReadTest(unittest.TestCase):
             self.assertIn("could not be read", self.executor.run(
                 "screen.input", {"steps": [{"do": "key", "keys": "tab"}]})["payload"]["note"])
 
+    def test_the_window_is_read_until_it_settles(self) -> None:
+        from musewin import executor_win
+
+        def window(name: str, count: int = 9):
+            return screen_text.Reading(7, "notas", {"x": 0, "y": 0, "width": 9, "height": 9}, tuple(
+                screen_text.Element(n + 1, "Button", name, "", "", n, 0, 5, 5, str(n)) for n in range(count)), False, 1)
+
+        def settled(*readings):
+            left = list(readings)
+
+            def look():
+                found = left.pop(0) if len(left) > 1 else left[0]
+                if isinstance(found, Exception):
+                    raise found
+                return found
+            return self.executor._settled(look).elements[0].name, len(left)
+        self.executor._remember(window("antes"))
+        self.addCleanup(desktop_input.forget)
+        with mock.patch.object(executor_win, "SETTLE_STEP_S", 0.001), \
+                mock.patch.object(executor_win, "SETTLE_MAX_S", 0.2):
+            # Aún como antes, a medio cambiar, y por fin quieta.
+            self.assertEqual(settled(window("antes"), window("antes"), window("a medias"), window("lista"),
+                                     window("lista"), window("otra")), ("lista", 1))
+            self.assertEqual(settled(window("antes")), ("antes", 1))        # no cambió nada: se deja de esperar
+            self.assertEqual(settled(window("antes"), screen_text.ReadError("cerrada"), window("otra")), ("otra", 1))
+            # Con tan pocos elementos, la lectura ya volvió a mirar: no se insiste.
+            self.assertEqual(settled(window("antes", 2), window("otra")), ("antes", 1))
+
     def test_a_window_that_cannot_be_read_comes_back_as_a_picture_without_asking(self) -> None:
         sent: list[tuple] = []
 
@@ -1734,7 +1773,7 @@ class ReadTest(unittest.TestCase):
             asked.append((monitor, window))
             if window == "notas.txt - Notepad" and len(asked) == 3:
                 raise screen.CaptureError("minimized")
-            return screen.Capture(png=b"png", width=400, height=300, scale=0.5,
+            return screen.Capture(image=b"png", width=400, height=300, scale=0.5,
                                   what=f"the window {window}" if window else "screen 1",
                                   area={"x": 300, "y": 200, "width": 800, "height": 600})
 
@@ -1803,7 +1842,7 @@ class ReadTest(unittest.TestCase):
             self.executor._read_window = lambda window: self.reading(window, output="#\twhole\t3\n")
             self.executor.send_image = send_image
             self.executor._capture = lambda monitor, window: screen.Capture(
-                png=b"png", width=400, height=300, scale=0.5, what="the window Zapeo",
+                image=b"png", width=400, height=300, scale=0.5, what="the window Zapeo",
                 area={"x": 300, "y": 200, "width": 800, "height": 600})
             desktop_input._view = dataclasses.replace(desktop_input._view, taken=old)
             self.assertIn("Use screen.capture", self.executor.run("screen.input", click)["error"])
@@ -8195,7 +8234,9 @@ class VaultsTest(unittest.TestCase):
             return done
         self.addCleanup(screen_text._PAGES.clear)
         screen_text._PAGES.clear()
-        with mock.patch.object(screen_text.subprocess, "run", run):
+        # El ayudante no está: se mira con un proceso suelto. Con él, lo mismo.
+        with mock.patch.object(screen_text.subprocess, "run", run), \
+                mock.patch.object(screen_text.helper, "ask", return_value=None):
             self.assertFalse(screen_text.vault_page(info))
             self.assertFalse(screen_text.vault_page(info))          # en 3 s, de memoria
             screen_text.forget_pages()                              # un clic: la pestaña pudo cambiar
@@ -8203,6 +8244,13 @@ class VaultsTest(unittest.TestCase):
             self.assertTrue(screen_text.vault_page(info))           # eso sí se recuerda
             screen_text.forget_pages()
             self.assertTrue(screen_text.vault_page(info))
+        screen_text._PAGES.clear()
+        with mock.patch.object(screen_text.helper, "ask", return_value=("=edge://wallet/passwords", "seen")):
+            self.assertTrue(screen_text.vault_page(info))
+        screen_text._PAGES.clear()
+        info.title = "Bitwarden Web vault"      # no se dejó leer: decide el título
+        with mock.patch.object(screen_text.helper, "ask", return_value=("", "failed")):
+            self.assertEqual(screen_text.vault_page(info), vaults.titled(info.title))
 
     def test_browser_password_pages_are_blocked_in_every_browser(self):
         for address in ("edge://wallet/passwords", "chrome://password-manager/passwords", "about:logins",

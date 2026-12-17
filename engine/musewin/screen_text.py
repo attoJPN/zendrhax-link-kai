@@ -34,7 +34,9 @@ from musewin.desktop_input import Desktop, own
 
 SCRIPT = Path(__file__).with_name("data") / "read_window.ps1"
 READ_TIMEOUT_S = 15
-EYE_START_S = 10            # lo que se espera a que el vigilante del clic arranque
+EYE_START_S = 10            # lo que se espera a que el ayudante arranque
+HELPER_IDLE_S = 180         # sin preguntas en este rato, se cierra
+ADDRESS_TIMEOUT_S = 8       # y a que lea la dirección de una pestaña
 EYE_ANSWER_S = 4            # y a que diga qué hay en un punto
 MAX_READ = 1500             # elementos que se numeran en una lectura
 MAX_SHOWN = 250             # los que se le escriben a Muse de una vez
@@ -213,12 +215,7 @@ def vault_page(info) -> bool:
         known = _PAGES.get(key)
         if known is not None and now - known[0] < (PAGE_TTL_S if known[1] else CLEAR_TTL_S):
             return known[1]
-    try:
-        done = subprocess.run(_command("-Address", "-Handles", str(key[0])), capture_output=True, timeout=8,
-                              env=_environment(), stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
-        answer = done.stdout.decode("utf-8", "replace").strip()
-    except (OSError, subprocess.TimeoutExpired):
-        answer = "?"
+    answer = _address(key[0])
     found = vaults.page(answer[1:]) if answer.startswith("=") else vaults.titled(key[1])
     with _PAGES_LOCK:
         if len(_PAGES) > 200:
@@ -234,32 +231,103 @@ def forget_pages() -> None:
             del _PAGES[key]
 
 
-class Eye:
-    """Dice qué hay en un punto de la pantalla justo antes de pulsar ahí.
+def _address(handle: int) -> str:
+    """Lo que pone en la barra de direcciones, tras un «=»; «?» si no se pudo saber."""
+    began = time.monotonic()
+    answer = helper.ask(f"address,{handle}", ADDRESS_TIMEOUT_S)
+    if answer is not None:
+        return answer[0].strip() if answer[1] == "seen" else "?"
+    if time.monotonic() - began >= ADDRESS_TIMEOUT_S:
+        return "?"
+    try:
+        done = subprocess.run(_command("-Address", "-Handles", str(handle)), capture_output=True,
+                              timeout=ADDRESS_TIMEOUT_S, env=_environment(), stdin=subprocess.DEVNULL,
+                              creationflags=subprocess.CREATE_NO_WINDOW)
+        return done.stdout.decode("utf-8", "replace").strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return "?"
 
-    Vive lo que dura un ``screen.input``: arranca mientras la ventana viene al frente
-    y después contesta en milisegundos. Solo mira; a Muse no le llega lo que ve.
+
+class Helper:
+    """El lector, abierto entre una orden y la siguiente: arrancarlo cuesta más que todo lo que hace.
+
+    Contesta de una en una y solo a lo que se le pregunta: entre medias no mira nada. Se abre con la primera
+    pregunta, se cierra tras un rato sin ninguna, y Windows lo cierra si el motor desaparece (se queda sin
+    entrada). Si algo falla o tarda se cierra, y la siguiente pregunta abre otro.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, idle_s: float = HELPER_IDLE_S) -> None:
+        self._idle_s = idle_s
+        self._turn = threading.Lock()
+        self._process: subprocess.Popen | None = None
         self._ready = False
         self._lines: queue.Queue[str | None] = queue.Queue()
-        self._process: subprocess.Popen | None = None
+        self._last = 0.0
+        self._resting: threading.Timer | None = None
+
+    def start(self) -> None:
+        """Que vaya arrancando, sin esperarlo."""
+        if self._turn.acquire(blocking=False):      # si está contestando, ya está abierto
+            try:
+                self._open()
+            finally:
+                self._turn.release()
+
+    def ask(self, question: str, timeout: float) -> tuple[str, str] | None:
+        """Lo que contesta y cómo acabó. None si no contestó a tiempo, o si está con otra cosa."""
+        if not self._turn.acquire(timeout=timeout):
+            return None
+        try:
+            return self._query(question, timeout)
+        finally:
+            self._last = time.monotonic()
+            self._turn.release()
+
+    def close(self) -> None:
+        with self._turn:
+            self._shut()
+
+    def _rest(self) -> None:
+        """Se cierra si lleva un rato sin preguntas; si no, se vuelve a mirar cuando toque."""
+        with self._turn:
+            self._resting = None
+            if self._process is None:
+                return
+            left = self._last + self._idle_s - time.monotonic()
+            if left <= 0:
+                self._shut()
+            else:
+                self._rest_in(left)
+
+    def _rest_in(self, seconds: float) -> None:
+        self._resting = threading.Timer(seconds, self._rest)
+        self._resting.daemon = True
+        self._resting.start()
+
+    def _open(self) -> None:
+        if self._process is not None and self._process.poll() is None:
+            return
+        self._shut()
+        # Cola nueva: lo que quedara del anterior no puede pasar por respuesta de este.
+        self._ready, self._lines, self._last = False, queue.Queue(), time.monotonic()
         try:
             self._process = subprocess.Popen(
                 _command("-Follow"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 env=_environment(), creationflags=subprocess.CREATE_NO_WINDOW)
         except OSError:
             return
-        threading.Thread(target=self._listen, args=(self._process.stdout,), daemon=True).start()
+        threading.Thread(target=self._listen, args=(self._process.stdout, self._lines), daemon=True).start()
+        if self._resting is None:
+            self._rest_in(self._idle_s)
 
-    def _listen(self, output) -> None:
+    @staticmethod
+    def _listen(output, lines: queue.Queue) -> None:
         try:
             for line in output:
-                self._lines.put(line.decode("utf-8", "replace").rstrip("\r\n"))
+                lines.put(line.decode("utf-8", "replace").rstrip("\r\n"))
         except (OSError, ValueError):
             pass            # se cerró mientras se leía
-        self._lines.put(None)
+        lines.put(None)
 
     def _answer(self, limit: float) -> tuple[str, str] | None:
         """Lo que contesta hasta su línea de cierre, y cómo acabó. None si no llega a tiempo."""
@@ -270,13 +338,14 @@ class Eye:
             except queue.Empty:
                 line = None
             if line is None:
-                self.close()        # una respuesta que llegara tarde se tomaría por la de otro punto
+                self._shut()        # una respuesta que llegara tarde se tomaría por la de otra pregunta
                 return None
             if line.startswith("#\t"):
                 return "\n".join(lines), line[2:]
             lines.append(line)
 
     def _query(self, question: str, timeout: float) -> tuple[str, str] | None:
+        self._open()
         if self._process is None:
             return None
         if not self._ready:
@@ -287,21 +356,11 @@ class Eye:
             self._process.stdin.write((question + "\n").encode("ascii"))
             self._process.stdin.flush()
         except (OSError, ValueError):
-            self.close()
+            self._shut()
             return None
         return self._answer(timeout)
 
-    def focus(self, pid: int) -> str | None:
-        """Huella local del control con foco. No devuelve su texto."""
-        answer = self._query(f"focus,{pid}", 0.6)
-        return answer[0] if answer and answer[1] == "seen" and answer[0] else None
-
-    def under(self, x: int, y: int) -> list[Element] | None:
-        """Lo que hay en ese píxel, de dentro afuera. None si no se pudo mirar."""
-        answer = self._query(f"{x},{y}", EYE_ANSWER_S)
-        return parse(answer[0])[0] if answer is not None and answer[1] == "seen" else None
-
-    def close(self) -> None:
+    def _shut(self) -> None:
         process, self._process = self._process, None
         if process is None:
             return
@@ -314,8 +373,50 @@ class Eye:
                 pass
 
 
+helper = Helper()
+
+
+class Eye:
+    """Dice qué hay en un punto de la pantalla justo antes de pulsar ahí.
+
+    Vive lo que dura un ``screen.input``, con el ayudante de siempre: si no estaba abierto, arranca mientras la
+    ventana viene al frente. Solo mira; a Muse no le llega lo que ve. Si una vez no contesta, ya no se le
+    pregunta más en ese ``screen.input``: sin saber qué hay debajo no se pulsa.
+    """
+
+    def __init__(self) -> None:
+        self._open = True
+        helper.start()
+
+    def _query(self, question: str, timeout: float) -> tuple[str, str] | None:
+        answer = helper.ask(question, timeout) if self._open else None
+        self._open = answer is not None
+        return answer
+
+    def focus(self, pid: int) -> str | None:
+        """Huella local del control con foco. No devuelve su texto."""
+        answer = self._query(f"focus,{pid}", 0.6)
+        return answer[0] if answer and answer[1] == "seen" and answer[0] else None
+
+    def under(self, x: int, y: int) -> list[Element] | None:
+        """Lo que hay en ese píxel, de dentro afuera. None si no se pudo mirar."""
+        answer = self._query(f"{x},{y}", EYE_ANSWER_S)
+        return parse(answer[0])[0] if answer is not None and answer[1] == "seen" else None
+
+    def close(self) -> None:
+        self._open = False
+
+
 def _run_script(handles: list[int]) -> str:
-    try:
+    began = time.monotonic()
+    answer = helper.ask(f"read,{MAX_READ}," + ",".join(str(handle) for handle in handles), READ_TIMEOUT_S)
+    if answer is not None:
+        if answer[1] == "failed":
+            raise ReadError("the window reader failed")
+        return answer[0] + "\n#\t" + answer[1]
+    if time.monotonic() - began >= READ_TIMEOUT_S:
+        raise ReadError("reading the window took too long; use screen.capture for this one")
+    try:        # el ayudante no está: se lee con uno nuevo, solo para esto
         done = subprocess.run(
             _command("-Handles", ",".join(str(handle) for handle in handles), "-MaxElements", str(MAX_READ)),
             capture_output=True, timeout=READ_TIMEOUT_S, env=_environment(), stdin=subprocess.DEVNULL,

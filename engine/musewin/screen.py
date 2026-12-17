@@ -1,8 +1,11 @@
-"""Una foto de la pantalla, o de una sola ventana, en PNG.
+"""Una foto de la pantalla, o de una sola ventana, en JPEG (o en PNG, si tiene que ser exacta).
 
 Es lo que hay detrás de ``screen.capture``: Muse no ve el PC, así que pide una
-imagen y el motor se la manda. Usa la API de Windows con ``ctypes`` y arma el
-PNG con ``zlib``: no añade dependencias.
+imagen y el motor se la manda. Usa la API de Windows con ``ctypes`` (el JPEG lo
+hace GDI+) y arma el PNG con ``zlib``: no añade dependencias.
+
+- En JPEG pesa varias veces menos y tarda menos en hacerse y en llegar. El PNG
+  queda para el OCR, que no sale del PC, y para cuando GDI+ no pueda.
 
 - La imagen se reduce hasta que su lado largo cabe en ``MAX_EDGE`` y el archivo
   en lo que Muse acepta (2 MiB); se devuelve la escala para poder traducir un
@@ -18,12 +21,14 @@ from __future__ import annotations
 import ctypes
 import math
 import struct
+import threading
 import zlib
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Callable
 
 MAX_EDGE = 1920
+JPEG_QUALITY = 90                       # con menos, el texto pequeño de color se emborrona
 MAX_BYTES = 2 * 1024 * 1024 - 8192      # el límite de Muse, con margen
 MAX_LISTED_WINDOWS = 30
 _SRCCOPY, _CAPTUREBLT, _HALFTONE = 0x00CC0020, 0x40000000, 4
@@ -43,13 +48,17 @@ class Minimized(CaptureError):
 
 @dataclass(frozen=True)
 class Capture:
-    png: bytes
+    image: bytes
     width: int
     height: int
     what: str               # qué se fotografió, para el dueño y para Muse
     area: dict              # x, y, width, height en la pantalla, en píxeles reales
     scale: float            # píxeles de la imagen por cada píxel de pantalla
     handle: int = 0         # la ventana fotografiada; 0 si fue la pantalla
+
+    @property
+    def mime(self) -> str:
+        return "image/jpeg" if self.image[:2] == b"\xff\xd8" else "image/png"
 
 
 class _Rect(ctypes.Structure):
@@ -235,14 +244,103 @@ def encode_png(bgra: bytes, width: int, height: int) -> bytes:
             + chunk(b"IEND", b""))
 
 
-def _shrunk(grab, sw: int, sh: int) -> tuple[bytes, int, int, float]:
-    """Llama a ``grab(ancho, alto)`` con tamaños cada vez menores hasta que el PNG cabe."""
+class _Guid(ctypes.Structure):
+    _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
+
+
+class _Startup(ctypes.Structure):
+    _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),
+                ("no_thread", wintypes.BOOL), ("no_codecs", wintypes.BOOL)]
+
+
+class _EncoderParameters(ctypes.Structure):        # con un solo parámetro: la calidad
+    _fields_ = [("count", ctypes.c_uint32), ("guid", _Guid), ("values", ctypes.c_uint32),
+                ("type", ctypes.c_uint32), ("value", ctypes.c_void_p)]
+
+
+_JPEG = _Guid(0x557CF401, 0x1A04, 0x11D3, (ctypes.c_ubyte * 8)(0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E))
+_QUALITY = _Guid(0x1D5BE4B5, 0xFA4A, 0x452D, (ctypes.c_ubyte * 8)(0x9C, 0xDD, 0x5D, 0xB3, 0x51, 0x05, 0xE7, 0xEB))
+_gdiplus_lock = threading.Lock()
+_gdiplus = None
+
+
+def _gdi_plus():
+    """GDI+, encendido una vez para todo lo que dure el motor."""
+    global _gdiplus
+    with _gdiplus_lock:
+        if _gdiplus is None:
+            library, token = ctypes.WinDLL("gdiplus"), ctypes.c_size_t()
+            if library.GdiplusStartup(ctypes.byref(token), ctypes.byref(_Startup(1, None, False, False)), None):
+                raise OSError("GDI+ did not start")
+            library.GdipCreateBitmapFromScan0.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                                          ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)]
+            library.GdipSaveImageToStream.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(_Guid),
+                                                      ctypes.POINTER(_EncoderParameters)]
+            library.GdipDisposeImage.argtypes = [ctypes.c_void_p]
+            _gdiplus = library
+        return _gdiplus
+
+
+def encode_jpeg(bgra: bytes, width: int, height: int, quality: int = JPEG_QUALITY) -> bytes:
+    """``OSError`` si Windows no puede."""
+    if len(bgra) != width * height * 4:
+        raise OSError("the picture has the wrong size")
+    gdiplus = _gdi_plus()
+    ole32, kernel32 = ctypes.WinDLL("ole32"), ctypes.WinDLL("kernel32")
+    ole32.CreateStreamOnHGlobal.argtypes = [ctypes.c_void_p, wintypes.BOOL, ctypes.POINTER(ctypes.c_void_p)]
+    ole32.GetHGlobalFromStream.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    for name, result in (("GlobalLock", ctypes.c_void_p), ("GlobalUnlock", wintypes.BOOL)):
+        getattr(kernel32, name).argtypes, getattr(kernel32, name).restype = [ctypes.c_void_p], result
+    image, stream, memory = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    level = ctypes.c_uint32(quality)
+    options = _EncoderParameters(1, _QUALITY, 1, 4, ctypes.cast(ctypes.byref(level), ctypes.c_void_p))
+    # 0x22009: 32 bits por píxel sin transparencia, que es como lo da Windows.
+    if gdiplus.GdipCreateBitmapFromScan0(width, height, width * 4, 0x22009, bgra, ctypes.byref(image)):
+        raise OSError("GDI+ did not take the picture")
+    try:
+        if ole32.CreateStreamOnHGlobal(None, True, ctypes.byref(stream)):
+            raise OSError("no memory for the picture")
+        # IStream: Release es la función 2 de su tabla, Seek la 5.
+        table = ctypes.cast(ctypes.cast(stream, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+        release = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(table[2])
+        seek = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_longlong, wintypes.DWORD,
+                                  ctypes.POINTER(ctypes.c_ulonglong))(table[5])
+        try:
+            size = ctypes.c_ulonglong()
+            if (gdiplus.GdipSaveImageToStream(image, stream, ctypes.byref(_JPEG), ctypes.byref(options))
+                    or seek(stream, 0, 2, ctypes.byref(size))       # hasta el final: lo que ocupa
+                    or ole32.GetHGlobalFromStream(stream, ctypes.byref(memory))):
+                raise OSError("GDI+ did not encode the picture")
+            place = kernel32.GlobalLock(memory)
+            if not place:
+                raise OSError("the picture could not be read back")
+            try:
+                return ctypes.string_at(place, size.value)
+            finally:
+                kernel32.GlobalUnlock(memory)
+        finally:
+            release(stream)
+    finally:
+        gdiplus.GdipDisposeImage(image)
+
+
+def _encoded(bgra: bytes, width: int, height: int, exact: bool) -> bytes:
+    if not exact:
+        try:
+            return encode_jpeg(bgra, width, height)
+        except (OSError, AttributeError):
+            pass
+    return encode_png(bgra, width, height)
+
+
+def _shrunk(grab, sw: int, sh: int, exact: bool = False) -> tuple[bytes, int, int, float]:
+    """Llama a ``grab(ancho, alto)`` con tamaños cada vez menores hasta que la imagen cabe."""
     scale = min(1.0, MAX_EDGE / max(sw, sh))
     for _ in range(6):
         width, height = max(1, round(sw * scale)), max(1, round(sh * scale))
-        png = encode_png(grab(width, height), width, height)
-        if len(png) <= MAX_BYTES:
-            return png, width, height, scale
+        image = _encoded(grab(width, height), width, height, exact)
+        if len(image) <= MAX_BYTES:
+            return image, width, height, scale
         scale *= 0.75
     raise CaptureError("the picture is too large to send even after shrinking it")
 
@@ -302,17 +400,17 @@ def blacked(bgra: bytes, width: int, height: int, area: dict, hidden: list[tuple
 
 def capture(monitor: int | None = None, window: str | None = None,
             skip: Callable[[int], bool] | None = None,
-            hide: Callable[[], list[tuple[int, int, int, int]]] | None = None) -> Capture:
+            hide: Callable[[], list[tuple[int, int, int, int]]] | None = None, exact: bool = False) -> Capture:
     """La pantalla principal, la número ``monitor`` (0: todas juntas) o la ventana cuyo título contiene ``window``.
 
     ``skip`` dice qué ventana no se fotografía por su nombre: la de la propia app. Si es la que toca, no se
     pasa a otra con un título parecido: se dice que no, igual que al leerla. ``hide`` dice qué trozos salen en
-    negro en una foto de la pantalla: donde se ve la propia app.
+    negro en una foto de la pantalla: donde se ve la propia app. ``exact`` la pide en PNG, sin perder nada.
     """
     user32, gdi32 = _api()
     with _RealPixels():
         if window:
-            return _capture_window(user32, gdi32, window, skip)
+            return _capture_window(user32, gdi32, window, skip, exact)
         screens = _monitors(user32)
         if not screens:
             raise CaptureError("no screen found")
@@ -338,11 +436,12 @@ def capture(monitor: int | None = None, window: str | None = None,
             # Antes y después: la ventana pudo aparecer o moverse mientras se copiaba.
             return blacked(data, width, height, area, before + (hide() if hide is not None else []))
 
-        png, width, height, scale = _shrunk(grab, area["width"], area["height"])
-        return Capture(png, width, height, what, area, scale)
+        image, width, height, scale = _shrunk(grab, area["width"], area["height"], exact)
+        return Capture(image, width, height, what, area, scale)
 
 
-def _capture_window(user32, gdi32, wanted: str, skip: Callable[[int], bool] | None = None) -> Capture:
+def _capture_window(user32, gdi32, wanted: str, skip: Callable[[int], bool] | None = None,
+                    exact: bool = False) -> Capture:
     matches = [(handle, title) for handle, title in _windows(user32) if wanted.lower() in title.lower()]
     if not matches:
         raise CaptureError(f"no open window has {wanted!r} in its title")
@@ -369,10 +468,10 @@ def _capture_window(user32, gdi32, wanted: str, skip: Callable[[int], bool] | No
             return _pixels(user32, gdi32, canvas, 0, 0, area["width"], area["height"],
                            width, height, _SRCCOPY)
 
-        png, width, height, scale = _shrunk(grab, area["width"], area["height"])
+        image, width, height, scale = _shrunk(grab, area["width"], area["height"], exact)
     finally:
         gdi32.SelectObject(canvas, previous)
         gdi32.DeleteObject(bitmap)
         gdi32.DeleteDC(canvas)
         user32.ReleaseDC(None, screen)
-    return Capture(png, width, height, f"the window {title!r}", area, scale, int(handle))
+    return Capture(image, width, height, f"the window {title!r}", area, scale, int(handle))

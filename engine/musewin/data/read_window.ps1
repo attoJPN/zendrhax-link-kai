@@ -9,6 +9,8 @@
 #
 # Con -Follow no lee ventanas: se queda abierto y, por cada "x,y" que le llega, dice qué hay
 # en ese punto y dentro de qué está, con las mismas líneas. Así se comprueba un clic antes de darlo.
+# También contesta "focus,proceso", "read,máximo,ventana,ventana..." (lo mismo que sin -Follow) y
+# "address,ventana": abierto contesta en centésimas, y arrancar de nuevo cuesta más de medio segundo.
 #
 # Con -Page no da elementos: da el texto de la página o del documento, entero y en orden, también lo
 # que hay que bajar para ver. Con -WaitMs espera a que cambie y se quede quieto (alguien está
@@ -70,8 +72,11 @@ namespace MuseWin
         private const int AfterFirstLookMs = 80;
 
         // Sin esto Windows le daría a este proceso posiciones "escaladas", no píxeles reales.
+        private static bool real;
         private static void RealPixels()
         {
+            if (real) return;
+            real = true;
             try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch (EntryPointNotFoundException) { }
             SetProcessDPIAware();
         }
@@ -379,7 +384,7 @@ namespace MuseWin
             catch (Exception) { return "?"; }
         }
 
-        public static void Follow(TextReader questions, TextWriter answers)
+        public static void Follow(TextReader questions, TextWriter answers, int maxNodes, int maxMs)
         {
             RealPixels();
             var cache = Everything(TreeScope.Element);
@@ -390,10 +395,14 @@ namespace MuseWin
             {
                 var lines = new StringBuilder();
                 var state = "seen";
+                string reading = null;       // lleva ya su propia línea de cierre
                 try
                 {
                     var point = question.Split(',');
-                    if (point[0] == "focus")
+                    if (point[0] == "read")
+                        reading = Read(string.Join(",", point, 2, point.Length - 2), int.Parse(point[1]), maxNodes, maxMs);
+                    else if (point[0] == "address") lines.Append(Breaks.Replace(PageAddress(point[1]), " ")).Append('\n');
+                    else if (point[0] == "focus")
                     {
                         var focus = AutomationElement.FocusedElement;
                         if (focus != null && focus.Current.ProcessId == int.Parse(point[1]) && !focus.Current.IsPassword)
@@ -408,7 +417,7 @@ namespace MuseWin
                     else InspectPoint(point, cache, lines);
                 }
                 catch (Exception) { state = "failed"; }
-                answers.Write(lines.Append("#\t").Append(state).Append('\n').ToString());
+                answers.Write(reading ?? lines.Append("#\t").Append(state).Append('\n').ToString());
                 answers.Flush();
             }
         }
@@ -533,5 +542,5 @@ if ($Act) {
 if ($Page) { [Console]::Out.Write([MuseWin.Reader]::Page($Handles, $MaxNodes, $MaxMs, $WaitMs)); exit }
 if ($Watch) { [MuseWin.Reader]::Wait($Handles, $MaxNodes, $MaxMs, $Base, $Parent, [Console]::Out); exit }
 if ($Address) { [Console]::Out.Write([MuseWin.Reader]::PageAddress($Handles)); exit }
-if ($Follow) { [MuseWin.Reader]::Follow([Console]::In, [Console]::Out); exit }
+if ($Follow) { [MuseWin.Reader]::Follow([Console]::In, [Console]::Out, $MaxNodes, $MaxMs); exit }
 [Console]::Out.Write([MuseWin.Reader]::Read($Handles, $MaxElements, $MaxNodes, $MaxMs))

@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -204,6 +205,50 @@ $image.Save($mem, [Drawing.Imaging.ImageFormat]::Png)
             self.assertIn((wanted.kind, wanted.name, wanted.identity),
                           [(element.kind, element.name, element.identity) for element in seen])
             self.assertNotIn(SECRET, repr(seen))
+
+    def test_the_reader_stays_open_and_says_the_same_as_a_new_one(self) -> None:
+        helper = screen_text.Helper()
+        self.addCleanup(helper.close)
+        question = f"read,{screen_text.MAX_READ},{self.handle}"
+        first = helper.ask(question, 15)
+        process = helper._process
+        done = subprocess.run(screen_text._command("-Handles", str(self.handle), "-MaxElements", "1500"),
+                              capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        alone = screen_text.parse(done.stdout.decode("utf-8"))
+        self.assertTrue(alone[0])
+        self.assertEqual(screen_text.parse(first[0])[0], alone[0])      # también las posiciones
+        self.assertNotIn(SECRET, first[0])
+        self.assertEqual(helper.ask(question, 15), first)
+        self.assertEqual(helper.ask("address,0", 8), ("?", "seen"))
+        self.assertEqual(helper.ask("esto,no", 4)[1], "failed")         # una pregunta mala no lo rompe
+        self.assertEqual(helper.ask(question, 15), first)
+        self.assertIs(helper._process, process)
+
+    def test_the_reader_comes_back_if_it_dies_and_leaves_if_nobody_asks(self) -> None:
+        helper = screen_text.Helper(idle_s=1.0)
+        self.addCleanup(helper.close)
+        self.assertEqual(helper.ask("address,0", 8), ("?", "seen"))
+        helper._process.kill()
+        helper._process.wait(5)
+        self.assertEqual(helper.ask("address,0", 8), ("?", "seen"))
+        process = helper._process
+        process.wait(10)                # se cierra solo
+        with helper._turn:
+            self.assertIsNone(helper._process)
+        self.assertEqual(helper.ask("address,0", 8), ("?", "seen"))
+
+    def test_the_reader_goes_away_with_the_engine(self) -> None:
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from musewin import screen_text as s; "
+                "s.helper.ask('address,0', 8); print(s.helper._process.pid, flush=True); import os; os._exit(1)")
+        done = subprocess.run([sys.executable, "-c", code, str(Path(__file__).resolve().parents[1])],
+                              capture_output=True, text=True, timeout=30)
+        pid = int(done.stdout)
+        for _ in range(50):
+            listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True).stdout
+            if str(pid).encode() not in listed:
+                return
+            time.sleep(0.1)
+        self.fail("el ayudante sigue abierto sin el motor")
 
     def test_the_watcher_gives_up_instead_of_guessing(self) -> None:
         eye = screen_text.Eye()

@@ -27,6 +27,7 @@ from __future__ import annotations
 import concurrent.futures
 import ctypes
 import getpass
+import hashlib
 import logging
 import os
 import platform
@@ -54,6 +55,8 @@ log = logging.getLogger(__name__)
 MAX_COMMAND_CHARS = 30000
 SEND_IMAGE_WAIT_S = 8      # lo que screen.capture espera el acuse de Muse antes de responder
 READ_AFTER_INPUT_S = 0.4   # lo que se deja a un programa reaccionar antes de leer cómo quedó
+SETTLE_STEP_S = 0.15       # después se lee otra vez, hasta que dos lecturas seguidas digan lo mismo...
+SETTLE_MAX_S = 1.2         # ...y algo haya cambiado desde lo que Muse vio, o pase este rato
 UNREADABLE = 3             # con menos elementos que esto, la ventana no se describe: hace falta una foto
 STALE_SHOWN = 80           # elementos de la lectura nueva que caben en el aviso de pantalla antigua
 PICTURE_AFTER_WAIT_S = 3   # lo que screen.input espera el acuse de la foto que manda por su cuenta
@@ -375,6 +378,11 @@ def find_shell() -> str:
     return shutil.which("pwsh") or shutil.which("powershell") or "powershell.exe"
 
 
+def _looks(reading) -> bytes:
+    """La huella de una lectura: para saber si dos dicen lo mismo, sin guardar lo que dicen."""
+    return hashlib.sha256(repr((reading.handle, reading.title, reading.elements)).encode("utf-8", "replace")).digest()
+
+
 def _log_late_image(sending) -> None:
     problem = None if sending.cancelled() else sending.exception()
     if problem is not None:
@@ -403,6 +411,7 @@ class WindowsExecutor(base.Executor):
         # La huella de lo último que Muse leyó entero en cada ventana, hasta que toca algo (``window_watch``).
         self._last_marks: dict[int, str] = {}
         self._progress = screen_actions.Progress()
+        self._seen = None       # la huella de la última lectura que se le dio a Muse
         # Lo pone el servicio: dice si el dueño deja que el PC le escriba a Muse (muse-watch).
         self.may_notify = None
         # Lo pone el servicio: dónde se guarda cada archivo antes de cambiarlo (``file_backup``).
@@ -714,7 +723,7 @@ class WindowsExecutor(base.Executor):
             log.warning("screen.capture: could not send the picture: %s", type(exc).__name__)
             return error(f"the picture was taken but Muse did not take it ({type(exc).__name__}: {exc})")
         log.info("screen.capture: %s %s, %dx%d, %d bytes", "sent" if sent else "sending",
-                 shot.what, shot.width, shot.height, len(shot.png))
+                 shot.what, shot.width, shot.height, len(shot.image))
         return ok({
             "sent": sent, "what": shot.what, "width": shot.width, "height": shot.height,
             "area": shot.area, "scale": round(shot.scale, 4), "windows": desktop_input.visible_titles(),
@@ -726,7 +735,7 @@ class WindowsExecutor(base.Executor):
 
     def _send_shot(self, shot, message: str, chat, wait_s: float) -> bool:
         """Manda una foto a Muse: True si acusó recibo, False si aún va de camino. Lanza si no se pudo."""
-        sending = self.send_image(shot.png, "image/png", message, chat if isinstance(chat, str) and chat else None)
+        sending = self.send_image(shot.image, shot.mime, message, chat if isinstance(chat, str) and chat else None)
         # Muse puede no acusar recibo hasta acabar este comando: no se le espera más que un momento.
         try:
             sending.result(timeout=wait_s)
@@ -759,7 +768,7 @@ class WindowsExecutor(base.Executor):
             log.info("screen.input: no picture afterwards: %s", type(exc).__name__)
             return None
         log.info("screen.input: picture of %s sent afterwards, %dx%d, %d bytes",
-                 shot.what, shot.width, shot.height, len(shot.png))
+                 shot.what, shot.width, shot.height, len(shot.image))
         return {"picture": {"sent": sent, "what": shot.what, "width": shot.width, "height": shot.height,
                             "scale": round(shot.scale, 4)},
                 "note": "That window does not describe itself as text, so a picture of it after your steps "
@@ -797,7 +806,7 @@ class WindowsExecutor(base.Executor):
         except screen_text.ReadError as exc:
             reading, problem = None, str(exc)
         if reading is not None:
-            desktop_input.remember_reading(reading)
+            self._remember(reading)
             if len(reading.elements) >= UNREADABLE:
                 return (nothing + "Here is the window read again just now. Its numbers replace the earlier ones: "
                         "send your steps again using them.\n" + screen_text.render(reading, limit=STALE_SHOWN))
@@ -810,6 +819,28 @@ class WindowsExecutor(base.Executor):
         if reading is None:
             return nothing + f"The window could not be read now ({problem}); use screen.read or screen.capture, then send your steps again."
         return nothing + "Use screen.capture to see it now, then send your steps again."
+
+    def _settled(self, look):
+        """Cómo quedó la ventana tras tocarla. Leer cuesta centésimas: sin esto saldría a medio cambiar."""
+        until = time.monotonic() + SETTLE_MAX_S
+        reading, earlier = look(), self._seen
+        # Con tan pocos elementos, la lectura ya esperó y volvió a mirar por su cuenta.
+        while len(reading.elements) >= screen_text.FEW and time.monotonic() < until:
+            time.sleep(SETTLE_STEP_S)
+            try:
+                again = look()
+            except screen_text.ReadError:
+                # Se cerró o cambió justo ahora: lo leído ya no vale, y se dice qué pasa con lo que haya.
+                reading = look()
+                break
+            still, reading = _looks(again) == _looks(reading), again
+            if still and _looks(reading) != earlier:
+                break
+        return reading
+
+    def _remember(self, reading) -> None:
+        desktop_input.remember_reading(reading)
+        self._seen = _looks(reading)
 
     def last_read(self, handle: int) -> str:
         """La huella de lo último que Muse leyó en esa ventana, o "" si no la leyó o tocó algo después."""
@@ -843,14 +874,14 @@ class WindowsExecutor(base.Executor):
             return ok({**done, "note": "The owner does not let you see the screen here, so ask them how it went."})
         time.sleep(READ_AFTER_INPUT_S)
         try:
-            reading = self._read_window(None)
+            reading = self._settled(lambda: self._read_window(None))
         except screen_text.ReadError as exc:
             picture = self._picture_after("", params)
             if picture:
                 done["observation"] = self._progress.record(before)
                 return ok({**done, **picture})
             return ok({**done, "note": f"The window could not be read afterwards ({exc}); use screen.read or screen.capture to check."})
-        desktop_input.remember_reading(reading)
+        self._remember(reading)
         if len(reading.elements) < UNREADABLE:
             picture = self._picture_after(reading.title, params)
             if picture is not None:
@@ -879,12 +910,12 @@ class WindowsExecutor(base.Executor):
             if (not self.may_read_screen() or not desktop.exists(info.handle)
                     or desktop.info(info.handle).pid != info.pid):
                 return ok(done)
-            reading = screen_text.read(info.handle, desktop)
+            reading = self._settled(lambda: screen_text.read(info.handle, desktop))
             if reading.pid != info.pid or not self.may_read_screen():
                 return ok(done)
         except (screen_text.ReadError, desktop_input.InputError, OSError):
             return ok(done)
-        desktop_input.remember_reading(reading)
+        self._remember(reading)
         done.update(verification=screen_actions.verify(step, mark, reading),
                     observation=self._progress.record(before), screen=screen_text.render(reading, limit=150))
         return ok(done)
@@ -905,13 +936,13 @@ class WindowsExecutor(base.Executor):
         try:
             if not valid() or not reading.title:
                 return {"ocr_error": "Window not available for OCR."}
-            shot = self._capture(None, reading.title)
+            shot = self._capture(None, reading.title, exact=True)
             if shot.handle != reading.handle or not valid():
                 return {"ocr_error": "Window changed. Read again."}
             cmd = screen_text._command()
             cmd[-1] = str(screen_text.SCRIPT.with_name("ocr.ps1"))
             data, _, code, late = self._run_child(cmd, os.environ.get("SystemRoot", r"C:\Windows"), 12,
-                                                   stdin=shot.png)
+                                                   stdin=shot.image)
             if not code and not late and valid():
                 lines = data.decode("utf-8", "replace").splitlines()
                 return {"ocr": "\n".join(s for s in lines if not find or find.casefold() in s.casefold())[:12000]}
@@ -945,7 +976,7 @@ class WindowsExecutor(base.Executor):
                 self._last_marks.clear()
             self._last_marks[reading.handle] = reading.mark
             return ok({"window": reading.title, "text": screen_text.render_page(reading, find)})
-        desktop_input.remember_reading(reading)
+        self._remember(reading)
         log.info("screen.read: %d elements", len(reading.elements))
         extra = self._ocr(reading, find) if params.get("ocr") else {}
         return ok({**extra, "window": reading.title, "elements": len(reading.elements),
@@ -968,7 +999,7 @@ class WindowsExecutor(base.Executor):
     def _desktop(self):
         return None     # el de verdad; las pruebas ponen otro
 
-    def _capture(self, monitor: int | None, window: str | None):
+    def _capture(self, monitor: int | None, window: str | None, exact: bool = False):
         desktop = self._desktop() or desktop_input.Desktop()
         if not window and desktop_input.whole_screen_blocked(desktop):
             raise screen.CaptureError("App exclusions are active, or a password manager is open. Specify an "
@@ -980,7 +1011,7 @@ class WindowsExecutor(base.Executor):
                 raise screen.CaptureError(desktop_input.BLOCKED)
             return desktop_input.own(info)
 
-        shot = screen.capture(monitor, window, skip=skip, hide=desktop.own_areas)
+        shot = screen.capture(monitor, window, skip=skip, hide=desktop.own_areas, exact=exact)
         desktop_input.forget_pages()        # la pestaña pudo cambiar mientras tanto: se mira otra vez, sin recordar
         if (not shot.handle and desktop_input.whole_screen_blocked(desktop)) or (shot.handle and skip(shot.handle)):
             raise screen.CaptureError("Screen access changed during capture.")
