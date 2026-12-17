@@ -23,4 +23,13 @@ $inputStream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream(
 $decoder = Get-OperationResult ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($inputStream)) ([Windows.Graphics.Imaging.BitmapDecoder])
 $bitmap = Get-OperationResult ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
 $result = Get-OperationResult ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-foreach ($line in $result.Lines) { [Console]::WriteLine($line.Text) }
+foreach ($line in $result.Lines) {
+    # Delante, el centro de la linea en pixeles de la imagen: asi Muse puede senalarla.
+    $left = [double]::MaxValue; $top = [double]::MaxValue; $right = 0.0; $bottom = 0.0
+    foreach ($word in $line.Words) {
+        $box = $word.BoundingRect
+        $left = [Math]::Min($left, $box.X); $top = [Math]::Min($top, $box.Y)
+        $right = [Math]::Max($right, $box.X + $box.Width); $bottom = [Math]::Max($bottom, $box.Y + $box.Height)
+    }
+    [Console]::WriteLine("$([int](($left + $right) / 2)),$([int](($top + $bottom) / 2)) $($line.Text)")
+}

@@ -26,7 +26,7 @@ import os
 import threading
 import time
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, NamedTuple
 
 from musewin import clipboard, screen, vaults
@@ -117,6 +117,7 @@ class View:
     pid: int = 0
     title: str = ""
     image_digest: bytes = b""
+    text_digest: bytes = b""        # en una ventana dibujada, la huella del texto que se reconoció en ella
 
 
 @dataclass(frozen=True)
@@ -256,6 +257,13 @@ def remember_reading(reading) -> None:
     }
     _view = View(dict(area), 1.0, area["width"], area["height"], reading.handle,
                  f"the window {reading.title!r}", time.monotonic(), elements, reading.pid, reading.title)
+
+
+def remember_text(digest: bytes) -> None:
+    """El texto reconocido en la ventana que Muse acaba de leer: también cuenta como algo que cambió."""
+    global _view
+    if _view is not None:
+        _view = replace(_view, text_digest=digest)
 
 
 def current_view() -> View | None:

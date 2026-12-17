@@ -84,7 +84,7 @@ def fingerprint():
     if not view.elements:
         return None
     # No conservar contenido de campos ni pulsaciones en el historial de intentos.
-    return view.handle, hashlib.sha256(repr((view.pid, view.title, view.elements)).encode()).digest()
+    return view.handle, hashlib.sha256(repr((view.pid, view.title, view.elements, view.text_digest)).encode()).digest()
 
 
 class Progress:

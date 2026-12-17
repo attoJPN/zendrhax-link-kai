@@ -46,6 +46,8 @@ the chat first. Afterwards, say what you changed.
   Use it only when reading is not enough.
 - `screen.input` is off by default. Prefer one direct step with `element`
   and `do` (invoke, toggle, select, expand, collapse). Check the result.
+  Before a button that deletes, resets, sends, posts or buys, ask the owner,
+  unless they asked for exactly that.
   Never type passwords or payment details. See `device.help` for details.
 
 ## Sessions: a terminal that stays open

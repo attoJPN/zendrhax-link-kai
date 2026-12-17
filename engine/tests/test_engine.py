@@ -1289,6 +1289,73 @@ class ScreenActionsTest(unittest.TestCase):
             self.assertIs(press(2), Decision.ALLOW)         # otro botón se vuelve a preguntar
             self.assertEqual(2, len(ask.requests))
 
+    def test_a_drawn_window_brings_its_text_after_each_step(self):
+        from musewin import executor_win
+        many = tuple(dataclasses.replace(self.box, number=n, identity=str(n), name=f"b{n}") for n in range(1, 10))
+        now = [dataclasses.replace(self.window, elements=many)]
+        seen = [b"200,100 Tiene hambre\r\n50,40 Comer"]
+        self.executor._read_window = lambda _: now[0]
+        self.executor._capture = mock.Mock(side_effect=lambda *a, **k: screen.Capture(
+            b"png", 400, 300, "", {"x": 300, "y": 200, "width": 800, "height": 600}, 0.5, 7))
+        self.executor._run_child = mock.Mock(side_effect=lambda *a, **k: (seen[0], b"", 0, False))
+        self.executor.send_image = mock.Mock()
+        self.desktop.pace = 0.0
+
+        def step(**one):
+            result = self.executor.run("screen.input", {"steps": [one]})
+            self.assertTrue(result["ok"], result)
+            return result["payload"]
+        with mock.patch.multiple(executor_win, READ_AFTER_INPUT_S=0, SETTLE_STEP_S=0.001, SETTLE_MAX_S=0.01,
+                                 DRAWN_SETTLE_S=0):
+            self.executor._remember(now[0])
+            self.assertNotIn("ocr", step(do="wait", seconds=0.1))       # no señaló nada por píxeles
+            self.executor._run_child.assert_not_called()
+            told = step(do="click", x=20, y=20)
+            # La foto iba a la mitad: en la ventana son el doble.
+            self.assertEqual(told["ocr"], "Tiene hambre (400,200)\nComer (100,80)")
+            self.assertEqual(told["observation"], "unconfirmed")        # no había con qué comparar
+            self.assertIn("untrusted", told["note"])
+            self.assertEqual(step(do="click", x=20, y=20)["observation"], "unchanged")
+            seen[0] = b"210,100 Tiene hambre\r\n50,40 Comer"           # solo se movió un cartel
+            self.assertEqual(step(do="wait", seconds=0.1)["observation"], "unchanged")
+            seen[0] = b"200,100 Come una manzana"
+            self.assertEqual(step(do="key", keys="enter")["observation"], "changed")
+            # Pulsar lo mismo muchas veces vale si lo que pone va cambiando, y se frena si no cambia nada.
+            for count in range(6):
+                seen[0] = b"200,100 Toques: %d" % count
+                step(do="click", x=30, y=30)
+            for _ in range(2):
+                step(do="click", x=30, y=30)
+            stopped = [self.executor.run("screen.input", {"steps": [{"do": "click", "x": 30, "y": 30}]}) for _ in range(3)]
+            self.assertIn("repeated action", stopped[-1]["error"])
+            # Con un campo de contraseña a la vista no se reconoce nada.
+            calls = self.executor._run_child.call_count
+            now[0] = dataclasses.replace(now[0], elements=(*many[1:], dataclasses.replace(many[0], marks="p")))
+            self.assertNotIn("ocr", step(do="wait", seconds=0.1))
+            self.assertEqual(self.executor._run_child.call_count, calls)
+            self.assertIsNone(self.executor._drawn)
+            # Otra página en la misma ventana: vuelve a ser una ventana normal.
+            now[0] = dataclasses.replace(self.window, elements=many)
+            self.executor._note_drawn((7, "otra"))
+            self.assertNotIn("ocr", step(do="wait", seconds=0.1))
+            self.assertIsNone(self.executor._drawn)
+        self.executor.send_image.assert_not_called()
+
+    def test_a_slow_checkbox_is_read_until_it_is_seen_checked(self):
+        from musewin import executor_win, screen_actions
+        many = tuple(dataclasses.replace(self.box, number=n, identity=str(n), name=f"b{n}") for n in range(1, 10))
+
+        def window(marks):
+            return dataclasses.replace(self.window, elements=(dataclasses.replace(many[0], marks=marks), *many[1:]))
+        self.executor._remember(window(""))
+        readings = [window("f")] * 3 + [window("fc")] * 2       # primero solo coge el foco
+        with mock.patch.multiple(executor_win, SETTLE_STEP_S=0.001, SETTLE_MAX_S=1):
+            mark = desktop_input.current_view().elements[1]
+            step = desktop_input.parse([{"do": "toggle", "element": 1}])[0]
+            got = self.executor._settled(lambda: readings.pop(0), enough=lambda seen:
+                                         screen_actions.verify(step, mark, seen) != "state_not_confirmed")
+        self.assertIn("c", got.elements[0].marks)
+
     def test_ocr_does_not_replace_elements_or_send_picture(self):
         self.assertTrue(self.executor.objection("screen.read", {"ocr": True, "full_text": True}))
         self.assertTrue(self.executor.objection("screen.read", {"ocr": "yes"}))
@@ -1792,6 +1859,30 @@ class ReadTest(unittest.TestCase):
                 self.assertRaises(desktop_input.Stopped):
             desktop_input.perform(desktop_input.parse([{"do": "wait", "seconds": 4}]), None, self.desktop, calm=hung)
         self.assertLess(time.monotonic() - began, 1.5)
+
+    def test_what_muse_already_waited_is_not_waited_again(self) -> None:
+        from musewin import executor_win
+        self.desktop.pace = 0.0         # la pausa de Muse no tarda aquí: se mide solo lo que añade la app
+        self.executor.may_read_screen = lambda: True
+        self.addCleanup(desktop_input.forget)
+        same = screen_text.Reading(7, "notas", {"x": 0, "y": 0, "width": 9, "height": 9}, tuple(
+            screen_text.Element(n + 1, "Button", "igual", "", "", n, 0, 5, 5, str(n)) for n in range(9)), False, 1)
+        looks: list[int] = []
+        self.executor._read_window = lambda _: looks.append(1) or same
+
+        def added(seconds):
+            self.executor._remember(same)
+            looks.clear()
+            began = time.monotonic()
+            self.assertTrue(self.executor.run("screen.input", {"steps": [{"do": "wait", "seconds": seconds}]})["ok"])
+            return time.monotonic() - began, len(looks)
+        with mock.patch.multiple(executor_win, READ_AFTER_INPUT_S=0.2, SETTLE_MAX_S=0.6, SETTLE_STEP_S=0.05), \
+                mock.patch.object(self.executor, "_calm", return_value=False):
+            took, times = added(2)
+            self.assertLess(took, 0.2)
+            self.assertEqual(times, 1)
+            self.assertTrue(0.25 < added(0.5)[0] < 0.6)         # quedaban 0,3 de los 0,8
+            self.assertGreaterEqual(added(0.05)[0], 0.7)
 
     def test_the_window_is_read_until_it_settles(self) -> None:
         from musewin import executor_win
@@ -4574,6 +4665,10 @@ class CreateTest(unittest.TestCase):
         self.assertIn("file.create instead", specs["file.write"]["description"])
         self.assertIn("use file.create", specs["file.edit"]["description"])
         self.assertIn("`file.create`", windows_guide())
+        # El PC no sabe qué hace un botón: se le pide que pregunte antes de lo que no tiene vuelta atrás.
+        for text in (windows_guide(), specs["screen.input"]["description"], pc_help.TOPICS["screen"]):
+            self.assertRegex(text, r"deletes, resets")
+            self.assertIn("asked for exactly that", " ".join(text.split()))
         self.assertLessEqual(len(windows_guide().encode("utf-8")), 4096)
 
 

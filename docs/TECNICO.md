@@ -157,6 +157,10 @@ pregunta nada:
   vuelta atrás (borrar, sobrescribir, desinstalar, ajustes del sistema),
   preferir el camino reversible, preguntar en el chat si duda y contar después
   lo que cambió.
+- El PC no sabe qué hace un botón dentro de una página o un programa, y ahí no
+  hay freno. La guía, la ayuda y `screen.input` le piden que pregunte antes de
+  pulsar lo que borra, reinicia, envía, publica o compra, salvo que se lo hayan
+  pedido. Es una instrucción, no un bloqueo.
 - El primer comando sin revisar de cada arranque devuelve esa misma
   instrucción junto a su resultado (`owner_note`).
 - Un comando que parece difícil de deshacer (`Remove-Item`, `winget
@@ -372,7 +376,8 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
   pedir otra foto. La ventana de permiso lo avisa. Se lee a los 0,4 s y se repite
   hasta que dos lecturas seguidas dicen lo mismo y algo ha cambiado desde lo que
   Muse vio, o hasta que pasan 1,2 s más: leer ya es tan rápido que, si no, la
-  ventana saldría a medio cambiar.
+  ventana saldría a medio cambiar. Si el último paso fue una pausa, lo que Muse ya
+  esperó se descuenta: tras 1,6 s o más se lee una sola vez.
 - **Una pausa larga puede acabar antes.** Si el último paso es una pausa de 1,5 s
   o más, la ventana se mira cada cuarto de segundo en otro hilo. En cuanto ya no
   es como Muse la leyó y lleva 0,8 s quieta (1,5 s en un navegador, que carga a
@@ -404,11 +409,18 @@ y los scripts de `data/`. El SDK existente se conserva sin cambios.
 
 - **Lectura opcional por imagen.** `screen.read` admite `{"window":"Informe","ocr":true}`.
   Conserva los números de los controles y añade `ocr` con hasta 12 000 caracteres
-  reconocidos, o `ocr_error`. El texto puede ser privado y se devuelve a Muse.
+  reconocidos, cada línea con su `(x,y)` en la ventana para pulsarla, o `ocr_error`. El texto puede ser privado y se devuelve a Muse.
   La imagen se procesa en memoria, sin enviarse al chat. Se omite el OCR si
   la lista de controles se recortó o hay campos marcados como contraseña.
   Un programa puede dibujar texto sensible sin identificarlo. Depende de los
   idiomas OCR instalados. No se combina con `full_text`.
+- **Ventanas dibujadas.** Un juego o un lienzo no describe lo que dibuja: la lista
+  de controles sale igual aunque todo cambie. Si Muse señala por píxeles y la lista
+  ni se inmuta, o si ya pidió ahí `ocr`, cada paso suyo en esa ventana trae el texto
+  reconocido (hasta 4000 caracteres, unos 0,3 s), sin mandar fotos al chat, hasta que
+  cambia la ventana o su título. `observation` se decide entonces por ese texto, y el
+  freno de repeticiones también. Lo que se mueve sin texto sigue sin verse: para eso
+  está `screen.capture`.
 - **Acción directa.** Tras leer, `screen.input` admite por ejemplo
   `{"steps":[{"do":"toggle","element":3}],"task":"Elegir columnas"}`.
   Un solo paso por petición. Los verbos son `invoke`, `toggle`, `select`,
