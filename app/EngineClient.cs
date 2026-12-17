@@ -731,8 +731,40 @@ public sealed class EngineClient
     /// <summary>La imagen del Muse del dueño, tal como llega; vacía si ya no la hay.</summary>
     public event Action<byte[]>? PictureChanged;
 
-    /// <summary>Una de sus animaciones, en MP4: "working" (trabajando) o "idle" (en reposo). Llegan después de la imagen.</summary>
+    /// <summary>Una de sus animaciones, en MP4: "idle" (en reposo), "working" (trabajando)… Llegan después de la imagen.</summary>
     public event Action<string, byte[]>? ClipArrived;
+
+    /// <summary>Qué hace Muse: "online" en reposo, "working", "making_something"… Los códigos son de Meta.</summary>
+    public string Doing { get; private set; } = MascotMood.Resting;
+
+    /// <summary>Cómo lo cuenta Muse, en el idioma del dueño («Buscando el tiempo»). Puede venir vacío.</summary>
+    public string DoingText { get; private set; } = "";
+
+    public event Action? DoingChanged;
+
+    /// <summary>Lo que Muse va escribiendo en el chat: de qué mensaje, el texto entero hasta ahora, si acabó y si trae algo más que texto.</summary>
+    public event Action<string, string, bool, bool>? MuseSaid;
+
+    /// <summary>Si llegó lo que se mandó con <see cref="Say"/> y, si no, por qué.</summary>
+    public event Action<int, bool, string>? SaySent;
+
+    private int _said;
+
+    /// <summary>Manda esto al chat de Muse, como escrito en este PC. Devuelve su número, para <see cref="SaySent"/>.</summary>
+    public int Say(string text)
+    {
+        Send(new { op = "chat_send", id = ++_said, text });
+        return _said;
+    }
+
+    private void SetDoing(string code, string text)
+    {
+        if ((code, text) != (Doing, DoingText))
+        {
+            (Doing, DoingText) = (code, text);
+            DoingChanged?.Invoke();
+        }
+    }
 
     /// <summary>Pone o quita la pausa general. El cambio vale cuando el motor lo confirma.</summary>
     public void SetPaused(bool paused) => Send(new { op = "set_pause", paused });
@@ -993,6 +1025,22 @@ public sealed class EngineClient
                     if (ActivityEntry.Text(message, "text") is { Length: > 0 } written)
                     {
                         MuseMessage?.Invoke(written);
+                    }
+                    break;
+                case "muse_doing":
+                    SetDoing(ActivityEntry.Text(message, "code") is { Length: > 0 } code ? code : MascotMood.Resting,
+                        ActivityEntry.Text(message, "text"));
+                    break;
+                case "muse_says":
+                    if (ActivityEntry.Text(message, "id") is { Length: > 0 } said)
+                    {
+                        MuseSaid?.Invoke(said, ActivityEntry.Text(message, "text"), Flag(message, "done"), Flag(message, "more"));
+                    }
+                    break;
+                case "chat_sent":
+                    if (message.TryGetProperty("id", out var sent) && sent.TryGetInt32(out var which))
+                    {
+                        SaySent?.Invoke(which, Flag(message, "ok"), ActivityEntry.Text(message, "problem"));
                     }
                     break;
                 case "ask_closed":
@@ -1404,6 +1452,10 @@ public sealed class EngineClient
     private void SetState(LinkState state)
     {
         State = state;
+        if (state != LinkState.Connected)
+        {
+            SetDoing(MascotMood.Resting, "");
+        }
         StatusChanged?.Invoke();
     }
 

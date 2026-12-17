@@ -65,33 +65,40 @@ public partial class App : Application
         _cursor = new MuseCursor(_ui);
         _engine.CursorMoved += (x, y, press) => { if (!_quitting) _cursor.Point(x, y, press); };
         _mascot = new DeskMascot(_ui);
+        _mascot.Clicked += ToggleQuickChat;
         _mascot.Opened += ShowMain;
         _mascot.MenuRequested += ShowTrayMenu;
         _mascot.Dropped += (left, top) =>
         {
             AppSettings.MascotPlace = (left, top);
             DressMascot();          // en otra pantalla puede tocar otro tamaño
+            _quick?.Follow(_mascot.Area);
         };
+        _mascot.Finished += () => { _mood.Finished(); DressMascot(); };
+        _engine.DoingChanged += () => { _mood.Now(_engine.Doing, DateTimeOffset.Now); DressMascot(); };
+        _engine.MuseSaid += OnMuseSaid;
+        _engine.StatusChanged += () => { if (_engine.State == LinkState.NotPaired) _talk.Clear(); };
         AppSettings.MascotChanged += () => { DressMascot(); ShowMascot(); };
         _main.AppWindow.Changed += (_, _) => ShowMascot();
         _engine.PictureChanged += image =>
         {
-            (_face, _working, _idle) = (image, null, null);
+            _face = image;
+            _clips.Clear();
             DressCursor();
             DressMascot();
         };
         _engine.ClipArrived += (name, video) =>
         {
-            if (name == "idle")
+            _clips[name] = video;
+            if (name == MascotMood.Working)
             {
-                _idle = video;
-                DressMascot();
-            }
-            else
-            {
-                _working = video;
                 DressCursor();
             }
+            else if (name == MascotMood.Waking && _mascot.Visible)
+            {
+                _mood.WakeUp();
+            }
+            DressMascot();
         };
         _engine.ScreenUseChanged += ShowScreenUse;
         _engine.PauseChanged += ShowScreenUse;
@@ -176,6 +183,7 @@ public partial class App : Application
     {
         var choice = _tray.ShowMenu(
             (1, Loc.T("Abrir Zendrhax Link")),
+            (6, Loc.T("Chat rápido")),
             (2, Loc.T("Actividad")),
             (3, Loc.T("Permisos")),
             (4, Loc.T("Configuración")),
@@ -190,6 +198,10 @@ public partial class App : Application
         else if (choice == 5)
         {
             _engine.SetPaused(!_engine.Paused);
+        }
+        else if (choice == 6)
+        {
+            OpenQuickChat();
         }
         else if (choice != 0)
         {
@@ -248,17 +260,21 @@ public partial class App : Application
 
     private MuseCursor _cursor = null!;
     private DeskMascot _mascot = null!;
-    private byte[] _face = [];              // lo que llegó del Muse del dueño: su imagen y sus dos animaciones
-    private byte[]? _working, _idle;
+    private byte[] _face = [];              // lo que llegó del Muse del dueño: su imagen y sus animaciones
+    private readonly Dictionary<string, byte[]> _clips = [];
+    private readonly MascotMood _mood = new();
     private int _cursorTurn, _mascotTurn;   // una que se abra tarde no pisa a la de después
     private int _mascotPixels;
     private byte[]? _mascotWears;
+    private (byte[] Video, int Pixels, Sprite[] Frames, double Each)? _resting;     // la de reposo, ya abierta: es a la que siempre vuelve
+    private readonly QuickTalk _talk = new();
+    private QuickChatWindow? _quick;
 
     /// <summary>La mascota junto a la flecha: trabajando si hay animación; si no, quieta; si tampoco, solo la flecha.</summary>
     private async void DressCursor()
     {
         var mine = ++_cursorTurn;
-        var (face, video) = (_face, _working);
+        var (face, video) = (_face, _clips.GetValueOrDefault(MascotMood.Working));
         var (frames, each) = video is null ? ([], 100) : await Task.Run(() => MusePicture.Clip(video));
         if (frames.Length == 0 && face.Length > 0)
         {
@@ -270,7 +286,10 @@ public partial class App : Application
         }
     }
 
-    /// <summary>La del escritorio: en reposo si hay animación; si no, quieta; si ese Muse no tiene imagen, el icono de la app.</summary>
+    /// <summary>
+    /// La del escritorio, según lo que hace Muse (<see cref="MascotMood"/>). Sin animaciones, quieta; si ese Muse no tiene
+    /// imagen, el icono de la app.
+    /// </summary>
     private async void DressMascot()
     {
         if (!AppSettings.Mascot || _quitting)
@@ -279,14 +298,22 @@ public partial class App : Application
         }
         var (left, top) = AppSettings.MascotPlace;
         var pixels = (int)(AppSettings.MascotPixels * DeskMascot.DpiAt(left ?? 0, top ?? 0) / 96.0);
-        var (face, video) = (_face, _idle);
+        var name = _mood.Pick(_clips.ContainsKey);
+        var once = name.Length > 0 && name == _mood.Once;
+        var (face, video) = (_face, _clips.GetValueOrDefault(name));
         if (_mascotPixels == pixels && ReferenceEquals(_mascotWears, video ?? face))
         {
             return;                 // ya la lleva puesta
         }
         (_mascotPixels, _mascotWears) = (pixels, video ?? face);
         var mine = ++_mascotTurn;
-        var (frames, each) = video is null ? ([], 100) : await Task.Run(() => MusePicture.Clip(video, pixels));
+        var (frames, each) = video is null ? ([], 100)
+            : _resting is { } kept && ReferenceEquals(kept.Video, video) && kept.Pixels == pixels ? (kept.Frames, kept.Each)
+            : await Task.Run(() => MusePicture.Clip(video, pixels));
+        if (name == MascotMood.Idle && video is not null && frames.Length > 0)
+        {
+            _resting = (video, pixels, frames, each);
+        }
         if (frames.Length == 0 && face.Length > 0)
         {
             frames = await Task.Run(() => MusePicture.Still(face, pixels));
@@ -297,18 +324,78 @@ public partial class App : Application
         }
         if (mine == _mascotTurn && !_quitting)
         {
-            _mascot.Dress(frames, each);
+            _mascot.Dress(CursorArt.Stand(frames, pixels), each, once);
         }
     }
+
+    /// <summary>La ventana de la app está cerrada o minimizada.</summary>
+    private bool Away => !_main.AppWindow.IsVisible
+        || _main.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized };
 
     /// <summary>Solo si la ventana no está a la vista, y nunca mientras Muse usa la pantalla: entonces está en su cursor.</summary>
     private void ShowMascot()
     {
         var (left, top) = AppSettings.MascotPlace;
-        var away = !_main.AppWindow.IsVisible
-            || _main.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
-                { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized };
-        _mascot.Want(AppSettings.Mascot && !_quitting && away && !_engine.ScreenInUse && !_border.Visible, left, top);
+        var away = Away;
+        var inUse = _engine.ScreenInUse || _border.Visible;
+        _mascot.Want(AppSettings.Mascot && !_quitting && away && !inUse, left, top);
+        _quick?.StepAside(inUse);
+        if (!away)
+        {
+            _quick?.Hide();         // la app está a la vista, con el chat entero
+            _mascot.News = false;
+        }
+    }
+
+    private void ToggleQuickChat()
+    {
+        if (_quick?.Showing == true)
+        {
+            _quick.Hide();
+        }
+        else
+        {
+            OpenQuickChat();
+        }
+    }
+
+    /// <summary>El globo junto a la mascota, o abajo a la derecha si no está puesta. Con la app a la vista, el chat entero.</summary>
+    private void OpenQuickChat()
+    {
+        if (_quitting)
+        {
+            return;
+        }
+        if (!Away)
+        {
+            OpenChat();
+            return;
+        }
+        if (_quick is null)
+        {
+            _quick = new QuickChatWindow(_engine, _talk);
+            _quick.WholeRequested += OpenChat;
+        }
+        _mascot.News = false;
+        _quick.Open(_mascot.Area);
+    }
+
+    private void OnMuseSaid(string id, string text, bool done, bool more)
+    {
+        if (_quitting)
+        {
+            return;
+        }
+        var line = _talk.Hear(id, text);
+        if (more)
+        {
+            line.Note = text.Length > 0 ? Loc.T("Hay más en el chat completo.") : Loc.T("Ha contestado con algo que aquí no se ve. Ábrelo en el chat completo.");
+        }
+        if (done && _quick?.Showing != true && !_main.ChatInFront)
+        {
+            _mascot.News = true;
+        }
     }
 
     private ScreenPointer _pointer = null!;
@@ -378,7 +465,7 @@ public partial class App : Application
     /// <summary>Muse ha escrito: se avisa salvo que el usuario ya tenga el chat delante.</summary>
     private void OnMuseMessage(string text)
     {
-        if (!AppSettings.NotifyMessages || _quitting || _main.ChatInFront)
+        if (!AppSettings.NotifyMessages || _quitting || _main.ChatInFront || _quick?.Showing == true)
         {
             return;
         }
@@ -481,6 +568,7 @@ public partial class App : Application
         _pointer.Dispose();
         _cursor.Dispose();
         _mascot.Dispose();
+        _quick?.Hide();
         await _engine.StopAsync();
         _tray.Dispose();
     }

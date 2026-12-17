@@ -1,0 +1,163 @@
+"""El chat rápido de la app (el globo junto a la mascota) y lo que Muse está haciendo, para animar la mascota.
+
+**Enviar.** Lo que el dueño escribe en el globo sale por la conexión de este PC (``send_chat`` del SDK) y acaba en su
+chat de siempre. Muse sabe así que se escribió desde aquí. Como es un mensaje de un aparato, un «sí» escrito ahí no
+aprueba nada (``chat_approval``): mientras el dueño escribe desde el globo, los permisos se preguntan en la ventana.
+
+**Recibir.** ``LiveReplies`` saca de los eventos del chat lo que Muse va escribiendo en el chat principal.
+
+**Qué hace.** ``Doing`` lee ``agent.status``, igual que los aparatos de Meta (``muse_presence_from_code``, en
+``esp32/components/muse/muse_state.h``): su ``activity_code`` dice qué animación toca, y ``activity_text`` es la
+frase del servidor, ya en el idioma del dueño.
+
+En el registro queda el código de lo que hace y cuántos caracteres se mandaron, nunca lo que se dice.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+from typing import Callable
+
+from musegadget.muse_turn import Reply, _bare_message_id, _update_reply
+
+log = logging.getLogger(__name__)
+
+MAX_SAY_CHARS = 4000
+MAX_TEXT_CHARS = 20_000         # lo que cabe en el globo; lo demás se lee en el chat completo
+MAX_LABEL_CHARS = 80
+TELL_EVERY_S = 0.15             # mientras escribe, la app no necesita cada letra
+ANSWER_WAIT_S = 10 * 60
+IDLE = "online"
+_CODE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+_REPLIES = frozenset({"delta.message_start", "delta.text_append", "delta.message_done", "message.assistant"})
+
+
+def _main_chat(event: dict, role: str) -> dict | None:
+    """Lo que trae un evento del chat principal; None si es de un hilo aparte o de otro."""
+    payload = event.get("payload")
+    if not isinstance(payload, dict) or payload.get("is_thread") or payload.get("role") not in (None, role):
+        return None
+    return payload if payload.get("transcript_surface") in (None, "main_chat") else None
+
+
+class Doing:
+    """Qué está haciendo Muse: un aviso a la app cada vez que cambia."""
+
+    def __init__(self, tell: Callable[[dict], None] | None) -> None:
+        self._tell = tell
+        self._now = (IDLE, "")
+        self._guessed = False       # lo último es una suposición: el servidor aún no ha dicho nada
+
+    def take(self, event: dict, replayed: bool = False) -> None:
+        name = event.get("event")
+        if name == "agent.status":
+            payload = event.get("payload")
+            if not isinstance(payload, dict) or payload.get("is_thread"):
+                return
+            code, text = payload.get("activity_code"), payload.get("activity_text")
+            if not isinstance(code, str) or not code:       # los servidores de antes solo dicen ``status``
+                code, text = payload.get("status"), ""
+                code = IDLE if code in ("completed", "failed") else code
+            if isinstance(code, str) and _CODE.fullmatch(code):
+                self._guessed = False
+                self._set(IDLE if code == "idle" else code, text if isinstance(text, str) else "")
+        elif name == "message.user" and not replayed:
+            if self._now[0] == IDLE and _main_chat(event, "user") is not None:
+                self._guessed = True
+                self._set("working", "")
+        elif name == "delta.message_done" and self._guessed and _main_chat(event, "assistant") is not None:
+            self.rest()
+
+    def rest(self) -> None:
+        """Sin conexión, o ya ha contestado: en reposo."""
+        self._guessed = False
+        self._set(IDLE, "")
+
+    def _set(self, code: str, text: str) -> None:
+        now = (code, " ".join(text.split())[:MAX_LABEL_CHARS] if code != IDLE else "")
+        if now == self._now:
+            return
+        if code != self._now[0]:
+            log.info("muse doing: %s", code)
+        self._now = now
+        if self._tell is not None:
+            self._tell({"event": "muse_doing", "code": now[0], "text": now[1]})
+
+
+class LiveReplies:
+    """Lo que Muse escribe en el chat principal, según lo va escribiendo.
+
+    Al suscribirse, Muse puede repetir lo último que dijo. De esos primeros segundos solo pasa lo que ya se estaba
+    enseñando, o lo nuevo si el dueño acaba de preguntar algo desde el globo."""
+
+    def __init__(self, now: Callable[[], float] = time.monotonic) -> None:
+        self._now = now
+        self._writing: dict[str, Reply] = {}
+        self._told_at: dict[str, float] = {}
+        self._over: dict[str, None] = {}
+        self._asked_at: float | None = None
+
+    def expect(self) -> None:
+        self._asked_at = self._now()
+
+    def take(self, event: dict, replayed: bool = False) -> dict | None:
+        name = event.get("event")
+        payload = _main_chat(event, "assistant") if name in _REPLIES else None
+        if payload is None:
+            return None
+        message_id = _bare_message_id(payload.get("message_id") or event.get("message_id") or payload.get("id"))
+        if message_id is None or len(message_id) > 512 or message_id in self._over:
+            return None
+        try:
+            reply = _update_reply(self._writing.pop(message_id, Reply(message_id)), name, payload)
+        except ValueError:
+            return None
+        text = reply.text.strip()
+        more = any(isinstance(payload.get(key), list) and payload[key] for key in ("widgets", "resources"))
+        if reply.done:
+            self._over[message_id] = None
+            while len(self._over) > 512:
+                del self._over[next(iter(self._over))]
+        else:
+            self._writing[message_id] = reply
+            while len(self._writing) > 32:
+                del self._writing[next(iter(self._writing))]
+        if replayed and message_id not in self._told_at and not (
+                self._asked_at is not None and self._now() - self._asked_at < ANSWER_WAIT_S):
+            return None
+        last = self._told_at.get(message_id)
+        if not text and not (reply.done and more):
+            return None
+        if not reply.done and last is not None and self._now() - last < TELL_EVERY_S:
+            return None
+        self._told_at[message_id] = self._now()
+        while len(self._told_at) > 64:
+            del self._told_at[next(iter(self._told_at))]
+        return {"event": "muse_says", "id": message_id, "text": text[:MAX_TEXT_CHARS], "done": reply.done,
+                "more": more or len(text) > MAX_TEXT_CHARS}
+
+
+async def send(session, text: object) -> str:
+    """Manda al chat lo que el dueño escribió en el globo. Vacío si llegó; si no, por qué no."""
+    words = text.strip() if isinstance(text, str) else ""
+    if not words:
+        return "empty"
+    if len(words) > MAX_SAY_CHARS:
+        return "long"
+    if session is None or not session.registered.is_set():
+        return "offline"
+    try:
+        reply = await session.send_chat(words)
+    except TimeoutError:
+        log.warning("quick chat: no answer to a message; it may have arrived")
+        return "unsure"
+    except Exception as exc:
+        log.warning("quick chat: a message could not be sent: %s", type(exc).__name__)
+        return "failed"
+    if not (isinstance(reply, dict) and reply.get("ok")):
+        log.warning("quick chat: Muse refused a message: %s", reply.get("status") if isinstance(reply, dict) else "?")
+        return "failed"
+    log.info("quick chat: %d characters sent", len(words))
+    return ""

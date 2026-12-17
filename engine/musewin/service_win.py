@@ -39,7 +39,7 @@ from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, elevated, notices, own_files, pair_assistant, pause, profiles, senses
-from musewin import muse_picture, pointing, press_brake, project_access, screen_use, secret_store, sessions, text_files, watches, window_watch
+from musewin import muse_picture, pointing, press_brake, quick_chat, project_access, screen_use, secret_store, sessions, text_files, watches, window_watch
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -225,6 +225,7 @@ class WindowsService(Service):
     # Avisa a la app de cuándo Muse usa la pantalla, para que lo marque con un borde.
     screen_use: screen_use.ScreenUse = field(default_factory=lambda: screen_use.ScreenUse(None))
     picture: muse_picture.MusePicture = field(default_factory=muse_picture.MusePicture)
+    replies: quick_chat.LiveReplies = field(default_factory=quick_chat.LiveReplies)     # para el chat rápido de la app
     # Para volver a registrarse cuando cambian las herramientas MCP (``register_again``).
     _again: object = field(default=None, repr=False)
     _loop: object = field(default=None, repr=False)
@@ -670,6 +671,13 @@ class WindowsService(Service):
         nombres de los eventos, nunca lo que dicen.
         """
         await session.registered.wait()
+        doing = quick_chat.Doing(self.on_status)
+        try:
+            await self._follow_chat(session, doing)
+        finally:
+            doing.rest()        # sin conexión no se sabe qué hace
+
+    async def _follow_chat(self, session, doing: quick_chat.Doing) -> None:
         refused, cut_short = CHAT_RETRY_S, CHAT_AGAIN_S
         while True:
             news, opened, shapes, count = ChatNews(), asyncio.Event(), set(), 0
@@ -690,6 +698,11 @@ class WindowsService(Service):
                         self.chat_approvals.take(event)
                     if self.writing is not None:
                         self.writing.take(event)
+                    replayed = time.monotonic() - started < ChatNews.QUIET_S
+                    doing.take(event, replayed)
+                    said = self.replies.take(event, replayed)
+                    if said is not None and self.on_status is not None:
+                        self.on_status(said)
                     text = news.take(event)
                     if text and self.on_status is not None:
                         log.info("chat messages: Muse wrote %d characters; the app is told", len(text))
@@ -703,6 +716,7 @@ class WindowsService(Service):
             lasted = time.monotonic() - started
             if not opened.is_set():
                 wait, refused = refused, min(refused * 2, 300)
+                doing.rest()
                 log.info("chat messages: could not subscribe; trying again in %ds", wait)
             elif lasted >= CHAT_STEADY_S:
                 wait, refused, cut_short = CHAT_AGAIN_S, CHAT_RETRY_S, CHAT_AGAIN_S
@@ -712,6 +726,19 @@ class WindowsService(Service):
                 wait, cut_short = cut_short, min(cut_short * 2, 60)
                 log.info("chat messages: the subscription ended after %ds; subscribing again in %ds", lasted, wait)
             await asyncio.sleep(wait)
+
+    async def say(self, asked: object, text: object) -> None:
+        """El dueño escribió esto en el chat rápido de la app: sale hacia su chat desde este PC."""
+        session = self.live
+        if session is not None:
+            self.replies.expect()
+            if self.writing is not None:
+                self.writing.wrote_here()
+            if self.chat_approvals is not None:
+                self.chat_approvals.owner_at_app()
+        problem = await quick_chat.send(session, text)
+        if self.on_status is not None:
+            self.on_status({"event": "chat_sent", "id": asked, "ok": not problem, "problem": problem})
 
     def _status(self, state: str, muse_name: str | None = None) -> None:
         if self.on_status is not None:
@@ -1304,6 +1331,8 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "chat_open":
                     if service.writing is not None:
                         service.writing.chat_open(message.get("open") is True)
+                elif message.get("op") == "chat_send":
+                    asyncio.run_coroutine_threadsafe(service.say(message.get("id"), message.get("text")), loop)
                 elif message.get("op") == "app_version":
                     if update.set(message.get("installed"), message.get("available")):
                         log.info("the app is version %s; newer version published: %s",

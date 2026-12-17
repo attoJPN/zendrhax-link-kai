@@ -129,6 +129,7 @@ sustituye lo que depende de Linux:
 | `file_backup.py` | No sustituye nada: guarda cada archivo antes de que `file.create`, `file.write` o `file.edit` lo cambien, y añade `file.backups` y `file.restore` para deshacer |
 | `long_output.py` | No sustituye nada: guarda entera la salida de un comando que no cabe en un mensaje y devuelve su principio, su final y dónde está |
 | `projects.py` | No sustituye nada: la lista de carpetas de trabajo del dueño, que Muse ve en `device.help` con sus notas y el estado de git |
+| `quick_chat.py` | No sustituye nada: manda lo que el dueño escribe en el chat rápido y cuenta a la app qué hace y dice Muse |
 | `muse_picture.py` | No sustituye nada: pide la imagen y las animaciones del Muse del dueño para el cursor y la mascota |
 | `writing_from.py` | No sustituye nada: deduce si el dueño escribió su último mensaje en la app de este PC, en la web o en la app del móvil |
 | `presence.py` | No sustituye nada: `device.presence` dice si el dueño está delante del PC, ausente, con la sesión bloqueada u ocupado con algo a pantalla completa |
@@ -781,8 +782,9 @@ través de él, no coge el foco, no sale en las capturas y se quita con el borde
 **La imagen.** Es la que Meta da a los aparatos: `GET /api/gadget/identity`,
 servicio `gadget`, sobre la conexión ya abierta, con el permiso
 `gadget.identity.read`. Se pide al conectar y cada hora; el motor la pasa a la
-app (`muse_picture`) y después las animaciones `working` y `idle`
-(`muse_clip`). No se guarda en disco: los cuadros los saca
+app (`muse_picture`) y después las animaciones que tenga
+(`muse_clip`): `idle`, `working`, `waking`, `making_something`,
+`waiting_for_subagents` y `milestone_level_up`. No se guarda en disco: los cuadros los saca
 de la memoria el lector de vídeo de Windows (`VideoFrames.cs`, 15 por segundo).
 Si ese Muse no la da
 (401, 403 o 404) no se insiste, y queda la flecha sola. El fondo liso se
@@ -791,11 +793,43 @@ recorta desde los bordes (`CursorArt.Figure`).
 **La mascota en el escritorio.** Configuración → "Mostrar la mascota en el
 escritorio" (apagado de fábrica), en tres tamaños: 72, 112 y 168 píxeles a
 escala 100 %. Sale solo con la ventana de la app cerrada o minimizada. Un clic
-abre la app, el botón derecho saca el menú del icono de junto al reloj, y se
+saca el chat rápido, dos abren la app, el botón derecho saca el menú del icono de junto al reloj, y se
 arrastra; el sitio se guarda en `app-settings.json`, y si esa pantalla ya no
 está, va entera a la más cercana. Se aparta mientras Muse usa la pantalla y con
 algo a pantalla completa. Sin imagen de Muse, lleva el icono de la app. Es una
-ventana de la app: Muse no puede pulsarla, y no sale en las capturas.
+ventana de la app: Muse no puede pulsarla, y no sale en las capturas. Un punto
+verde dice que Muse ha escrito y el dueño aún no lo ha visto.
+
+**Qué animación toca** (`quick_chat.Doing`, `MascotMood.cs`). El evento
+`agent.status` del chat dice qué hace Muse (`activity_code`), y con él eligen
+los aparatos de Meta: `online` es reposo, y un código que no se conoce es
+trabajar. `needs_approval` y `out_of_credits` también van en reposo. Si ese
+Muse no tiene la animación del código, se usa `working`; si tampoco, `idle`.
+Dos se ven una sola vez: `waking` al arrancar, y `milestone_level_up` al acabar
+un trabajo de 30 segundos o más. Esto último es cosa nuestra: el SDK no dice
+cuándo usarlas. Hasta que llega el primer estado, un mensaje nuevo del dueño
+cuenta como `working`. En el registro queda el código, nunca la frase.
+
+### El chat rápido (`quick_chat.py`, `QuickChatWindow.xaml`, `QuickTalk.cs`)
+
+Un globo junto a la mascota (o abajo a la derecha, desde el menú del icono de
+junto al reloj) para escribirle a Muse sin abrir la app.
+
+- Lo que se manda sale con `send_chat` del SDK por la conexión de este PC, y
+  acaba en el chat de siempre. Como lo manda la app, se sabe seguro que el
+  dueño está en este PC, y `device.presence` lo dice (`writing_from`).
+- Si Muse está a medias de algo, su servidor no se lo entrega hasta que acaba.
+- La respuesta llega según se escribe (`muse_says`). Solo texto: si trae algo
+  más, se dice que está en el chat completo. Se guardan los últimos 30
+  mensajes, en memoria; ni en disco ni en el registro.
+- **Un «sí» escrito ahí no aprueba nada.** Es un mensaje de un aparato, y Muse
+  puede hacer que un aparato escriba en el chat. Por eso, durante los 10
+  minutos siguientes a un mensaje del globo, los permisos salen en la ventana
+  de la app aunque esté encendido responder desde el chat, y lo que esperaba
+  un «sí» en el chat se olvida. Vuelven al chat cuando el dueño escribe desde
+  otro sitio.
+- Es una ventana de la app: Muse no puede pulsarla ni escribir en ella, y se
+  quita mientras usa la pantalla.
 
 ### La salida larga de un comando (`long_output.py`)
 
@@ -1610,7 +1644,8 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `ScreenBorder.cs` | El borde de color mientras Muse usa la pantalla |
 | `ScreenPointer.cs`, `PointMark.cs` | El recuadro y el letrero de lo que Muse señala; dónde va cada uno |
 | `MuseCursor.cs`, `CursorArt.cs` | El cursor de Muse; cómo se dibujan la flecha, el aro y la mascota recortada |
-| `DeskMascot.cs` | La mascota suelta en el escritorio: clic, menú y arrastre |
+| `DeskMascot.cs`, `MascotMood.cs` | La mascota suelta en el escritorio: clic, menú y arrastre; qué animación le toca |
+| `QuickChatWindow.xaml`, `QuickTalk.cs` | El chat rápido: el globo, y lo que se dice en él |
 | `VideoFrames.cs` | Los cuadros de un vídeo corto, con Media Foundation |
 | `MusePicture.cs` | Abre la imagen y las animaciones de la mascota con los códecs de Windows |
 | `Overlay.cs` | Las ventanas que solo se ven, comunes al borde, al cursor y a lo que se señala |

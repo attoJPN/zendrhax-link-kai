@@ -29,6 +29,10 @@ Una respuesta solo cuenta si:
 - el mensaje entero es «sí» o «no» (o yes, permitir, allow, denegar, deny). Si es escribir un archivo
   que no cabe entero en el chat (``write_view``), el «sí» tiene que ser «sí, sin verlo entero».
 
+En el chat rápido de la app el dueño escribe desde este PC, y eso nunca cuenta como
+respuesta. Mientras lo usa (``owner_at_app``) está delante de la app: los permisos salen en
+la ventana de siempre, con el comando exacto, hasta que escriba desde otro sitio.
+
 Una respuesta, una petición. Solo puede esperar una a la vez: mientras Muse
 tiene una pregunta hecha al dueño, cualquier otra cosa que pida se rechaza sin
 guardarla (``BUSY_CHAT``) y tendrá que pedirla después, con su propia pregunta.
@@ -64,6 +68,7 @@ log = logging.getLogger(__name__)
 
 QUESTION_S = 15 * 60    # lo que una petición espera la respuesta del dueño
 GRANT_S = 10 * 60       # lo que vale un «sí» sin que Muse repita el comando
+AT_APP_S = 10 * 60      # tras escribir en el chat rápido de la app, los permisos salen en su ventana este rato
 RETRY_WAIT_S = 3.0      # Muse repite el comando nada más leer el «sí»: un momento para que llegue aquí también
 UNSEEN_MS = 120_000     # sin haber visto nada del chat, lo anterior a esto no puede ser la pregunta de Muse
 MAX_QUESTIONS = 8
@@ -199,6 +204,17 @@ class ChatApprovals:
         # Los últimos mensajes del chat, con la forma de los eventos. None sin conexión: entonces
         # no se puede leer la respuesta y solo queda la ventana. Lo pone el servicio.
         self.recent: Callable[[], list] | None = None
+        self._at_app: float | None = None       # cuándo escribió el dueño en el chat rápido de la app
+
+    def owner_at_app(self) -> None:
+        """El dueño acaba de escribir en el chat rápido: lo que esperaba su «sí» en el chat se preguntará en la ventana."""
+        with self._lock:
+            self._at_app = self._now()
+            for key in [key for key, question in self._questions.items() if question.decision is None]:
+                del self._questions[key]
+
+    def _in_front(self) -> bool:
+        return self._at_app is not None and self._now() - self._at_app < AT_APP_S
 
     def waiting(self) -> bool:
         """Hay un permiso esperando la respuesta del dueño en el chat."""
@@ -246,6 +262,9 @@ class ChatApprovals:
             decision = None
             typed = False
             with self._lock:
+                if message is not None and message.source == "owner" and (
+                        self._last_ms is None or message.at_ms > self._last_ms):
+                    self._at_app = None         # escribe desde otro sitio: ya no está ante la app
                 if isinstance(at_ms, int) and not isinstance(at_ms, bool):
                     self._last_ms = at_ms if self._last_ms is None else max(self._last_ms, at_ms)
                 self._forget_old()
@@ -308,7 +327,7 @@ class ChatApprovals:
                     return Decision.ASKED_CHAT          # sigue esperando al dueño
                 del self._questions[key]                # la respuesta vale una vez
                 return question.decision
-        if self.recent is None:
+        if self.recent is None or self._in_front():
             return self._link.ask(request)              # sin conexión no se puede leer el chat
         if waiting is None:
             self._look_at_recent()                      # para que nada anterior a esto pase por la pregunta

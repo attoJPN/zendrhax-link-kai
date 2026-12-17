@@ -2,7 +2,7 @@
 
 Se pide como lo hacen los aparatos de Meta (``esp32/docs/avatar-sources.md`` de su SDK): ``GET
 /api/gadget/identity`` por la misma conexión cifrada de siempre, y luego el archivo que dice esa respuesta.
-Si hay animaciones (trabajando, para el cursor; en reposo, para la mascota del escritorio), se bajan después, y
+Si hay animaciones (en reposo, trabajando, despertando, creando algo…), se bajan después, y
 sin ellas se queda la imagen fija.
 No se escribe nada en el chat ni se gasta un turno de Muse.
 
@@ -33,7 +33,8 @@ MAX_IDENTITY_BYTES = 8 * 1024
 MAX_PICTURE_BYTES = 2 * 1024 * 1024
 MAX_CLIP_BYTES = 8 * 1024 * 1024
 LOOKS = ("dark", "light")       # la de fondo oscuro, que es como se ve en la app de Muse; si no hay, la clara
-CLIPS = ("working", "idle")     # las que se usan de ``video_variants``
+# Las de ``video_variants``, por orden de lo que más falta hace. Son las que conocen los aparatos de Meta.
+CLIPS = ("idle", "working", "waking", "making_something", "waiting_for_subagents", "milestone_level_up")
 MAX_URL = 511
 WANTED_PX = 192             # en el cursor ocupa unos 50 puntos; al doble o al triple en pantallas densas
 MAX_SOURCE_PX = 2048
@@ -87,7 +88,6 @@ def parse(body: bytes) -> Source | None:
     image = avatar.get("image") if isinstance(avatar, dict) else None
     if image is None:
         return None
-    # La de fondo blanco primero: es el que la app sabe quitar para dejar solo la figura.
     url = next((image[name] for name in LOOKS if _good_url(image.get(name))), "") \
         if isinstance(image, dict) else ""
     if not url:

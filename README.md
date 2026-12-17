@@ -207,7 +207,7 @@ About the Linux and your Bluetooth:
 | ![Connection: the pairing assistant and its steps](media/screenshots/00-getting-started.png) | ![The assistant waits for you to add the device from the Muse app](media/screenshots/00b-pair-phone.png) |
 
 After that the app lives in the tray (and, if you want, as a mascot loose on
-the desktop), starts with Windows if you want, and
+the desktop that opens a quick chat with Muse when you click it), starts with Windows if you want, and
 updates itself from Settings when you press the button.
 
 **If it does not connect**, open **Diagnostics** in the app. It checks the

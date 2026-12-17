@@ -83,6 +83,12 @@ class WritingFrom:
             self._told = False
             log.info("the owner wrote from: %s", self._place)
 
+    def wrote_here(self) -> None:
+        """Lo mandó desde el chat rápido de la app: aquí no hay nada que deducir."""
+        with self._lock:
+            self._place, self._told = HERE, False
+            log.info("the owner wrote from: %s (quick chat)", HERE)
+
     def place(self) -> str:
         with self._lock:
             return self._place

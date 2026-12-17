@@ -296,6 +296,64 @@ public static class CursorArt
             .MinBy(place => Math.Pow((double)place.Left - left, 2) + Math.Pow((double)place.Top - top, 2));
     }
 
+    /// <summary>Los cuadros en un cuadrado de ese lado, con los pies abajo y en el centro: así la mascota no salta al cambiar de animación.</summary>
+    public static Sprite[] Stand(IReadOnlyList<Sprite> frames, int side) => [.. frames.Select(frame =>
+    {
+        if (frame.Width == side && frame.Height == side || frame.Width > side || frame.Height > side)
+        {
+            return frame;
+        }
+        var pixels = new int[side * side];
+        int left = (side - frame.Width) / 2, top = side - frame.Height;
+        for (var y = 0; y < frame.Height; y++)
+        {
+            Array.Copy(frame.Pixels, y * frame.Width, pixels, (top + y) * side + left, frame.Width);
+        }
+        return new Sprite(side, side, pixels);
+    })];
+
+    /// <summary>El mismo cuadro con un punto verde arriba a la derecha: Muse ha escrito.</summary>
+    public static int[] Dotted(Sprite frame)
+    {
+        var pixels = (int[])frame.Pixels.Clone();
+        double radius = Math.Max(5, Math.Min(frame.Width, frame.Height) * 0.085), rim = radius * 1.35;
+        double middleX = frame.Width - rim - 1, middleY = rim + 1;
+        for (var y = 0; y < Math.Min(frame.Height, (int)(middleY + rim + 2)); y++)
+        {
+            for (var x = Math.Max(0, (int)(middleX - rim - 2)); x < frame.Width; x++)
+            {
+                var far = Math.Sqrt(Math.Pow(x + 0.5 - middleX, 2) + Math.Pow(y + 0.5 - middleY, 2));
+                Cover(ref pixels[y * frame.Width + x], 255, 255, 255, Math.Clamp(rim - far + 0.5, 0, 1));
+                Cover(ref pixels[y * frame.Width + x], Red, Green, Blue, Math.Clamp(radius - far + 0.5, 0, 1));
+            }
+        }
+        return pixels;
+    }
+
+    private static void Cover(ref int pixel, int red, int green, int blue, double amount)
+    {
+        if (amount <= 0)
+        {
+            return;
+        }
+        uint under = (uint)pixel;
+        int Mix(int shift, int over) => (int)Math.Round((under >> shift & 0xFF) * (1 - amount) + over * amount);
+        pixel = Mix(24, 255) << 24 | Mix(16, red) << 16 | Mix(8, green) << 8 | Mix(0, blue);
+    }
+
+    /// <summary>Dónde va el globo: a un lado de la mascota (el que tenga sitio), con la base a su altura, y siempre entero.</summary>
+    public static (int Left, int Top) Beside(Box mascot, int width, int height, int gap, Box[] screens)
+    {
+        int x = mascot.Left + mascot.Width / 2, y = mascot.Top + mascot.Height / 2;
+        var screen = screens.FirstOrDefault(one => x >= one.Left && x < one.Right && y >= one.Top && y < one.Bottom, screens[0]);
+        var left = mascot.Left - gap - width;
+        if (left < screen.Left)
+        {
+            left = mascot.Right + gap;
+        }
+        return Inside(left, mascot.Bottom - height, width, height, [screen]);
+    }
+
     /// <summary>El aro que sale al pulsar, con el centro en la punta.</summary>
     public static Sprite Ring(double scale)
     {

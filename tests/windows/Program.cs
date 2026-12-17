@@ -473,6 +473,59 @@ Check(CursorArt.Inside(300, 200, 112, 112, two) == (300, 200), "la mascota se qu
 Check(CursorArt.Inside(5000, 900, 112, 112, two) == (3088, 608), "si esa pantalla ya no está, va a la más cercana, entera");
 Check(CursorArt.Inside(-40, 1030, 112, 112, two) == (0, 928), "y no se queda medio fuera");
 
+// Qué animación le toca a la mascota.
+var all = new HashSet<string> { "idle", "working", "waking", "making_something", "waiting_for_subagents", "milestone_level_up" };
+var start = DateTimeOffset.UnixEpoch;
+var mood = new MascotMood();
+string Now(string code, int second, ICollection<string>? has = null) { mood.Now(code, start.AddSeconds(second)); return mood.Pick((has ?? all).Contains); }
+Check(mood.Pick(all.Contains) == "idle" && mood.Pick(new HashSet<string>().Contains) == "", "en reposo, la de reposo; sin animaciones, ninguna");
+Check(Now("working", 0) == "working" && Now("making_something", 1) == "making_something" && Now("waiting_for_subagents", 2) == "waiting_for_subagents",
+    "cada cosa que hace Muse tiene su animación");
+Check(Now("responding", 3) == "working" && Now("making_something", 4, ["idle", "working"]) == "working" && Now("working", 5, ["idle"]) == "idle",
+    "lo que no conoce, o ese Muse no tiene, es trabajar; y si tampoco, en reposo");
+Check(Now("online", 10) == "idle", "algo corto no se celebra");
+Now("working", 20);
+Check(Now("needs_approval", 30) == "idle" && Now("working", 40) == "working" && Now("online", 55) == "milestone_level_up", "un trabajo largo sí, aunque haya esperado al dueño");
+mood.Finished();
+Check(mood.Pick(all.Contains) == "idle", "una sola vez");
+Now("working", 60);
+Check(Now("online", 200, ["idle", "working"]) == "idle" && mood.Once == "", "sin esa animación, a reposo");
+mood.WakeUp();
+Check(mood.Pick(all.Contains) == "waking" && Now("working", 201) == "working", "se despierta al salir, y si hay trabajo lo deja");
+Now("online", 202);
+mood.WakeUp();
+Check(mood.Pick(all.Contains) == "idle", "y solo la primera vez");
+
+// El chat rápido: lo que se dice, y el globo al lado de la mascota.
+var talk = new QuickTalk();
+talk.Say("hola");
+talk.Hear("r1", "Bue");
+Check(talk.Hear("r1", "**Buenas**, dime").Text == "Buenas, dime" && talk.Lines.Count == 2 && talk.Lines[1].Theirs, "la respuesta crece en su sitio, sin asteriscos");
+Check(QuickTalk.Plain("## Plan\n- uno\n  * dos\n`cmd` y [web](https://example.com/a) 2 * 3 * 4") == "Plan\n• uno\n  • dos\ncmd y web (https://example.com/a) 2 * 3 * 4",
+    "el formato de Muse queda en texto llano");
+for (var each = 0; each < 50; each++) talk.Say("x");
+Check(talk.Lines.Count == QuickTalk.Most, "no guarda más que lo último");
+Check(CursorArt.Beside(new(1700, 800, 112, 112), 370, 200, 10, two) == (1320, 712), "el globo va a la izquierda, con la base a la altura de la mascota");
+Check(CursorArt.Beside(new(20, 800, 112, 112), 370, 200, 10, two) == (142, 712), "si no cabe, a la derecha");
+Check(CursorArt.Beside(new(1930, 10, 112, 112), 370, 200, 10, two) == (2052, 0), "y entero en la pantalla de la mascota");
+var stood = CursorArt.Stand([new(4, 2, [.. Enumerable.Repeat(-1, 8)]), new(8, 8, new int[64])], 8);
+Check(stood[0].Width == 8 && Alpha(stood[0], 2, 7) == 255 && Alpha(stood[0], 5, 6) == 255 && Alpha(stood[0], 2, 5) == 0 && Alpha(stood[0], 1, 7) == 0 && stood[1].Height == 8,
+    "todas las animaciones ocupan lo mismo, con los pies abajo");
+var plain = new Sprite(112, 112, new int[112 * 112]);
+var dotted = new Sprite(112, 112, CursorArt.Dotted(plain));
+Check((dotted.Pixels[13 * 112 + 98] & 0xFFFFFF) == 0x26E8A0 && Alpha(dotted, 20, 20) == 0 && Alpha(plain, 98, 13) == 0, "un punto verde dice que Muse ha escrito");
+var heard = new List<string>();
+engine.DoingChanged += () => heard.Add(engine.Doing + "|" + engine.DoingText);
+engine.MuseSaid += (id, text, done, more) => heard.Add($"{id}|{text}|{done}|{more}");
+engine.SaySent += (id, ok, problem) => heard.Add($"{id}|{ok}|{problem}");
+engine.Handle("""{"event":"muse_doing","code":"working","text":"Buscando"}""");
+engine.Handle("""{"event":"muse_doing","code":"working","text":"Buscando"}""");
+engine.Handle("""{"event":"muse_says","id":"r1","text":"Hola","done":true,"more":false}""");
+engine.Handle("""{"event":"muse_says","text":"sin id"}""");
+engine.Handle("""{"event":"chat_sent","id":3,"ok":false,"problem":"offline"}""");
+engine.Handle("""{"event":"status","state":"disconnected"}""");
+Check(heard.SequenceEqual(["working|Buscando", "r1|Hola|True|False", "3|False|offline", "online|"]), "lo que hace y dice Muse llega a la app, y sin conexión descansa");
+
 // Las apps que se pueden excluir: las abiertas y las del menú Inicio, con su .exe en minúsculas.
 var installed = MuseWindows.AppCatalog.Installed();
 Check(installed.Count > 0 && installed.All(a => a.Exe.EndsWith(".exe") && a.Exe == a.Exe.ToLowerInvariant()), "las instaladas salen del menú Inicio con su .exe");

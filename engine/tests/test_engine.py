@@ -2759,7 +2759,9 @@ class MusePictureTest(unittest.TestCase):
         self.assertIsNone(mp.parse(self.identity()))
         clips = {"idle": {"light": self.URL + "i"}, "working": {"dark": self.URL + "w"}}
         self.assertEqual(mp.parse(self.identity(image=both, video_variants=clips)).clips,
-                         (("working", self.URL + "w"), ("idle", self.URL + "i")))
+                         (("idle", self.URL + "i"), ("working", self.URL + "w")))
+        every = {name: {"light": self.URL + name} for name in (*mp.CLIPS, "otra_cosa")}
+        self.assertEqual([name for name, _ in mp.parse(self.identity(image=both, video_variants=every)).clips], list(mp.CLIPS))
         for odd in ([], {"idle": "x", "working": {"light": "https://ejemplo.test/v.mp4"}}, None):
             self.assertEqual(mp.parse(self.identity(image=both, video_variants=odd)).clips, ())
         # Solo direcciones de ahí, nunca otra cosa que diga la respuesta.
@@ -2859,13 +2861,125 @@ class ChatWatchTest(unittest.TestCase):
 
     def test_it_subscribes_again_when_muse_cuts_it(self) -> None:
         session = self.Session()
-        self.assertEqual(self.watch(session), [{"event": "muse_message", "text": "Hola"}])
+        told = self.watch(session)
+        self.assertEqual([m for m in told if m["event"] != "muse_says"], [{"event": "muse_message", "text": "Hola"}])
+        self.assertEqual([m["done"] for m in told if m["event"] == "muse_says"], [False, True])     # y al chat rápido
         self.assertEqual(session.subscriptions, 2)
 
     def test_it_tries_again_when_muse_refuses(self) -> None:
         session = self.Session(refuse_first=True)
         self.watch(session)
         self.assertGreaterEqual(session.subscriptions, 2)
+
+
+class QuickChatTest(unittest.TestCase):
+    """El chat rápido de la app y lo que Muse está haciendo."""
+
+    @staticmethod
+    def event(name: str, **payload) -> dict:
+        return {"type": "event", "event": name, "payload": payload}
+
+    def test_what_muse_does_reaches_the_app_when_it_changes(self) -> None:
+        from musewin.quick_chat import Doing
+        told: list[dict] = []
+        doing = Doing(told.append)
+        status = lambda **payload: doing.take(self.event("agent.status", **payload))      # noqa: E731
+        status(activity_code="online", activity_text="En línea")        # ya estaba en reposo
+        status(activity_code="working", activity_text=" Buscando\n el tiempo ")
+        status(activity_code="working", activity_text="Buscando el tiempo")
+        status(activity_code="making_something", activity_text="x" * 500, is_thread=False)
+        status(activity_code="working", is_thread=True)                 # un hilo aparte
+        for odd in (None, "", 7, "Hola mundo", "x" * 60):
+            status(activity_code=odd)
+        status(status="completed")                                      # servidores de antes
+        self.assertEqual([(m["code"], m["text"][:20]) for m in told],
+                         [("working", "Buscando el tiempo"), ("making_something", "x" * 20), ("online", "")])
+        self.assertEqual(len(told[1]["text"]), 80)
+
+    def test_until_muse_says_so_a_message_means_it_is_working(self) -> None:
+        from musewin.quick_chat import Doing
+        told: list[dict] = []
+        doing = Doing(told.append)
+        doing.take(self.event("message.user", role="user"), replayed=True)
+        doing.take(self.event("message.user", role="user", is_thread=True))
+        self.assertEqual(told, [])
+        doing.take(self.event("message.user", role="user"))
+        doing.take(self.event("delta.message_done", message_id="r1"))
+        self.assertEqual([m["code"] for m in told], ["working", "online"])
+        doing.take(self.event("message.user", role="user"))
+        doing.take(self.event("agent.status", activity_code="responding"))
+        doing.take(self.event("delta.message_done", message_id="r2"))    # un mensaje a medias de una tarea: manda el estado
+        self.assertEqual(told[-1]["code"], "responding")
+        doing.rest()
+        self.assertEqual(told[-1], {"event": "muse_doing", "code": "online", "text": ""})
+
+    def test_replies_arrive_as_they_are_written(self) -> None:
+        from musewin.quick_chat import LiveReplies
+        clock = [0.0]
+        replies = LiveReplies(lambda: clock[0])
+        piece = lambda text, **more: replies.take(self.event("delta.text_append", message_id="r1", text=text, **more))  # noqa: E731
+        self.assertEqual(piece("Hola"), {"event": "muse_says", "id": "r1", "text": "Hola", "done": False, "more": False})
+        self.assertIsNone(piece(",\n"))                                  # demasiado seguido
+        clock[0] = 1.0
+        self.assertEqual(piece("¿qué tal?")["text"], "Hola,\n¿qué tal?")
+        done = replies.take(self.event("delta.message_done", message_id="r1", widgets=[{"a": 1}]))
+        self.assertEqual((done["text"], done["done"], done["more"]), ("Hola,\n¿qué tal?", True, True))
+        self.assertIsNone(piece("otra vez"))                             # ya terminó: una copia atrasada
+        for outside in ({"is_thread": True}, {"transcript_surface": "side_chat"}, {"role": "user"}):
+            self.assertIsNone(replies.take(self.event("delta.text_append", message_id="t1", text="x", **outside)))
+        self.assertIsNone(replies.take(self.event("delta.message_done", message_id="r2")))      # sin texto ni nada
+        self.assertTrue(replies.take(self.event("delta.message_done", message_id="r3", widgets=[1]))["more"])
+
+    def test_what_muse_repeats_on_connecting_is_not_news(self) -> None:
+        from musewin.quick_chat import LiveReplies
+        clock = [0.0]
+        replies = LiveReplies(lambda: clock[0])
+        row = lambda name: self.event("message.assistant", message_id=name, role="assistant", display_text="Hola")  # noqa: E731
+        self.assertIsNone(replies.take(row("viejo"), replayed=True))
+        replies.expect()                                                 # el dueño pregunta y se corta la conexión
+        self.assertIsNone(replies.take(row("viejo"), replayed=True))
+        self.assertEqual(replies.take(row("nuevo"), replayed=True)["text"], "Hola")
+
+    class Session:
+        def __init__(self, reply=None, error: Exception | None = None) -> None:
+            self.registered, self.sent = asyncio.Event(), []
+            self.registered.set()
+            self.reply, self.error = reply or {"ok": True, "status": 200}, error
+
+        async def send_chat(self, text: str) -> dict:
+            self.sent.append(text)
+            if self.error is not None:
+                raise self.error
+            return self.reply
+
+    def test_a_message_goes_out_and_the_app_knows_how_it_went(self) -> None:
+        from musewin import quick_chat
+        from musewin.writing_from import WritingFrom
+        told: list[dict] = []
+        link = FakeAppLink()
+        approvals = ChatApprovals(link, lambda: True, "pc-1")
+        service = WindowsService(identity=IDENTITY, executor=RecordingExecutor(), display_name="PC", on_status=told.append,
+                                 chat_approvals=approvals, writing=WritingFrom("pc-1", lambda: 0.0))
+        def say(session, text) -> str:
+            service.live = session
+            asyncio.run(service.say(5, text))
+            self.assertEqual((told[-1]["event"], told[-1]["id"], told[-1]["ok"]), ("chat_sent", 5, not told[-1]["problem"]))
+            return told[-1]["problem"]
+        self.assertEqual(say(None, "hola"), "offline")
+        self.assertEqual(service.writing.place(), "")
+        session = self.Session()
+        with self.assertLogs("musewin", "INFO") as logged:
+            self.assertEqual(say(session, "  abre el secreto \n"), "")
+        self.assertNotIn("secreto", "".join(logged.output))
+        self.assertEqual(session.sent, ["abre el secreto"])
+        self.assertEqual(service.writing.place(), "this_pc")
+        self.assertIn("in front of it", service.writing.news())
+        self.assertEqual(say(session, "x" * (quick_chat.MAX_SAY_CHARS + 1)), "long")
+        self.assertEqual((say(session, "   "), say(session, None)), ("empty", "empty"))
+        self.assertEqual(len(session.sent), 1)
+        self.assertEqual(say(self.Session({"ok": False, "status": 500}), "a"), "failed")
+        self.assertEqual(say(self.Session(error=ConnectionError()), "a"), "failed")
+        self.assertEqual(say(self.Session(error=TimeoutError()), "a"), "unsure")
 
 
 class PresentationTest(unittest.TestCase):
@@ -5449,6 +5563,24 @@ class ChatApprovalTest(unittest.TestCase):
         self.assertIs(self.chat.ask(self.request), Decision.BUSY_CHAT)
         self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)
         self.assertEqual(self.link.window, [])
+
+    def test_from_the_quick_chat_permissions_are_asked_in_the_window(self) -> None:
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        self.chat.take(muse_event(1_000_300))
+        self.chat.owner_at_app()                                # el dueño contesta «sí» en el globo de la app
+        self.chat.take(chat_event("sí", 1_000_400, device=self.NODE, app=None))
+        self.assertFalse(self.chat.waiting())
+        self.chat.ask(self.request)
+        self.assertEqual(len(self.link.window), 1)              # ese «sí» no vale: decide en la ventana
+        self.chat.take(chat_event("abre el bloc de notas", 1_000_100))      # lo de antes, repetido al reconectar
+        self.chat.ask(self.other)
+        self.assertEqual(len(self.link.window), 2)
+        self.chat.take(chat_event("sigue", 1_000_500))          # ahora escribe desde el móvil
+        self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)
+        self.chat.owner_at_app()
+        self.now[0] += chat_approval.AT_APP_S + 1
+        self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)
+        self.assertEqual(len(self.link.window), 2)
 
     def test_no_denies_once(self) -> None:
         self.chat.ask(self.request)

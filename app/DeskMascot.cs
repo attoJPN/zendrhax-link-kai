@@ -5,9 +5,10 @@ using Windows.UI.ViewManagement;
 namespace MuseWindows;
 
 /// <summary>
-/// La mascota suelta en el escritorio, cuando la ventana de la app está cerrada o minimizada: un clic la abre, el botón
-/// derecho saca el menú del icono de junto al reloj, y se arrastra adonde se quiera. Se aparta mientras Muse usa la
-/// pantalla (para no taparle nada) y cuando hay algo a pantalla completa. No sale en las capturas ni coge el foco.
+/// La mascota suelta en el escritorio, cuando la ventana de la app está cerrada o minimizada: un clic saca el chat
+/// rápido, dos abren la app, el botón derecho saca el menú del icono de junto al reloj, y se arrastra adonde se quiera.
+/// Se aparta mientras Muse usa la pantalla (para no taparle nada) y cuando hay algo a pantalla completa. No sale en las
+/// capturas ni coge el foco.
 /// </summary>
 internal sealed class DeskMascot : IDisposable
 {
@@ -25,11 +26,20 @@ internal sealed class DeskMascot : IDisposable
     private double _frameMs = 100;
     private IntPtr _window;
     private int _frame, _left, _top;
-    private bool _wanted, _dragging, _moved;
+    private bool _wanted, _dragging, _moved, _once, _news;
+    private long _clickedAt = long.MinValue / 2;
     private Win32.POINT _grabbed;
     private (int Left, int Top) _before;
 
+    /// <summary>Un clic: el chat rápido.</summary>
+    public event Action? Clicked;
+
+    /// <summary>Dos clics: la app.</summary>
     public event Action? Opened;
+
+    /// <summary>Acabó la animación que se ponía una sola vez.</summary>
+    public event Action? Finished;
+
     public event Action? MenuRequested;
 
     /// <summary>El dueño la soltó aquí.</summary>
@@ -50,16 +60,42 @@ internal sealed class DeskMascot : IDisposable
 
     public bool Visible => _window != IntPtr.Zero;
 
+    /// <summary>Dónde está en la pantalla; null si no está.</summary>
+    public Box? Area => Visible ? new Box(_left, _top, Width, Height) : null;
+
+    /// <summary>Muse ha escrito y el dueño aún no lo ha visto: un punto verde.</summary>
+    public bool News
+    {
+        get => _news;
+        set
+        {
+            if (_news != value)
+            {
+                _news = value;
+                if (Visible)
+                {
+                    Draw();
+                }
+            }
+        }
+    }
+
     /// <summary>Los puntos por pulgada de la pantalla en la que está, o estaría.</summary>
     public static uint DpiAt(int x, int y) => Overlay.Screens().FirstOrDefault(screen => x >= screen.Area.Left
         && x < screen.Area.Right && y >= screen.Area.Top && y < screen.Area.Bottom) is { Dpi: > 0 } found ? found.Dpi : 96;
 
-    public void Dress(Sprite[] frames, double frameMs)
+    /// <param name="once">Se ve una vez y avisa (<see cref="Finished"/>); si no, da vueltas.</param>
+    public void Dress(Sprite[] frames, double frameMs, bool once = false)
     {
+        _once = once;
         _frames = frames;
         _frameMs = Math.Max(40, frameMs);
         _frame = 0;
         Update();
+        if (once && (!Visible || frames.Length < 2 || !Moves()))
+        {
+            _ui.TryEnqueue(() => Finished?.Invoke());       // no hay nada que ver: que siga con la de siempre
+        }
         if (Visible && frames.Length > 0)
         {
             Place();
@@ -148,23 +184,36 @@ internal sealed class DeskMascot : IDisposable
     private void Animate()
     {
         _clock.Stop();
-        if (_frames.Length > 1 && new UISettings().AnimationsEnabled)
+        if (_frames.Length > 1 && Moves())
         {
             _clock.Interval = TimeSpan.FromMilliseconds(_frameMs);
             _clock.Start();
         }
     }
 
+    private static bool Moves() => new UISettings().AnimationsEnabled;
+
     private void Next()
     {
         if (Visible && _frames.Length > 0)
         {
+            if (_once && _frame == _frames.Length - 1)
+            {
+                _once = false;
+                _clock.Stop();          // se queda en el último cuadro hasta que le pongan la siguiente
+                Finished?.Invoke();
+                return;
+            }
             _frame = (_frame + 1) % _frames.Length;
             Draw();
         }
     }
 
-    private void Draw() => Overlay.Paint(_window, _left, _top, Width, Height, _frames[Math.Min(_frame, _frames.Length - 1)].Pixels);
+    private void Draw()
+    {
+        var frame = _frames[Math.Min(_frame, _frames.Length - 1)];
+        Overlay.Paint(_window, _left, _top, Width, Height, _news ? CursorArt.Dotted(frame) : frame.Pixels);
+    }
 
     /// <summary>Entera dentro de alguna pantalla: la de antes puede no estar ya.</summary>
     private void Place() => (_left, _top) = CursorArt.Inside(_left, _top, Width, Height,
@@ -215,7 +264,9 @@ internal sealed class DeskMascot : IDisposable
                 }
                 else
                 {
-                    _ui.TryEnqueue(() => Opened?.Invoke());
+                    var twice = Environment.TickCount64 - _clickedAt <= GetDoubleClickTime();
+                    _clickedAt = twice ? long.MinValue / 2 : Environment.TickCount64;
+                    _ui.TryEnqueue(() => (twice ? Opened : Clicked)?.Invoke());
                 }
                 return IntPtr.Zero;
             case CaptureLost when _dragging:        // algo se lo quitó a medias: se queda donde estaba
@@ -249,6 +300,9 @@ internal sealed class DeskMascot : IDisposable
 
     [DllImport("user32.dll")]
     private static extern IntPtr LoadCursorW(IntPtr instance, nint name);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetCapture(IntPtr window);

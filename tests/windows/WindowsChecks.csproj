@@ -12,6 +12,8 @@
     <Compile Include="../../app/PointMark.cs" Link="PointMark.cs" />
     <Compile Include="../../app/CursorArt.cs" Link="CursorArt.cs" />
     <Compile Include="../../app/VideoFrames.cs" Link="VideoFrames.cs" />
+    <Compile Include="../../app/MascotMood.cs" Link="MascotMood.cs" />
+    <Compile Include="../../app/QuickTalk.cs" Link="QuickTalk.cs" />
     <None Include="moves.mp4" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../app/Diagnosis.cs" Link="Diagnosis.cs" />
     <Compile Include="../../app/Profiles.cs" Link="Profiles.cs" />

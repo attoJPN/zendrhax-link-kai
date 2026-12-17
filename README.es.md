@@ -211,7 +211,7 @@ Sobre el Linux y tu Bluetooth:
 | ![Conexión: el asistente de vinculación y sus pasos](media/capturas/00-primeros-pasos.png) | ![El asistente espera a que añadas el dispositivo desde la app de Muse](media/capturas/00b-vincular-movil.png) |
 
 Después la app vive junto al reloj (y, si quieres, como una mascota suelta en el
-escritorio), arranca con Windows si quieres y se
+escritorio, que al pulsarla saca un chat rápido para escribirle a Muse), arranca con Windows si quieres y se
 actualiza desde Configuración cuando pulsas el botón.
 
 **Si no conecta**, abre **Diagnóstico** en la app. Revisa el token, la
