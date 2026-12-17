@@ -209,14 +209,21 @@ public sealed partial class MainWindow : Window
 
     /// <summary>True si el usuario tiene el chat a la vista: la ventana delante y en la página de Muse.</summary>
     public bool ChatInFront =>
-        AppWindow.IsVisible && ReferenceEquals(Nav.SelectedItem, ChatItem) &&
+        !_closeForReal && AppWindow.IsVisible && ReferenceEquals(Nav.SelectedItem, ChatItem) &&
         Win32.GetForegroundWindow() == Win32.Handle(this);
 
-    private void TellChat() => _engine.TellChatOpen(ChatInFront);
+    /// <summary>Ya cerrada, la ventana no se puede mirar: Windows aún avisa de que cambió, y preguntarle hacía fallar la app al salir.</summary>
+    private void TellChat()
+    {
+        if (!_closeForReal)
+        {
+            _engine.TellChatOpen(ChatInFront);
+        }
+    }
 
     /// <summary>True si el usuario tiene Configuración a la vista.</summary>
     public bool SettingsInFront =>
-        AppWindow.IsVisible && ReferenceEquals(Nav.SelectedItem, SettingsItem) &&
+        !_closeForReal && AppWindow.IsVisible && ReferenceEquals(Nav.SelectedItem, SettingsItem) &&
         Win32.GetForegroundWindow() == Win32.Handle(this);
 
     /// <summary>La ventana se va a mostrar: el chat vuelve si se había soltado.</summary>

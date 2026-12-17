@@ -18,6 +18,7 @@ public sealed partial class QuickChatWindow : Window
     private const int Wide = 370, GapToMascot = 10;
 
     private readonly EngineClient _engine;
+    private bool _closeForReal;
     private readonly QuickTalk _talk;
     private readonly Dictionary<int, (TalkLine Line, string Text, byte[]? Picture, List<string> Files)> _sending = [];
     private bool _open, _away, _fitting;
@@ -47,6 +48,10 @@ public sealed partial class QuickChatWindow : Window
         AppWindow.SetIcon(Paths.Icon);
         AppWindow.Closing += (_, closing) =>        // Alt+F4: se guarda, no se pierde
         {
+            if (_closeForReal)
+            {
+                return;
+            }
             closing.Cancel = true;
             Hide();
         };
@@ -92,6 +97,19 @@ public sealed partial class QuickChatWindow : Window
             _open = false;
             AppWindow.Hide();
         }
+    }
+
+    /// <summary>La app se cierra: la ventana deja de atender al motor y se cierra de verdad.</summary>
+    public void CloseForReal()
+    {
+        Hide();
+        _closeForReal = true;
+        _engine.DoingChanged -= ShowState;
+        _engine.StatusChanged -= OnEngineState;
+        _engine.PauseChanged -= ShowState;
+        _engine.SaySent -= OnSent;
+        _engine.Previewed -= OnPreviewed;
+        Close();
     }
 
     /// <summary>Se aparta mientras Muse usa la pantalla, y vuelve después donde estaba, sin coger el foco.</summary>

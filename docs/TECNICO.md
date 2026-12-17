@@ -835,7 +835,8 @@ junto al reloj) para escribirle a Muse sin abrir la app.
   mensajes, en memoria; ni en disco ni en el registro.
 - **Botones** (`chat_extras.py`). Las respuestas que Muse ofrece llegan en `widgets`,
   y en el texto queda una marca `[[hatch_widget:…]]` que se quita, también de los
-  avisos. Pulsar uno manda su texto.
+  avisos. Salen dentro del mensaje y con el borde a rayas, como en el chat de Muse.
+  Pulsar uno manda su texto.
 - **Imágenes de Muse.** Llegan como `delta.presentation`: un archivo suelto en
   `data.file` (`kind: file`), y las que Muse crea, en la lista `data.images`
   (`kind: image`), de la que salen hasta ocho. Cada una trae una dirección

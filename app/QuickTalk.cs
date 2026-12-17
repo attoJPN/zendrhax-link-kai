@@ -25,7 +25,7 @@ public sealed class TalkLine(bool mine, string id) : INotifyPropertyChanged
     public string Text
     {
         get => _text;
-        set => Set(ref _text, value, nameof(Text), nameof(MineText), nameof(TheirText));
+        set => Set(ref _text, value, nameof(Text), nameof(MineText), nameof(TheirText), nameof(TheirBubble));
     }
 
     /// <summary>Una imagen: la que mandó Muse, la que mandó el dueño, o la de la vista previa de un enlace.</summary>
@@ -76,10 +76,13 @@ public sealed class TalkLine(bool mine, string id) : INotifyPropertyChanged
     public IReadOnlyList<string> Options
     {
         get => _options;
-        set => Set(ref _options, value, nameof(Options), nameof(HasOptions));
+        set => Set(ref _options, value, nameof(Options), nameof(HasOptions), nameof(TheirBubble));
     }
 
     public bool HasOptions => _options.Count > 0;
+
+    /// <summary>El globo de Muse: su texto, los botones, o las dos cosas.</summary>
+    public bool TheirBubble => TheirText || HasOptions;
 
     /// <summary>Lo que se dice debajo, en pequeño: que no llegó, o que hay algo más en el chat completo.</summary>
     public string Note

@@ -124,26 +124,45 @@
                                         HorizontalAlignment="Left"
                                         Background="{ThemeResource LinkInset}"
                                         CornerRadius="12,12,12,3"
-                                        Visibility="{x:Bind TheirText, Mode=OneWay}">
-                                    <TextBlock IsTextSelectionEnabled="True"
-                                               Text="{x:Bind Text, Mode=OneWay}"
-                                               TextWrapping="Wrap" />
+                                        Visibility="{x:Bind TheirBubble, Mode=OneWay}">
+                                    <StackPanel>
+                                        <TextBlock IsTextSelectionEnabled="True"
+                                                   Text="{x:Bind Text, Mode=OneWay}"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="{x:Bind TheirText, Mode=OneWay}" />
+                                        <!--  Como en el chat de Muse: dentro del mensaje, a todo lo ancho y con el borde a rayas.  -->
+                                        <ItemsControl MinWidth="250"
+                                                      Margin="0,2,0,4"
+                                                      ItemsSource="{x:Bind Options, Mode=OneWay}"
+                                                      Visibility="{x:Bind HasOptions, Mode=OneWay}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="x:String">
+                                                    <Button Margin="0,7,0,0"
+                                                            Padding="0"
+                                                            HorizontalAlignment="Stretch"
+                                                            HorizontalContentAlignment="Stretch"
+                                                            AutomationProperties.Name="{x:Bind}"
+                                                            BorderThickness="0"
+                                                            Click="OnOption"
+                                                            CornerRadius="9"
+                                                            Style="{StaticResource SubtleButtonStyle}"
+                                                            Tag="{x:Bind}">
+                                                        <Grid>
+                                                            <Rectangle RadiusX="9"
+                                                                       RadiusY="9"
+                                                                       Stroke="{ThemeResource ControlStrongStrokeColorDefaultBrush}"
+                                                                       StrokeDashArray="3,2"
+                                                                       StrokeThickness="1" />
+                                                            <TextBlock Margin="11,8,11,9"
+                                                                       Text="{x:Bind}"
+                                                                       TextWrapping="Wrap" />
+                                                        </Grid>
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
                                 </Border>
-                                <ItemsControl ItemsSource="{x:Bind Options, Mode=OneWay}" Visibility="{x:Bind HasOptions, Mode=OneWay}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="x:String">
-                                            <Button MaxWidth="290"
-                                                    Margin="0,3,0,0"
-                                                    HorizontalAlignment="Left"
-                                                    AutomationProperties.Name="{x:Bind}"
-                                                    Click="OnOption"
-                                                    CornerRadius="10"
-                                                    Tag="{x:Bind}">
-                                                <TextBlock Text="{x:Bind}" TextWrapping="Wrap" />
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
                                 <TextBlock HorizontalAlignment="{x:Bind local:QuickChatWindow.Side(Mine)}"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                            Style="{StaticResource CaptionTextBlockStyle}"

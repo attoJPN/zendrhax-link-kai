@@ -337,6 +337,10 @@ public partial class App : Application
     /// <summary>Solo si la ventana no está a la vista, y nunca mientras Muse usa la pantalla: entonces está en su cursor.</summary>
     private void ShowMascot()
     {
+        if (_quitting)
+        {
+            return;                 // ya se quitó, y la ventana por la que se pregunta se está cerrando
+        }
         var (left, top) = AppSettings.MascotPlace;
         var away = Away;
         var inUse = _engine.ScreenInUse || _border.Visible;
@@ -588,7 +592,8 @@ public partial class App : Application
         _pointer.Dispose();
         _cursor.Dispose();
         _mascot.Dispose();
-        _quick?.Hide();
+        _quick?.CloseForReal();
+        _quick = null;
         await _engine.StopAsync();
         _tray.Dispose();
     }
