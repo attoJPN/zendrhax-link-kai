@@ -74,6 +74,9 @@ public partial class App : Application
             DressMascot();          // en otra pantalla puede tocar otro tamaño
             _quick?.Follow(_mascot.Area);
         };
+        _bubble = new MascotBubble(_ui);
+        _bubble.Clicked += OpenQuickChat;
+        _mascot.Moved += () => _bubble.Follow(_mascot.Area);
         _mascot.Finished += () => { _mood.Finished(); DressMascot(); };
         _engine.DoingChanged += () => { _mood.Now(_engine.Doing, DateTimeOffset.Now); DressMascot(); };
         _engine.MuseSaid += OnMuseSaid;
@@ -261,6 +264,7 @@ public partial class App : Application
 
     private MuseCursor _cursor = null!;
     private DeskMascot _mascot = null!;
+    private MascotBubble _bubble = null!;
     private byte[] _face = [];              // lo que llegó del Muse del dueño: su imagen y sus animaciones
     private readonly Dictionary<string, byte[]> _clips = [];
     private readonly MascotMood _mood = new();
@@ -383,6 +387,7 @@ public partial class App : Application
             _quick.WholeRequested += OpenChat;
         }
         _mascot.News = false;
+        _bubble.Hide();
         _quick.Open(_mascot.Area);
     }
 
@@ -494,7 +499,14 @@ public partial class App : Application
             return;
         }
         var title = string.IsNullOrEmpty(_engine.MuseName) ? "Muse" : _engine.MuseName;
-        if (_toasts?.Show(title, text) != true)
+        // Con la mascota a la vista lo dice ella, y el aviso de Windows queda guardado sin saltar.
+        var says = _mascot.Area is not null && !Toasts.Quiet;
+        if (says && _mascot.Area is { } mascot)
+        {
+            _bubble.Say(title, QuickTalk.Plain(text), mascot, ((FrameworkElement)_main.Content).ActualTheme == ElementTheme.Dark);
+            says = _bubble.Visible;
+        }
+        if (_toasts?.Show(title, text, silent: says) != true && !says)
         {
             _tray.Notify(title, text);      // un Windows sin notificaciones modernas
         }
@@ -591,6 +603,7 @@ public partial class App : Application
         _border.Dispose();
         _pointer.Dispose();
         _cursor.Dispose();
+        _bubble.Dispose();
         _mascot.Dispose();
         _quick?.CloseForReal();
         _quick = null;

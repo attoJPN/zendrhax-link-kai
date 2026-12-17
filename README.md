@@ -55,6 +55,8 @@ click opens a **quick chat**, which is also in the tray icon's menu:
   are removed from it; for other files Muse gets the path, and reads them on
   your PC if it has permission.
 - Links are not visited by themselves: the preview shows when you ask for it.
+- When Muse writes to you, the mascot says it in a comic-style bubble that goes
+  away by itself. Click it to reply.
 - Everything also stays in your usual chat. A "yes" typed there does not approve
   permissions: those are asked in the app's window.
 

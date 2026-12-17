@@ -50,11 +50,30 @@ internal sealed class Toasts
         }
     }
 
+    /// <summary>El dueño tiene puesto «No molestar»: entonces tampoco habla la mascota.</summary>
+    public static bool Quiet
+    {
+        get
+        {
+            try
+            {
+                return Windows.Foundation.Metadata.ApiInformation.IsPropertyPresent(
+                        "Windows.UI.Notifications.ToastNotificationManagerForUser", "NotificationMode")
+                    && ToastNotificationManager.GetDefault().NotificationMode != ToastNotificationMode.Unrestricted;
+            }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+            {
+                return false;       // no se sabe: como siempre
+            }
+        }
+    }
+
     /// <summary>
     /// Una notificación con título y texto. Devuelve false si Windows no la aceptó.
-    /// <paramref name="clicked"/> sustituye, para este aviso, a lo que se hace al pulsarlo.
+    /// <paramref name="clicked"/> sustituye, para este aviso, a lo que se hace al pulsarlo. Con <paramref name="silent"/> no
+    /// salta: queda en el centro de notificaciones, por si el dueño no estaba delante.
     /// </summary>
-    public bool Show(string title, string text, Action? clicked = null)
+    public bool Show(string title, string text, Action? clicked = null, bool silent = false)
     {
         try
         {
@@ -63,7 +82,7 @@ internal sealed class Toasts
             var lines = content.GetElementsByTagName("text");
             lines[0].InnerText = title;
             lines[1].InnerText = text;
-            var toast = new ToastNotification(content);
+            var toast = new ToastNotification(content) { SuppressPopup = silent };
             toast.Activated += (_, _) => (clicked ?? _clicked)();
             _notifier.Show(toast);
             return true;

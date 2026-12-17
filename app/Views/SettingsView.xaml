@@ -64,7 +64,7 @@
                               OnContent="Sí"
                               Toggled="OnNotifyToggled" />
             </controls:SettingCard>
-            <controls:SettingCard Description="La mascota de tu Muse, suelta en el escritorio cuando esta ventana está cerrada o minimizada. Un clic abre un chat rápido y dos abren la app; el botón derecho saca el menú y puedes arrastrarla adonde quieras. Se aparta mientras Muse usa la pantalla y en los juegos a pantalla completa."
+            <controls:SettingCard Description="La mascota de tu Muse, suelta en el escritorio cuando esta ventana está cerrada o minimizada. Un clic abre un chat rápido y dos abren la app; el botón derecho saca el menú y puedes arrastrarla adonde quieras. Si Muse te escribe, te lo dice en un globo. Se aparta mientras Muse usa la pantalla y en los juegos a pantalla completa."
                                   Glyph="&#xE76E;"
                                   Header="Mostrar la mascota en el escritorio">
                 <StackPanel Orientation="Horizontal" Spacing="12">

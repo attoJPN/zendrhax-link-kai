@@ -469,6 +469,50 @@ if (File.Exists(Path.Combine(Environment.SystemDirectory, "mfreadwrite.dll")) &&
     Check(clip[0].Width == 48 && Red(6, 6) && !Red(6, 40), "encogidos, con su color y del derecho");
 }
 Box[] two = [new(0, 0, 1920, 1040), new(1920, 0, 1280, 720)];
+// Al pulsar: el cursor se encoge y vuelve, y el destello empieza y acaba.
+Check(CursorArt.Press(0) == 1 && CursorArt.Press(1) == 1 && CursorArt.Press(5) == 1, "el cursor acaba como estaba");
+Check(Enumerable.Range(0, 101).Select(at => CursorArt.Press(at / 100.0)) is var sizes && sizes.Min() is > 0.7 and < 0.85 && sizes.Max() is > 1 and < 1.1,
+    "se encoge al pulsar y se pasa un poco al volver");
+Check(Enumerable.Range(1, 100).All(at => Math.Abs(CursorArt.Press(at / 100.0) - CursorArt.Press((at - 1) / 100.0)) < 0.06), "sin saltos");
+Check(CursorArt.Burst(1, 0.3).Pixels.Any(point => point != 0) && CursorArt.Burst(1, 1).Pixels.All(point => point == 0), "el destello se ve y se apaga del todo");
+var (pointer, pointX2, pointY2) = CursorArt.Compose(null, 1, false, false);
+var pressed = new int[pointer.Pixels.Length];
+CursorArt.Scale(pointer.Pixels, pressed, pointer.Width, pointer.Height, pointX2, pointY2, 1);
+Check(pressed.SequenceEqual(pointer.Pixels), "a su tamaño, es el mismo dibujo");
+CursorArt.Scale(pointer.Pixels, pressed, pointer.Width, pointer.Height, pointX2, pointY2, 0.78);
+Check(pressed[(pointY2 + 4) * pointer.Width + pointX2 + 1] != 0 && pressed.Count(point => point != 0) < pointer.Pixels.Count(point => point != 0),
+    "encogido, la punta sigue en su sitio");
+// El puntero de Windows, escondido solo mientras está debajo.
+Check(CursorArt.Covers(false, 0, 1) && !CursorArt.Covers(false, 6, 1) && CursorArt.Covers(true, 6, 1) && !CursorArt.Covers(true, 12, 1),
+    "el puntero del dueño vuelve en cuanto lo aparta");
+Check(CursorArt.Covers(true, 12, 2) && !CursorArt.Covers(true, 17, 2), "y cuenta la escala de la pantalla");
+// El globo en el que habla la mascota.
+Check(BubbleArt.Short("Hola") == "Hola" && BubbleArt.Short(" \n \n") == "", "un texto corto va entero, y uno vacío no saca globo");
+var tale = BubbleArt.Short(string.Concat(Enumerable.Repeat("palabra ", 60)));
+Check(tale.Length <= 171 && tale.EndsWith("palabra…"), "uno largo se corta entre palabras");
+Check(BubbleArt.Short("a\n\nb\nc\nd\ne") == "a\nb\nc\nd", "cuatro renglones como mucho");
+Check(!char.IsHighSurrogate(BubbleArt.Short("a" + string.Concat(Enumerable.Repeat("👍", 200)))[^2]), "sin partir un emoji");
+Check(BubbleArt.Seconds("Sí") == 5 && BubbleArt.Seconds(new string('a', 100)) is > 8 and < 11 && BubbleArt.Seconds(new string('a', 900)) == 14,
+    "dura lo que se tarda en leerlo, con tope");
+foreach (var (mascotX, mascotY) in new[] { (900, 600), (4, 600), (1800, 900), (900, 5), (4, 5), (1960, 20), (3080, 600) })
+{
+    var pet = new Box(mascotX, mascotY, 112, 112);
+    var home = mascotX < 1920 ? two[0] : two[1];
+    var (bubbleWide, bubbleHigh) = BubbleArt.Size(270, 80, 1);
+    var place = BubbleArt.Place(pet, bubbleWide, bubbleHigh, 1, two);
+    Check(place.Left + 14 >= home.Left && place.Left + bubbleWide - 14 <= home.Right && place.Top + 14 >= home.Top
+        && place.Top + bubbleHigh - 14 <= home.Bottom, $"el globo cabe entero con la mascota en {mascotX},{mascotY}");
+    Check(place.Above ? place.Top + bubbleHigh - 14 <= pet.Top : place.Top + 14 >= pet.Bottom, $"y no la tapa en {mascotX},{mascotY}");
+    Check(place.Left + place.Tip >= pet.Left && place.Left + place.Tip <= pet.Right, $"y el pico la señala en {mascotX},{mascotY}");
+    var said = BubbleArt.Draw(bubbleWide, bubbleHigh, place, 1, BubbleArt.Colors.For(true), (0, 0, []), (0, 0, []));
+    var tipY2 = place.Above ? bubbleHigh - 14 - 4 : 14 + 4;
+    Check(Enumerable.Range(place.Tip - 5, 10).Any(x => Alpha(said, x, tipY2) > 200) && Alpha(said, 0, 0) == 0, $"y tiene su pico en {mascotX},{mascotY}");
+    int[] full = [.. said.Pixels], empty = [.. said.Pixels];
+    BubbleArt.Bar(full, bubbleWide, bubbleHigh, place, 1, BubbleArt.Colors.For(true), 1);
+    BubbleArt.Bar(empty, bubbleWide, bubbleHigh, place, 1, BubbleArt.Colors.For(true), 0);
+    Check(full.Count(point => (point & 0xFFFFFF) == 0x55E6C4) > empty.Count(point => (point & 0xFFFFFF) == 0x55E6C4) + 500, $"y su barra se gasta en {mascotX},{mascotY}");
+}
+Check(BubbleArt.Pop(1) == 1 && BubbleArt.Pop(0) < 0.1 && Enumerable.Range(0, 101).Max(at => BubbleArt.Pop(at / 100.0)) is > 1.01 and < 1.06, "sale como un muelle");
 Check(CursorArt.Inside(300, 200, 112, 112, two) == (300, 200), "la mascota se queda donde la dejó el dueño");
 Check(CursorArt.Inside(5000, 900, 112, 112, two) == (3088, 608), "si esa pantalla ya no está, va a la más cercana, entera");
 Check(CursorArt.Inside(-40, 1030, 112, 112, two) == (0, 928), "y no se queda medio fuera");

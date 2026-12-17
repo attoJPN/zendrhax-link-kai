@@ -45,6 +45,9 @@ internal sealed class DeskMascot : IDisposable
     /// <summary>El dueño la soltó aquí.</summary>
     public event Action<int, int>? Dropped;
 
+    /// <summary>Se movió, apareció o se fue: lo que va con ella la sigue.</summary>
+    public event Action? Moved;
+
     /// <param name="hiddenFromCaptures">Falso solo en las pruebas, para poder fotografiarla.</param>
     public DeskMascot(DispatcherQueue ui, bool hiddenFromCaptures = true)
     {
@@ -178,6 +181,7 @@ internal sealed class DeskMascot : IDisposable
             _window = IntPtr.Zero;
             _dragging = false;
             Win32.DestroyWindow(window);
+            Moved?.Invoke();
         }
     }
 
@@ -253,6 +257,7 @@ internal sealed class DeskMascot : IDisposable
                 {
                     (_left, _top) = (_before.Left + across, _before.Top + down);
                     Overlay.Move(window, _left, _top);
+                    Moved?.Invoke();
                 }
                 return IntPtr.Zero;
             case Win32.WM_LBUTTONUP when _dragging:
@@ -289,6 +294,7 @@ internal sealed class DeskMascot : IDisposable
         Overlay.Move(window, _left, _top);
         var (left, top) = (_left, _top);
         _given = (left, top);
+        Moved?.Invoke();
         _ui.TryEnqueue(() => Dropped?.Invoke(left, top));
     }
 

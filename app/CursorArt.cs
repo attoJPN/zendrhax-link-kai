@@ -354,19 +354,72 @@ public static class CursorArt
         return Inside(left, mascot.Bottom - height, width, height, [screen]);
     }
 
-    /// <summary>El aro que sale al pulsar, con el centro en la punta.</summary>
-    public static Sprite Ring(double scale)
+    /// <summary>Lo que salta al pulsar, con el centro en la punta: un destello, un aro que se abre y unas rayitas, como en un cómic.</summary>
+    /// <param name="part">Cuánto ha pasado, de 0 a 1.</param>
+    public static Sprite Burst(double scale, double part)
     {
-        var size = (int)(46 * scale);
+        var size = (int)(76 * scale);
         var pixels = new int[size * size];
+        part = Math.Clamp(part, 0, 1);
+        double open = 1 - Math.Pow(1 - part, 3), fade = 1 - part * part;
+        double radius = (5 + 19 * open) * scale, line = (3.4 - 2.2 * open) * scale;
+        double from = (13 + 16 * open) * scale, to = from + 9 * scale * Math.Sin(Math.PI * Math.Min(1, part * 1.15));
         for (var at = 0; at < pixels.Length; at++)
         {
-            var away = Math.Sqrt(Math.Pow(at % size + 0.5 - size / 2.0, 2) + Math.Pow(at / size + 0.5 - size / 2.0, 2));
-            var line = Math.Clamp(2.2 * scale - Math.Abs(away - (size / 2.0 - 4 * scale)), 0, 1);
-            pixels[at] = PointMark.Color(line, Red, Green, Blue);
+            double x = at % size + 0.5 - size / 2.0, y = at / size + 0.5 - size / 2.0;
+            var away = Math.Sqrt(x * x + y * y);
+            var ring = Math.Clamp(line / 2 - Math.Abs(away - radius) + 0.5, 0, 1);
+            var flash = part < 0.45 ? Math.Clamp(1 - away / (12 * scale), 0, 1) * (1 - part / 0.45) * 0.6 : 0;
+            // Ocho rayas: cada punto mira solo la suya, la más cercana en ángulo.
+            var turn = Math.Atan2(y, x) / (Math.PI / 4);
+            var aside = away * Math.Abs(Math.Sin((turn - Math.Round(turn)) * Math.PI / 4));
+            var ray = to - from < 0.5 ? 0 : Math.Clamp(1.2 * scale - Math.Max(aside, Math.Max(from - away, away - to)) + 0.5, 0, 1);
+            pixels[at] = PointMark.Color(Math.Max(flash, Math.Max(ring, ray)) * fade, Red, Green, Blue);
         }
         return new(size, size, pixels);
     }
+
+    /// <summary>
+    /// Si el puntero de Windows se esconde bajo el de Muse. Para esconderlo tiene que estar en el mismo punto; una vez
+    /// escondido, se enseña en cuanto el dueño lo aparta un poco.
+    /// </summary>
+    public static bool Covers(bool hidden, double away, double scale) => away <= (hidden ? 8 : 3) * scale;
+
+    /// <summary>Lo que mide el cursor al pulsar, de 0 a 1 del tiempo: se encoge, se pasa un poco al volver y se queda como estaba.</summary>
+    public static double Press(double part) => part switch
+    {
+        <= 0 or >= 1 => 1,
+        < 0.3 => 1 - 0.22 * Math.Sin(part / 0.3 * Math.PI / 2),
+        < 0.7 => 0.78 + 0.27 * (1 - Math.Cos((part - 0.3) / 0.4 * Math.PI)) / 2,
+        _ => 1.05 - 0.05 * (1 - Math.Cos((part - 0.7) / 0.3 * Math.PI)) / 2,
+    };
+
+    /// <summary>El mismo dibujo más grande o más pequeño, en el mismo lienzo y sin mover ese punto.</summary>
+    public static void Scale(int[] from, int[] to, int width, int height, double aroundX, double aroundY, double size) =>
+        Parallel.For(0, height, y =>
+        {
+            for (var x = 0; x < width; x++)
+            {
+                double sx = aroundX + (x + 0.5 - aroundX) / size - 0.5, sy = aroundY + (y + 0.5 - aroundY) / size - 0.5;
+                int left = (int)Math.Floor(sx), top = (int)Math.Floor(sy);
+                double across = sx - left, down = sy - top, a = 0, r = 0, g = 0, b = 0;
+                for (var corner = 0; corner < 4; corner++)
+                {
+                    int cx = left + (corner & 1), cy = top + (corner >> 1);
+                    if (cx < 0 || cy < 0 || cx >= width || cy >= height)
+                    {
+                        continue;
+                    }
+                    var part = ((corner & 1) == 0 ? 1 - across : across) * ((corner >> 1) == 0 ? 1 - down : down);
+                    var point = from[cy * width + cx];
+                    a += part * (point >>> 24);
+                    r += part * (point >> 16 & 255);
+                    g += part * (point >> 8 & 255);
+                    b += part * (point & 255);
+                }
+                to[y * width + x] = (int)(a + 0.5) << 24 | (int)(r + 0.5) << 16 | (int)(g + 0.5) << 8 | (int)(b + 0.5);
+            }
+        });
 
     /// <summary>A qué distancia está un punto del filo de la flecha: negativa, dentro.</summary>
     private static double FromArrow(double x, double y)

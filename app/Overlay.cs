@@ -91,10 +91,10 @@ internal static class Overlay
     }
 
     /// <summary>Un texto blanco sobre negro, por filas: lo claro que es cada punto dice cuánto lo cubre la letra.</summary>
-    public static (int Width, int Height, int[] Pixels) Text(string text, int maxWidth, int pixelsHigh)
+    public static (int Width, int Height, int[] Pixels) Text(string text, int maxWidth, int pixelsHigh, int weight = 600)
     {
         var canvas = CreateCompatibleDC(IntPtr.Zero);
-        var font = CreateFontW(-pixelsHigh, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4 /* ANTIALIASED_QUALITY */, 0, "Segoe UI");
+        var font = CreateFontW(-pixelsHigh, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 4 /* ANTIALIASED_QUALITY */, 0, "Segoe UI");
         var oldFont = SelectObject(canvas, font);
         try
         {

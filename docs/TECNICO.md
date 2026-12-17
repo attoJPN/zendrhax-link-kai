@@ -786,10 +786,20 @@ paso y otro, y lo quita al momento al pausar o si el motor se cierra.
 
 **El cursor.** Cuando Muse va a actuar en un punto, el motor se lo dice antes a
 la app (`desktop_input.shown` → evento `cursor`) y una flecha verde va hasta
-allí; al pulsar sale un aro. Junto a la flecha va la mascota del Muse del
+allí; al pulsar se encoge como un muelle y salta un destello (`CursorArt.Press`
+y `Burst`). Junto a la flecha va la mascota del Muse del
 dueño, sin ningún texto. Con un control pulsado sin ratón (`element` y `do`)
 va al centro del control, y el ratón del dueño no se mueve. Se hace clic a
 través de él, no coge el foco, no sale en las capturas y se quita con el borde.
+
+**El puntero de Windows** (`PointerVeil.cs`). Se dibuja siempre por encima de
+cualquier ventana, así que no se puede tapar: se esconde, con la función de la
+Lupa (`MagShowSystemCursor`), solo mientras está justo debajo del de Muse. Si el
+dueño lo aparta más de 8 píxeles, vuelve. Al quitarse el de Muse se enseña y se
+mueve un píxel de ida y vuelta, porque Windows no lo repinta hasta que se mueve;
+nunca se le pone «donde estaba», que podría desviar un clic de Muse. Si la app
+se cierra de golpe lo devuelve Windows; si se cuelga, un reloj aparte a los dos
+segundos.
 
 **La imagen.** Es la que Meta da a los aparatos: `GET /api/gadget/identity`,
 servicio `gadget`, sobre la conexión ya abierta, con el permiso
@@ -811,6 +821,16 @@ está, va entera a la más cercana. Se aparta mientras Muse usa la pantalla y co
 algo a pantalla completa. Sin imagen de Muse, lleva el icono de la app. Es una
 ventana de la app: Muse no puede pulsarla, y no sale en las capturas. Un punto
 verde dice que Muse ha escrito y el dueño aún no lo ha visto.
+
+**La mascota habla** (`MascotBubble.cs`, `BubbleArt.cs`). Con la mascota a la
+vista y los avisos de mensajes encendidos, un mensaje nuevo sale de ella en un
+globo de cómic, y el aviso de Windows va al centro de notificaciones sin saltar
+(`SuppressPopup`). Como mucho cuatro renglones y 170 letras. Una barra se gasta
+en 5 a 14 segundos, según lo largo que sea, y el globo se va solo; con el ratón
+encima se para. Un clic saca el chat rápido y el botón derecho lo quita. Va con
+la mascota si se arrastra, y se quita si ella se aparta o se abre el chat
+rápido. Con «No molestar» no sale, y el aviso va como siempre. No coge el foco,
+no sale en las capturas y es una ventana de la app: Muse no puede pulsarla.
 
 **Qué animación toca** (`quick_chat.Doing`, `MascotMood.cs`). El evento
 `agent.status` del chat dice qué hace Muse (`activity_code`), y con él eligen

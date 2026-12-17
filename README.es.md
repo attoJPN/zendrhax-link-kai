@@ -55,6 +55,8 @@ icono junto al reloj:
   o arrastrando. A la imagen se le quitan datos como el lugar donde se hizo; de
   los demás archivos Muse recibe la ruta, y los lee en tu PC si tiene permiso.
 - Los enlaces no se visitan solos: la vista previa sale si la pides.
+- Si Muse te escribe, la mascota te lo dice en un globo de cómic que se va solo.
+  Tócalo para contestar.
 - Todo queda también en tu chat de siempre. Un «sí» escrito ahí no aprueba
   permisos: esos salen en la ventana de la app.
 

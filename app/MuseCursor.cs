@@ -4,30 +4,37 @@ using Windows.UI.ViewManagement;
 namespace MuseWindows;
 
 /// <summary>
-/// El cursor de Muse: una flecha verde con su mascota al lado, sin texto, que va hasta donde Muse actúa y hace un aro al
-/// pulsar. Es solo un dibujo: se hace clic a través de él, no coge el foco y no sale en las fotos que recibe Muse.
+/// El cursor de Muse: una flecha verde con su mascota al lado, sin texto, que va hasta donde Muse actúa; al pulsar se
+/// encoge como un muelle y salta un destello. El puntero de Windows se esconde si queda debajo
+/// (<see cref="PointerVeil"/>). Es solo un dibujo: se hace clic a través de él, no coge el foco y no sale en las fotos
+/// que recibe Muse.
 /// Cuando Muse usa un botón sin el ratón, el del dueño no se mueve y este sí.
 /// </summary>
 internal sealed class MuseCursor : IDisposable
 {
-    private const double GlideMs = 170, RingMs = 420, MaxScale = 3;
+    private const double GlideMs = 170, BurstMs = 460, PressMs = 320, MaxScale = 3;
     private static readonly TimeSpan Smooth = TimeSpan.FromMilliseconds(16);
 
     private readonly bool _hiddenFromCaptures;
     private readonly DispatcherQueueTimer _clock;
+    private readonly PointerVeil _veil;
     private readonly Dictionary<int, (Sprite Art, int TipX, int TipY)> _drawn = [];
     private Sprite[] _mascot = [];
     private double _frameMs = 100, _scale;
     private bool _left, _up;
-    private IntPtr _window, _ring;
+    private IntPtr _window, _burst;
+    private int[] _squashed = [];
+    private bool _pressed;          // el último cuadro se pintó encogido
     private int _frame = -1;
     private (double X, double Y) _from, _at, _to;
-    private long _leftAt, _ringAt, _shownAt;
+    private (int X, int Y) _pressedOn;
+    private long _leftAt, _pressAt = long.MaxValue, _shownAt;
 
     /// <param name="hiddenFromCaptures">Falso solo en las pruebas, para poder fotografiarlo.</param>
     public MuseCursor(DispatcherQueue ui, bool hiddenFromCaptures = true)
     {
         _hiddenFromCaptures = hiddenFromCaptures;
+        _veil = new PointerVeil(ui);
         _clock = ui.CreateTimer();
         _clock.Tick += (_, _) => Step();
     }
@@ -73,11 +80,12 @@ internal sealed class MuseCursor : IDisposable
         _leftAt = now;
         if (press)
         {
-            DropRing();
-            var ring = CursorArt.Ring(scale);
-            _ring = Overlay.Create(x - ring.Width / 2, y - ring.Height / 2, ring.Width, ring.Height, ring.Pixels, _hiddenFromCaptures);
-            _ringAt = now;
+            DropBurst();
+            _pressedOn = (x, y);
+            var far = Math.Max(Math.Abs(_to.X - _from.X), Math.Abs(_to.Y - _from.Y));
+            _pressAt = now + (far > 4 * scale ? (long)(GlideMs * 0.6) : 0);       // salta cuando la flecha ya casi ha llegado
         }
+        _veil.Cover(x, y, scale);
         Step();
         if (Visible)
         {
@@ -88,7 +96,9 @@ internal sealed class MuseCursor : IDisposable
     public void Hide()
     {
         _clock.Stop();
-        DropRing();
+        _veil.Lift();
+        DropBurst();
+        _pressAt = long.MaxValue;
         if (_window != IntPtr.Zero)
         {
             Win32.DestroyWindow(_window);
@@ -97,15 +107,47 @@ internal sealed class MuseCursor : IDisposable
         _frame = -1;
     }
 
-    public void Dispose() => Hide();
-
-    private void DropRing()
+    public void Dispose()
     {
-        if (_ring != IntPtr.Zero)
+        Hide();
+        _veil.Dispose();
+    }
+
+    private void DropBurst()
+    {
+        if (_burst != IntPtr.Zero)
         {
-            Win32.DestroyWindow(_ring);
+            Win32.DestroyWindow(_burst);
         }
-        _ring = IntPtr.Zero;
+        _burst = IntPtr.Zero;
+    }
+
+    /// <summary>El destello, en el punto que se pulsó y no donde vaya la flecha. Falso cuando ya acabó.</summary>
+    private bool Spark(long now, bool moves)
+    {
+        var part = (now - _pressAt) / BurstMs;
+        if (part < 0)
+        {
+            return _pressAt != long.MaxValue;       // aún no ha llegado, o no hay nada que pulsar
+        }
+        if (part >= 1)
+        {
+            DropBurst();
+            _pressAt = long.MaxValue;
+            return false;
+        }
+        var burst = CursorArt.Burst(_scale, moves ? part : 0.55);       // sin animaciones, el aro quieto un momento
+        int left = _pressedOn.X - burst.Width / 2, top = _pressedOn.Y - burst.Height / 2;
+        if (_burst == IntPtr.Zero)
+        {
+            _burst = Overlay.Create(left, top, burst.Width, burst.Height, burst.Pixels, _hiddenFromCaptures);
+            Overlay.Raise(_window);                 // la flecha, por delante
+        }
+        else if (moves)
+        {
+            Overlay.Paint(_burst, left, top, burst.Width, burst.Height, burst.Pixels);
+        }
+        return true;
     }
 
     private void Step()
@@ -121,7 +163,23 @@ internal sealed class MuseCursor : IDisposable
             drawn = _drawn[frame] = CursorArt.Compose(Sized(frame), _scale, _left, _up);
         }
         int left = (int)Math.Round(_at.X) - drawn.TipX, top = (int)Math.Round(_at.Y) - drawn.TipY;
-        if (_window == IntPtr.Zero)
+        var size = moves && now >= _pressAt ? CursorArt.Press((now - _pressAt) / PressMs) : 1;
+        if (_window != IntPtr.Zero && (size != 1 || _pressed))
+        {
+            var pixels = drawn.Art.Pixels;
+            if (size != 1)
+            {
+                if (_squashed.Length != pixels.Length)
+                {
+                    _squashed = new int[pixels.Length];
+                }
+                CursorArt.Scale(pixels, _squashed, drawn.Art.Width, drawn.Art.Height, drawn.TipX, drawn.TipY, size);
+                pixels = _squashed;
+            }
+            _pressed = size != 1;
+            Overlay.Paint(_window, left, top, drawn.Art.Width, drawn.Art.Height, pixels);
+        }
+        else if (_window == IntPtr.Zero)
         {
             _window = Overlay.Create(left, top, drawn.Art.Width, drawn.Art.Height, drawn.Art.Pixels, _hiddenFromCaptures);
         }
@@ -134,20 +192,9 @@ internal sealed class MuseCursor : IDisposable
             Overlay.Move(_window, left, top);
         }
         _frame = frame;
-        if (_ring != IntPtr.Zero)
-        {
-            var gone = (now - _ringAt) / RingMs;
-            if (gone >= 1)
-            {
-                DropRing();
-            }
-            else
-            {
-                Overlay.Fade(_ring, 1 - gone);
-            }
-        }
+        var sparks = Spark(now, moves);
         _clock.Stop();
-        if (part < 1 || _ring != IntPtr.Zero)
+        if (part < 1 || sparks || _pressed)
         {
             _clock.Interval = Smooth;
         }

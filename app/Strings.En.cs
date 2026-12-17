@@ -579,8 +579,8 @@ internal static class Strings
             "A Windows notification when Muse writes to you and its chat is not in front of you.",
         ["Idioma"] = "Language",
         ["Mostrar la mascota en el escritorio"] = "Show the mascot on the desktop",
-        ["La mascota de tu Muse, suelta en el escritorio cuando esta ventana está cerrada o minimizada. Un clic abre un chat rápido y dos abren la app; el botón derecho saca el menú y puedes arrastrarla adonde quieras. Se aparta mientras Muse usa la pantalla y en los juegos a pantalla completa."] =
-            "Your Muse's mascot, loose on the desktop while this window is closed or minimized. Click it for a quick chat or double-click it to open the app; right-click it for the menu, and drag it wherever you like. It steps aside while Muse uses the screen and in full-screen games.",
+        ["La mascota de tu Muse, suelta en el escritorio cuando esta ventana está cerrada o minimizada. Un clic abre un chat rápido y dos abren la app; el botón derecho saca el menú y puedes arrastrarla adonde quieras. Si Muse te escribe, te lo dice en un globo. Se aparta mientras Muse usa la pantalla y en los juegos a pantalla completa."] =
+            "Your Muse's mascot, loose on the desktop while this window is closed or minimized. Click it for a quick chat or double-click it to open the app; right-click it for the menu, and drag it wherever you like. When Muse writes to you, it tells you in a bubble. It steps aside while Muse uses the screen and in full-screen games.",
         ["Tamaño de la mascota"] = "Mascot size",
         // --- Chat rápido ---
         ["Chat rápido"] = "Quick chat",
