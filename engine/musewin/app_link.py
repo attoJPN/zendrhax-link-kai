@@ -7,7 +7,7 @@ errores, así que nada más escribe en la salida estándar.
 Del motor a la app:
 
 - ``{"event": "hello", ...}``: identidad y si está emparejado, al arrancar.
-- ``{"event": "status", "state": "connecting" | "connected" | "disconnected", "muse_name": ...}``
+- ``{"event": "status", "state": "connecting" | "connected" | "disconnected", "muse_name": ..., "why": "" | "restarting" | "waking"}``
 - ``{"event": "ask", "id", "command", "title", "detail", "can_remember", "timeout_s",
   "text", "reason", "where", "hints", "action", "steps"}``
 - ``{"event": "ask_closed", "id"}``: la pregunta ya no espera respuesta.

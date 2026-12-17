@@ -198,6 +198,18 @@ def _session_locked() -> bool:
     """Si Windows está en la pantalla de bloqueo (o en otro escritorio, como el del UAC)."""
     return presence.Reader().locked() is True
 
+# Tras el aviso de que su servidor se reinicia (``service.notice`` 1012), durante este rato el corte se explica así.
+RESTART_NOTICE_S = 300.0
+
+
+def why_disconnected(outcome: object, notice_age: float) -> str:
+    """Por qué no hay conexión, para que la app no lo haga parecer un fallo: ``restarting`` si el servidor de Muse
+    avisó hace poco de que se reiniciaba; ``waking`` si no se le alcanza (dormido o arrancando); si no, nada."""
+    if notice_age < RESTART_NOTICE_S and outcome in (Outcome.CLOSED, Outcome.UNREACHABLE):
+        return "restarting"
+    return "waking" if outcome is Outcome.UNREACHABLE else ""
+
+
 @dataclass
 class WindowsService(Service):
     model_id: str = MODEL_ID
@@ -220,6 +232,9 @@ class WindowsService(Service):
     presence_reader: presence.Reader = field(default_factory=presence.Reader)
     writing: writing_from.WritingFrom | None = None     # desde dónde escribe el dueño; sin app no se sabe
     awake: awake.Awake | None = None
+    # Cuándo avisó el servidor de Muse de que se reiniciaba (``time.monotonic``), y por qué no hay conexión ahora.
+    restart_notice_at: float = float("-inf")
+    why: str = ""
     # El freno del dueño: en pausa no se ejecuta nada de lo que pida Muse.
     pause: pause.Pause | None = None
     # Avisa a la app de cuándo Muse usa la pantalla, para que lo marque con un borde.
@@ -631,6 +646,7 @@ class WindowsService(Service):
                     wait.cancel()
 
         relayer = asyncio.ensure_future(relay())
+        outcome = Outcome.CLOSED
         try:
             outcome = await super().serve(session, vm, ending)
             if outcome is Outcome.STOPPED and not stop.is_set():
@@ -652,10 +668,12 @@ class WindowsService(Service):
             if painter is not None:
                 painter.cancel()
             await asyncio.gather(watcher, *([painter] if painter is not None else []), return_exceptions=True)
+            self.why = why_disconnected(outcome, time.monotonic() - self.restart_notice_at)
             self._status("disconnected")
 
     async def _announce(self, session) -> None:
         await session.registered.wait()
+        self.why = ""
         self._status("connected")
         for _ in range(40):     # el nombre del Muse llega poco después, si llega
             if session.muse_name:
@@ -708,6 +726,8 @@ class WindowsService(Service):
                         self._show(session, *shown)
                     if name == "service.notice" and isinstance(payload := event.get("payload"), dict):
                         code = payload.get("code")      # Muse avisa de que se para, por ejemplo: el código, no la frase
+                        if str(code) == "1012":         # se reinicia: el corte que viene no es un fallo
+                            self.restart_notice_at = time.monotonic()
                         log.info("chat messages: a notice from Muse's server: %s", code if isinstance(code, int) or (
                             isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", code)) else "?")
                     text = news.take(event)
@@ -764,7 +784,8 @@ class WindowsService(Service):
 
     def _status(self, state: str, muse_name: str | None = None) -> None:
         if self.on_status is not None:
-            self.on_status({"event": "status", "state": state, "muse_name": muse_name})
+            self.on_status({"event": "status", "state": state, "muse_name": muse_name,
+                            "why": "" if state == "connected" else self.why})
 
 
 def owner_restore(executor, activity: ActivityLog | None, name: object) -> dict:

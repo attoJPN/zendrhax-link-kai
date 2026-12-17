@@ -246,8 +246,13 @@ rest, says in plain words what is failing and how to fix it, and has a
 **Copy report** button for asking for help. The report has no names, paths,
 tokens or conversations.
 
-**If it stays on "No connection; trying again…"** and it worked before, your Muse's
-server may be asleep: Meta suspends it at times, and for now does not let a device
+**If it says "Muse is restarting; it comes back by itself"**, your Muse's server
+said it was restarting: it usually comes back within a couple of minutes without
+you doing anything.
+
+**If it stays on "Waiting for Muse to wake up…"** or "No connection; trying
+again…" and it worked before, your Muse's server may be asleep: Meta suspends it
+at times, and for now does not let a device
 wake it ([open report](https://github.com/facebookincubator/muse-gadget-sdk/issues/701)).
 Open Muse on your phone, on the web or in the app's chat, and the PC connects by
 itself.

@@ -468,6 +468,22 @@ class ServiceTest(unittest.TestCase):
             approver=Approver(asker) if asker else None, activity=ActivityLog(log))
         return service, executor
 
+    def test_the_app_learns_why_there_is_no_connection(self) -> None:
+        from musegadget.link_client import Outcome
+        why = _service_win.why_disconnected
+        self.assertEqual(why(Outcome.CLOSED, 2.0), "restarting")          # el servidor avisó de que se reiniciaba
+        self.assertEqual(why(Outcome.UNREACHABLE, 60.0), "restarting")    # y aún no ha vuelto
+        self.assertEqual(why(Outcome.UNREACHABLE, float("inf")), "waking")
+        self.assertEqual(why(Outcome.CLOSED, float("inf")), "")           # un corte sin causa conocida
+        self.assertEqual(why(Outcome.AUTH_REJECTED, 2.0), "")
+        service, _ = self.service(Asker(), Path(tempfile.mkdtemp()) / "activity.jsonl")
+        told = []
+        service.on_status = told.append
+        service.why = "waking"
+        service._status("connecting")
+        service._status("connected", "Nova")
+        self.assertEqual([m["why"] for m in told], ["waking", ""])
+
     def test_a_pairing_that_cannot_be_read_yet_does_not_stop_the_engine(self) -> None:
         service, _ = self.service(Asker(), Path(tempfile.mkdtemp()) / "activity.jsonl")
         reads = []

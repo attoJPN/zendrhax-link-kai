@@ -78,6 +78,10 @@ La copia del SDK es del 16 de diciembre de 2026 (el commit está en
   antes conservan su `homelink-xxxxxx`, que está guardado con ellas.
 - **Muse dormido:** si la conexión responde 502, 503 o 504, el SDK pide a Meta
   que lo despierte, como mucho cada 30 segundos.
+- **Por qué no hay conexión:** el evento `status` lleva `why`
+  (`service_win.why_disconnected`). `restarting` si el servidor avisó de que se
+  reiniciaba (`service.notice` 1012) hace menos de 5 minutos; `waking` si no se le
+  alcanza. La app lo enseña en ámbar, sin el «Sin conexión» en rojo.
 - **Cambio de vinculación:** al quitarla o cambiarla, la sesión anterior se
   cierra y ya no ejecuta nada. El SDK lo comprueba antes de cada envío y de cada
   comando; si el archivo no ha cambiado, `secret_store.py` contesta con lo ya

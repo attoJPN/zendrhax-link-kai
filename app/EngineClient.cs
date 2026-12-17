@@ -804,8 +804,16 @@ public sealed class EngineClient
 
     public string StatusText => Paused ? Loc.T("En pausa") + " · " + LinkText : LinkText;
 
+    /// <summary>Por qué no hay conexión, si el motor lo sabe: <c>restarting</c> (el servidor de Muse se reinicia) o <c>waking</c> (no se le alcanza: dormido o arrancando).</summary>
+    public string Why { get; private set; } = "";
+
+    /// <summary>Si el corte tiene una causa conocida que no es un fallo: se enseña sin alarmar.</summary>
+    public bool Waiting => (State is LinkState.Connecting or LinkState.Disconnected) && (Why is "restarting" or "waking");
+
     private string LinkText => State switch
     {
+        LinkState.Connecting or LinkState.Disconnected when Why == "restarting" => Loc.T("Muse se está reiniciando; vuelve solo"),
+        LinkState.Connecting or LinkState.Disconnected when Why == "waking" => Loc.T("Esperando a que Muse despierte…"),
         LinkState.Starting => Loc.T("Iniciando…"),
         LinkState.EngineMissing => Loc.T("No se encuentra el motor"),
         LinkState.NotPaired => Loc.T("Sin emparejar con Muse"),
@@ -997,6 +1005,7 @@ public sealed class EngineClient
                     break;
                 case "status":
                     MuseName = ActivityEntry.Text(message, "muse_name") is { Length: > 0 } name ? name : MuseName;
+                    Why = ActivityEntry.Text(message, "why");
                     SetState(ActivityEntry.Text(message, "state") switch
                     {
                         "connected" => LinkState.Connected,

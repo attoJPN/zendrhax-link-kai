@@ -281,6 +281,8 @@ internal static class Strings
         ["Conectando con Muse…"] = "Connecting to Muse…",
         ["Conectado a {0}"] = "Connected to {0}",
         ["Sin conexión; reintentando…"] = "No connection; trying again…",
+        ["Muse se está reiniciando; vuelve solo"] = "Muse is restarting; it comes back by itself",
+        ["Esperando a que Muse despierte…"] = "Waiting for Muse to wake up…",
         ["Motor detenido; reiniciando…"] = "Engine stopped; restarting…",
 
         // --- Actividad ---

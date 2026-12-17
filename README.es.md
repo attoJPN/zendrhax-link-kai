@@ -249,8 +249,12 @@ vinculación, la red, la conexión con Muse, el Bluetooth y lo demás, dice en
 claro qué falla y cómo arreglarlo, y tiene un botón **Copiar informe** para
 pedir ayuda. El informe no lleva nombres, rutas, tokens ni conversaciones.
 
-**Si se queda en «Sin conexión; reintentando…»** y antes funcionaba, puede que el
-servidor de tu Muse esté dormido: Meta lo suspende a ratos, y por ahora no deja que
+**Si pone «Muse se está reiniciando; vuelve solo»**, el servidor de tu Muse avisó
+de que se reiniciaba: suele volver en un par de minutos sin que hagas nada.
+
+**Si se queda en «Esperando a que Muse despierte…»** o en «Sin conexión;
+reintentando…» y antes funcionaba, puede que el servidor de tu Muse esté dormido:
+Meta lo suspende a ratos, y por ahora no deja que
 un dispositivo lo despierte
 ([aviso abierto](https://github.com/facebookincubator/muse-gadget-sdk/issues/701)).
 Abre Muse en el móvil, en la web o en el chat de la app, y el PC se conecta solo.

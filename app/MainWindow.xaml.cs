@@ -547,6 +547,7 @@ public sealed partial class MainWindow : Window
             LinkState.Connected when _engine.Paused => Colors.Goldenrod,
             LinkState.Connected => Colors.MediumSeaGreen,
             LinkState.Starting or LinkState.Connecting => Colors.Goldenrod,
+            _ when _engine.Waiting => Colors.Goldenrod,
             _ => Colors.IndianRed,
         });
     }
