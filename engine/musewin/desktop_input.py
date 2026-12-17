@@ -34,6 +34,7 @@ from musewin import clipboard, screen, vaults
 MAX_STEPS = 20
 MAX_TEXT_CHARS = 2000
 MAX_WAIT_S = 5.0
+LONG_WAIT_S = 1.5           # una pausa así, al final, puede acabar antes si la ventana ya se quedó quieta
 MAX_SCROLL = 30
 MAX_VIEW_AGE_S = 300        # una foto más vieja ya no dice dónde están las cosas
 SAME_PLACE_PX = 3           # lo que puede variar un elemento y seguir estando «en el mismo sitio»
@@ -503,19 +504,24 @@ def _still_there(view: View, number: int | None, point: tuple[int, int], eye, in
         else "could not be checked just now"), max(0, index - 1))
 
 
-def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | None" = None, *, observe=None) -> dict:
-    """Hace los pasos, de uno en uno. ``InputError`` si alguno no se pudo; ``Stopped`` si el dueño lo paró."""
+def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | None" = None, *, observe=None,
+            calm: "Callable[[threading.Event], bool] | None" = None) -> dict:
+    """Hace los pasos, de uno en uno. ``InputError`` si alguno no se pudo; ``Stopped`` si el dueño lo paró.
+
+    ``calm`` mira, en otro hilo, si la ventana ya cambió y se quedó quieta: entonces una pausa larga que sea el
+    último paso termina antes. Si no lo sabe, o lo duda, la pausa dura lo que pidió Muse.
+    """
     if not _busy.acquire(timeout=30):
         raise InputError("another screen.input is still running; wait for it")
     try:
         with screen._RealPixels():
-            return _perform(steps, window, desktop or Desktop(), observe)
+            return _perform(steps, window, desktop or Desktop(), observe, calm)
     finally:
         forget_pages()
         _busy.release()
 
 
-def _perform(steps: list[Step], window: str | None, desktop: "Desktop", observe=None) -> dict:
+def _perform(steps: list[Step], window: str | None, desktop: "Desktop", observe=None, calm=None) -> dict:
     if any(step.do in DIRECT for step in steps):
         raise InputError("direct steps require the window reader")
     view = _view
@@ -532,14 +538,16 @@ def _perform(steps: list[Step], window: str | None, desktop: "Desktop", observe=
     aim = any(step.do in PRESS_STEPS and (step.element or step.to_element) for step in steps)
     eye = desktop.eye() if aim or verify else None
     try:
-        return _aimed(steps, window, view, pointing, desktop, eye, observe if verify else None)
+        return _aimed(steps, window, view, pointing, desktop, eye, observe if verify else None, calm)
     finally:
         if eye is not None:
             eye.close()
 
 
-def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: bool, desktop: "Desktop", eye, observe=None) -> dict:
+def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: bool, desktop: "Desktop", eye, observe=None,
+           calm=None) -> dict:
     target = 0
+    early = 0.0
     keyboard = any(step.do in KEY_STEPS for step in steps)
     if window:
         target = desktop.find(window)
@@ -599,7 +607,7 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                 _point(desktop, step, point, end, check if step.do in PRESS_STEPS else None)
                 last = end or point     # donde lo dejó Muse: si luego está en otro sitio, lo movió el dueño
             elif step.do == "wait":
-                _wait(desktop, step.seconds, last, index, total)
+                early = _wait(desktop, step.seconds, last, index, total, calm if index == total else None)
             else:
                 _guard(desktop.foreground(), index)
                 _typing_into(desktop, destination, index)
@@ -633,7 +641,8 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
             done = f"; the {index - 1} step(s) before it were done" if index > 1 else ""
             raise InputError(f"{problem}{done}") from None
     front = desktop.foreground()
-    return {"done": total, "checks": checks, "foreground": "" if blocked(front) else front.title}
+    ended = {"wait_ended_early": f"{early:.1f} of {steps[-1].seconds:g} s"} if early else {}
+    return {"done": total, "checks": checks, "foreground": "" if blocked(front) else front.title, **ended}
 
 
 def _typing_into(desktop: "Desktop", destination: int, index: int) -> None:
@@ -664,11 +673,23 @@ def _owner_check(desktop: "Desktop", last: tuple[int, int], index: int, total: i
         raise Stopped(f"the owner {why}, so this stopped before step {index} of {total}")
 
 
-def _wait(desktop: "Desktop", seconds: float, last: tuple[int, int], index: int, total: int) -> None:
-    until = time.monotonic() + seconds * desktop.pace
-    while time.monotonic() < until:
-        time.sleep(min(0.1, max(0.0, until - time.monotonic())))
-        _owner_check(desktop, last, index, total)
+def _wait(desktop: "Desktop", seconds: float, last: tuple[int, int], index: int, total: int, calm=None) -> float:
+    """Espera. Si acabó antes porque la ventana ya estaba quieta, cuánto esperó; si no, 0."""
+    began = time.monotonic()
+    until = began + seconds * desktop.pace
+    stop, quiet = threading.Event(), threading.Event()
+    if calm is not None and seconds >= LONG_WAIT_S:
+        # En otro hilo: si el programa tarda en contestar, al dueño se le sigue haciendo caso cada décima.
+        threading.Thread(target=lambda: calm(stop) and quiet.set(), daemon=True).start()
+    try:
+        while time.monotonic() < until:
+            if quiet.wait(min(0.1, max(0.0, until - time.monotonic()))):
+                _owner_check(desktop, last, index, total)
+                return max(0.1, time.monotonic() - began)
+            _owner_check(desktop, last, index, total)
+        return 0.0
+    finally:
+        stop.set()
 
 
 def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[int, int] | None, check=None) -> None:

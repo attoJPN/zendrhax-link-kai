@@ -1730,6 +1730,69 @@ class ReadTest(unittest.TestCase):
             self.assertIn("could not be read", self.executor.run(
                 "screen.input", {"steps": [{"do": "key", "keys": "tab"}]})["payload"]["note"])
 
+    def test_a_long_wait_ends_when_the_window_has_settled(self) -> None:
+        from musewin import executor_win
+        self.desktop.pace = 1.0
+        self.executor.may_read_screen = lambda: True
+
+        def window(name: str, count: int = 9):
+            return screen_text.Reading(7, "notas", {"x": 0, "y": 0, "width": 9, "height": 9}, tuple(
+                screen_text.Element(n + 1, "Button", name, "", "", n, 0, 5, 5, str(n)) for n in range(count)), False, 1)
+
+        def waited(now, seconds=1.6, steps=()):
+            """Lo que dura una pausa si la ventana es ``now(segundos que han pasado)``, y lo que se le cuenta a Muse."""
+            self.executor._remember(window("antes"))
+            began = time.monotonic()
+            self.executor._read_window = lambda _: now(time.monotonic() - began)
+            result = self.executor.run("screen.input", {"steps": [*steps, {"do": "wait", "seconds": seconds}]})
+            self.assertTrue(result["ok"], result)
+            return time.monotonic() - began, result["payload"]
+        self.addCleanup(desktop_input.forget)
+        with mock.patch.multiple(executor_win, CALM_EVERY_S=0.02, CALM_S=0.3, CALM_PAGE_S=0.8,
+                                 READ_AFTER_INPUT_S=0, SETTLE_STEP_S=0.001, SETTLE_MAX_S=0):
+            took, told = waited(lambda t: window("cargando") if t < 0.3 else window("lista"))
+            self.assertTrue(0.55 < took < 1.2, took)
+            self.assertIn("of 1.6 s", told["wait_ended_early"])
+            self.assertIn("ended early", told["note"])
+            self.assertIn('"lista"', told["screen"])
+            # En un navegador se le pide más rato quieta.
+            with mock.patch.object(self.desktop, "info", return_value=dataclasses.replace(
+                    self.desktop.info(7), process="msedge.exe")):
+                self.assertGreater(waited(lambda t: window("lista"))[0], 0.8)
+
+            def fails(t):
+                raise screen_text.ReadError("no")
+            # Igual que antes, cambiando sin parar, casi vacía o ilegible: dura lo que pidió Muse.
+            for now in (lambda t: window("antes"), lambda t: window(f"{t}"), lambda t: window("otra", 4), fails):
+                took, told = waited(now)
+                self.assertGreaterEqual(took, 1.59)
+                self.assertNotIn("wait_ended_early", told)
+            # Una pausa corta no se toca, ni una que no sea el último paso.
+            self.assertNotIn("wait_ended_early", waited(lambda t: window("lista"), 0.7)[1])
+            self.executor._remember(window("antes"))
+            self.executor._read_window = lambda _: window("lista")
+            told = self.executor.run("screen.input", {"steps": [{"do": "wait", "seconds": 1.6},
+                                                                {"do": "wait", "seconds": 0.1}]})["payload"]
+            self.assertNotIn("wait_ended_early", told)
+            # Si lo último que vio fue una foto, no hay con qué comparar.
+            self.executor._seen = None
+            self.assertFalse(self.executor._calm(threading.Event()))
+
+    def test_the_owner_still_stops_a_wait_while_the_window_is_being_read(self) -> None:
+        self.executor.may_read_screen = lambda: True
+        self.desktop.pace = 1.0
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def hung(stop):
+            release.wait(5)
+            return True
+        began = time.monotonic()
+        with mock.patch.object(desktop_input, "halted", lambda: time.monotonic() - began > 0.3), \
+                self.assertRaises(desktop_input.Stopped):
+            desktop_input.perform(desktop_input.parse([{"do": "wait", "seconds": 4}]), None, self.desktop, calm=hung)
+        self.assertLess(time.monotonic() - began, 1.5)
+
     def test_the_window_is_read_until_it_settles(self) -> None:
         from musewin import executor_win
 

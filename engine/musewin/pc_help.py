@@ -277,6 +277,8 @@ Seeing and using the screen.
 - A minimized window: if you may use `screen.input` without asking, `screen.read` and
   `screen.capture` restore it for you. Otherwise restore it yourself with `screen.input`, that
   `window` and one `wait` step.
+- Something is loading: end with one `wait` of 3 to 5 seconds. It ends sooner by itself once the window has
+  changed and stayed still, and the result brings the new reading: do not read again in between.
 """,
     "reading": """\
 Reading something to the owner, and talking with someone on the screen (another AI, a person in

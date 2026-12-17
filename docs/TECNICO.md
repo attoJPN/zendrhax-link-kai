@@ -373,6 +373,13 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
   hasta que dos lecturas seguidas dicen lo mismo y algo ha cambiado desde lo que
   Muse vio, o hasta que pasan 1,2 s más: leer ya es tan rápido que, si no, la
   ventana saldría a medio cambiar.
+- **Una pausa larga puede acabar antes.** Si el último paso es una pausa de 1,5 s
+  o más, la ventana se mira cada cuarto de segundo en otro hilo. En cuanto ya no
+  es como Muse la leyó y lleva 0,8 s quieta (1,5 s en un navegador, que carga a
+  ratos), la pausa termina y el resultado lo dice (`wait_ended_early`). Si no
+  cambió nada, cambia sin parar, casi no tiene elementos, no se deja leer o lo
+  último que Muse vio fue una foto, dura lo que pidió. Mover el ratón, Esc y la
+  pausa la cortan igual que siempre.
 - Límite conocido: con "Ejecutar comandos" sin preguntar, un comando de Muse
   corre como el dueño y también podría manejar ventanas o cambiar estos
   permisos; `screen.input` no añade ni quita nada a eso.

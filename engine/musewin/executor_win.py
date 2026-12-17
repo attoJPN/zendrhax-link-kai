@@ -41,7 +41,7 @@ from pathlib import Path
 
 from musegadget import __version__, config, fileops
 from musewin import screen_actions
-from musewin import desktop_input, elevated, file_backup, long_output, notices, own_files, pc_help, pointing, presence, screen, screen_text, text_files
+from musewin import desktop_input, elevated, file_backup, long_output, notices, own_files, pc_help, pointing, presence, screen, screen_text, text_files, vaults
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -57,6 +57,9 @@ SEND_IMAGE_WAIT_S = 8      # lo que screen.capture espera el acuse de Muse antes
 READ_AFTER_INPUT_S = 0.4   # lo que se deja a un programa reaccionar antes de leer cómo quedó
 SETTLE_STEP_S = 0.15       # después se lee otra vez, hasta que dos lecturas seguidas digan lo mismo...
 SETTLE_MAX_S = 1.2         # ...y algo haya cambiado desde lo que Muse vio, o pase este rato
+CALM_EVERY_S = 0.25        # en una pausa larga, cada cuánto se mira si la ventana ya terminó de cambiar
+CALM_S = 0.8               # y lo que tiene que llevar quieta
+CALM_PAGE_S = 1.5          # en un navegador, más: una página se queda quieta a ratos mientras carga
 UNREADABLE = 3             # con menos elementos que esto, la ventana no se describe: hace falta una foto
 STALE_SHOWN = 80           # elementos de la lectura nueva que caben en el aviso de pantalla antigua
 PICTURE_AFTER_WAIT_S = 3   # lo que screen.input espera el acuse de la foto que manda por su cuenta
@@ -714,6 +717,7 @@ class WindowsExecutor(base.Executor):
         except (screen.CaptureError, desktop_input.InputError) as exc:
             return error(str(exc))
         desktop_input.remember(shot)        # las próximas coordenadas de Muse son de esta foto
+        self._seen = None
         note = params.get("note")
         note = " ".join(note.split())[:500] if isinstance(note, str) else ""
         message = notices.for_shot(self._spoken(), shot.what, note)
@@ -762,6 +766,7 @@ class WindowsExecutor(base.Executor):
                     raise
                 shot = self._capture(None, None)        # la ventana no se dejó: la pantalla entera
             desktop_input.remember(shot)                # las próximas coordenadas de Muse son de esta foto
+            self._seen = None
             message = notices.for_shot(self._spoken(), shot.what, reason=reason)
             sent = self._send_shot(shot, message, params.get("session_id"), PICTURE_AFTER_WAIT_S)
         except Exception as exc:
@@ -838,6 +843,32 @@ class WindowsExecutor(base.Executor):
                 break
         return reading
 
+    def _calm(self, stop: threading.Event) -> bool:
+        """Si la ventana de delante ya no es como Muse la vio y lleva un rato quieta. False si no se sabe."""
+        earlier, last, since = self._seen, None, 0.0
+        if earlier is None:         # lo último que vio fue una foto, o nada: no hay con qué comparar
+            return False
+        desktop = self._desktop() or desktop_input.Desktop()
+        try:
+            while not stop.is_set():
+                if self.may_read_screen is None or not self.may_read_screen():
+                    return False
+                try:
+                    reading = self._read_window(None)
+                except screen_text.ReadError:
+                    last = None
+                else:
+                    now, looks = time.monotonic(), _looks(reading)
+                    if looks != last or looks == earlier or len(reading.elements) < screen_text.FEW:
+                        last, since = looks, now
+                    elif now - since >= (CALM_PAGE_S if (desktop.info(reading.handle).process or "").lower()
+                                         in vaults.BROWSERS else CALM_S):
+                        return True
+                stop.wait(CALM_EVERY_S)
+        except Exception as exc:    # noqa: BLE001 - es solo un atajo: la pausa dura lo que tenía que durar
+            log.info("screen.input: could not tell whether the window settled: %s", type(exc).__name__)
+        return False
+
     def _remember(self, reading) -> None:
         desktop_input.remember_reading(reading)
         self._seen = _looks(reading)
@@ -855,7 +886,7 @@ class WindowsExecutor(base.Executor):
             before = self._progress.check(steps, window)
             if steps[0].do in desktop_input.DIRECT:
                 return self._direct(steps[0], window, before)
-            done = desktop_input.perform(steps, window, self._desktop(), observe=self.may_read_screen)
+            done = desktop_input.perform(steps, window, self._desktop(), observe=self.may_read_screen, calm=self._calm)
         except desktop_input.Stale:
             log.info("screen.input: what Muse last saw was too old; nothing done, a fresh view goes back")
             return error(self._fresh_view(params))
@@ -872,9 +903,13 @@ class WindowsExecutor(base.Executor):
         log.info("screen.input: %d steps done", done["done"])
         if self.may_read_screen is None or not self.may_read_screen():
             return ok({**done, "note": "The owner does not let you see the screen here, so ask them how it went."})
-        time.sleep(READ_AFTER_INPUT_S)
+        early = bool(done.get("wait_ended_early"))
         try:
-            reading = self._settled(lambda: self._read_window(None))
+            if early:       # se acaba de ver quieta
+                reading = self._read_window(None)
+            else:
+                time.sleep(READ_AFTER_INPUT_S)
+                reading = self._settled(lambda: self._read_window(None))
         except screen_text.ReadError as exc:
             picture = self._picture_after("", params)
             if picture:
@@ -891,6 +926,7 @@ class WindowsExecutor(base.Executor):
         return ok({**done, "screen": screen_text.render(reading, limit=150),
                    "note": "`screen` is the window in front after your steps, read again: "
                            "its numbers replace the earlier ones."
+                           + (_WAIT_CUT if early else "")
                            + (_ANSWER_COMES if desktop_input.sends(steps) else "")})
 
     def _direct(self, step, window, before):
@@ -1125,6 +1161,8 @@ class _All(_Head):
 
 # Se lee medio segundo después de enviar: la respuesta aún no está, y Muse se iba sin verla. Si hay
 # que esperarla depende de dónde escribió, y eso lo sabe él: aquí solo se le da con qué decidir.
+_WAIT_CUT = (" Your wait ended early because that window had changed and then stayed still. If it is still loading, "
+             "wait again.")
 _ANSWER_COMES = (
     " This was read right after you sent, too soon for an answer. Judge whether one is coming now. Another AI or a "
     "live chat where they are there: do not end your turn, call screen.read with `full_text`: true, `wait`: 60 and "
