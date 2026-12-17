@@ -1000,19 +1000,24 @@ class WindowsExecutor(base.Executor):
             return          # el dueño no deja mirar la pantalla: no hay con qué saberlo
         marks = view.elements or {}
         mark = marks.get(step.element) if step.element is not None else None
-        if mark is not None and mark.name:
-            return          # tiene nombre: se miró antes de pedir permiso, y sigue siendo ese
-        label, certain = press_brake.named(eye.under(*point) if eye is not None else None)
+        if mark is not None and mark.name and mark.kind in press_brake.CERTAIN and mark.kind != "Text":
+            return          # un botón con su nombre: se miró antes de pedir permiso, y sigue siendo ese
+        seen = eye.under(*point) if eye is not None else None
+        label, certain = press_brake.named(seen)
+        button = any(one.name == label and one.kind in press_brake.BUTTONS for one in list(seen or [])[:4])
         around = " ".join(other.name for other in marks.values() if other.name)
+        labels, lines = [label] if label else [], []
         if not certain or press_brake.neutral(label):
             lines = self._texts_at(point)
-            label = label or press_brake.nearest(lines, *point)
+            labels += [press_brake.reread(text) for text in press_brake.near(lines, *point)]
             around += " " + " ".join(line[0] for line in lines)
-        why = press_brake.reason(label, around)
-        if why is None or any(press_brake.same((why, label), seen) for seen in self._shown):
+        found = [(why, name) for name in labels if (why := press_brake.reason(name, around, button))]
+        log.info("press brake: %s, %d texts in the window, %d on the button, asks: %s",
+                 "named control" if certain else "drawn", len(lines), len(labels), found[0][0] if found else "no")
+        if not found or any(press_brake.same(one, shown) for one in found for shown in self._shown):
             return
-        press_brake.hold(view, step, (why, label))
-        raise desktop_input.Held(label, done)
+        press_brake.hold(view, step, found[0])
+        raise desktop_input.Held(found[0][1], done)
 
     def _texts_at(self, point: tuple[int, int]) -> list[tuple]:
         """El texto que se ve en la ventana que hay en ese punto, en píxeles de la pantalla. Vacío si no se pudo."""

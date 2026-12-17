@@ -27,8 +27,11 @@ HOLD_S = 600.0          # lo que se recuerda qué ponía en un punto, mientras e
 NEAR_PX = 12            # señalar otra vez el mismo botón
 MAX_LABEL = 60          # más largo no es el nombre de un botón: es un texto que lo menciona
 MAX_WORDS = 8
+MAX_LONG, MAX_LONG_WORDS = 160, 26      # un botón de verdad puede llevar dentro también su explicación
+ROW_HEIGHTS = 18        # en una fila ancha de un menú dibujado se pulsa lejos del texto: hasta tantas veces su altura
 
 # Lo que se pulsa para que pase algo. Una casilla, una pestaña o una fila de una lista no lo son.
+BUTTONS = frozenset({"Button", "SplitButton", "MenuItem"})
 PRESSED = frozenset({"Button", "SplitButton", "Hyperlink", "MenuItem", "Text", "Image", "Custom", "Group"})
 # Con uno de estos debajo ya se sabe qué se pulsa: no hace falta reconocer texto.
 CERTAIN = frozenset({"Button", "SplitButton", "Hyperlink", "MenuItem", "CheckBox", "RadioButton", "TabItem", "ListItem",
@@ -69,6 +72,8 @@ _YES = re.compile(r"(?:si|yes|ok|okay|vale|aceptar|accept|confirm(?:ar?)?|contin
 _WARNS = re.compile(
     r"se (?:borrara|eliminara|perdera|vaciara|sobrescribira)n?\b|(?:quedara|sera)n? (?:borrad|eliminad)\w+"
     r"|no se (?:puede|podra) (?:deshacer|recuperar)|perderas\b|vas a (?:borrar|eliminar|perder)"
+    r"|\bpara siempre\b|\bforever\b|permanente(?:mente)?\b|\bpermanently\b|definitivamente"
+    r"|\b(?:empezar|comenzar) (?:con|de nuevo|otra)\b[^?.]{0,60}\?|\bstart (?:with a new|again)\b[^?.]{0,60}\?"
     r"|seguro (?:de |que )?(?:que )?(?:quieres|deseas|desea) (?:borrar|eliminar|empezar|reiniciar|descartar|salir sin guardar)"
     r"|\b(?:borrar|eliminar|descartar|vaciar|empezar de cero|reiniciar)\b[^?.]{0,80}\?|empiezas de cero"
     r"|(?:can ?not|can'?t) be (?:undone|recovered)|will be (?:permanently )?(?:deleted|erased|lost|removed|overwritten)"
@@ -84,13 +89,48 @@ def plain(text: str) -> str:
     return re.sub(r"^[^a-z0-9¿]+", "", " ".join(bare.split()))
 
 
-def reason(label: str, around: str = "") -> str | None:
+# Las palabras que se buscan en un texto reconocido, que puede salir partido o con una letra rara («Ace ptar»,
+# «&mpezar»). Solo las que deciden algo: lo demás se deja como se leyó.
+_SPELLED = tuple(sorted((
+    "aceptar", "continuar", "confirmar", "accept", "continue", "confirm", "borrar", "eliminar", "descartar", "vaciar",
+    "desinstalar", "empezar de nuevo", "empezar de cero", "volver a empezar", "nueva partida", "reiniciar partida",
+    "reiniciar juego", "restablecer", "formatear", "comprar", "pagar", "finalizar compra", "realizar pedido", "enviar",
+    "publicar", "delete", "erase", "discard", "uninstall", "overwrite", "reset", "start over", "new game", "restart game",
+    "clear all", "purchase", "checkout", "place order", "donate", "submit", "publish"), key=len, reverse=True))
+
+
+def reread(text: str) -> str:
+    """Un texto reconocido, con la palabra que importa bien escrita si se ve cuál es. Si no, tal cual."""
+    bare = "".join(c for c in unicodedata.normalize("NFD", (text or "").lower()) if not unicodedata.combining(c))
+    words = bare.lstrip("¿¡\"'([ ").split()
+    # Un icono delante del texto se reconoce a veces como una letra o un símbolo suelto.
+    for start in range(2 if len(words) > 1 and len(words[0]) <= 2 else 1):
+        rest = " ".join(words[start:])
+        cells = [(c if c.isalpha() else "o" if c in "06" else None, i) for i, c in enumerate(rest) if c != " "]
+        for phrase in _SPELLED:
+            wanted = phrase.replace(" ", "")
+            if len(cells) < len(wanted):
+                continue
+            pairs = list(zip(cells, wanted))
+            odd = sum(1 for (c, _), w in pairs if c is None)
+            end = pairs[-1][0][1] + 1
+            if (odd <= len(wanted) // 6 and all(c is None or c == w for (c, _), w in pairs)
+                    and not rest[end:end + 1].isalnum()):
+                # Bien leído, se deja como está: es lo que se le enseña al dueño.
+                fine = plain(text).startswith(phrase)
+                return text if fine else (phrase + " " + rest[end:].strip()).strip().capitalize()
+    return text
+
+
+def reason(label: str, around: str = "", button: bool = False) -> str | None:
     """Por qué hay que preguntar antes de pulsar algo que se llama así; None si no hace falta.
 
     ``around`` es lo que se lee alrededor: solo cuenta si el botón dice «Aceptar» o algo igual de neutro.
+    ``button``: se sabe que es un botón, así que un nombre largo no es un texto cualquiera que lo menciona.
     """
     name = plain(label)
-    if not name or len(name) > MAX_LABEL or len(name.split()) > MAX_WORDS:
+    if not name or len(name) > (MAX_LONG if button else MAX_LABEL) or len(name.split()) > (
+            MAX_LONG_WORDS if button else MAX_WORDS):
         return None
     confirms = _CONFIRMS.match(name)
     if confirms:
@@ -118,26 +158,52 @@ def named(seen) -> tuple[str, bool]:
             if element.kind in CERTAIN and element.kind not in ("Text", "Button", "Hyperlink", "MenuItem"):
                 return first, True          # una casilla o un campo sin nombre: no es un botón dibujado
             continue
-        if element.kind in PRESSED and reason(element.name):
+        if element.kind in PRESSED and reason(element.name, button=element.kind in BUTTONS):
             return element.name, True
         first = first or (element.name if element.kind in PRESSED else "")
         if element.kind in CERTAIN and element.kind != "Text":
             return first, True
-    return first, bool(first)
+    # Un texto o un dibujo sueltos no dicen qué se pulsa: en una fila con título y explicación es solo una parte.
+    return first, False
 
 
-def nearest(lines, x: float, y: float) -> str:
-    """El texto reconocido que cae en ese punto o pegado a él. ``lines``: (texto, izquierda, arriba, ancho, alto)."""
-    best, gap = "", None
-    for text, left, top, width, height in lines:
-        across = max(left - x, 0, x - left - width)
-        down = max(top - y, 0, y - top - height)
-        # Un botón dibujado es más grande que su texto, más a los lados que por arriba.
-        if across <= max(2.5 * height, 24) and down <= max(1.2 * height, 12):
-            away = across + 2 * down
-            if gap is None or away < gap:
-                best, gap = text, away
-    return best
+def near(lines, x: float, y: float) -> list[str]:
+    """Los textos reconocidos del botón que hay en ese punto, el más cercano primero.
+
+    ``lines``: (texto, izquierda, arriba, ancho, alto). Con el más cercano van los que tiene pegados encima y
+    debajo con el mismo margen: en una fila de menú, el título y su explicación son un solo botón.
+    """
+    best, gap = None, None
+    for wide in (False, True):      # primero lo que está al lado; si no hay nada, lo que haya en la misma fila
+        for line in lines:
+            _, left, top, width, height = line
+            across = max(left - x, 0, x - left - width)
+            down = max(top - y, 0, y - top - height)
+            # Un botón dibujado es más grande que su texto, más a los lados que por arriba.
+            if across <= (ROW_HEIGHTS * height if wide else max(2.5 * height, 24)) and down <= max(1.2 * height, 12):
+                away = across + 2 * down
+                if gap is None or away < gap:
+                    best, gap = line, away
+        if best is not None:
+            break
+    if best is None:
+        return []
+    block, grown = [best], True
+    while grown:
+        grown = False
+        for line in lines:
+            if line not in block and any(_stacked(line, other) for other in block):
+                block.append(line)
+                grown = True
+    return [line[0] for line in block]
+
+
+def _stacked(one, other) -> bool:
+    """Si dos líneas son el mismo bloque: una justo debajo de la otra y alineadas a la izquierda."""
+    (_, left, top, _, height), (_, left2, top2, _, height2) = one, other
+    tall = max(height, height2)
+    space = max(top, top2) - (top + height if top < top2 else top2 + height2)
+    return abs(left - left2) <= max(0.5 * tall, 4) and -0.5 * tall <= space <= 0.8 * tall
 
 
 def same(one: tuple[str, str], other: tuple[str, str]) -> bool:
@@ -180,14 +246,14 @@ def of_steps(steps, view) -> list[tuple[str, str] | None]:
         hit = None
         if step.do in ("click", "double_click", "invoke") and view is not None:
             mark = marks.get(step.element) if step.element is not None else None
-            why = reason(mark.name, around) if mark and mark.kind in PRESSED else None
+            why = reason(mark.name, around, mark.kind in BUTTONS) if mark and mark.kind in PRESSED else None
             hit = (why, mark.name) if why else _remembered(view, step)
         elif step.do == "key":
             if step.keys[-1:] in (("delete",), ("del",)) and "shift" in step.keys:
                 hit = (ERASE, "Shift+Delete")
             elif step.keys in (("enter",), ("return",), ("space",)) and not pressed:
                 mark = next((m for m in marks.values() if "f" in m.marks and m.kind in PRESSED), None)
-                why = reason(mark.name, around) if mark else None
+                why = reason(mark.name, around, mark.kind in BUTTONS) if mark else None
                 hit = (why, mark.name) if why else None
         pressed = pressed or step.do not in ("wait", "move")
         found.append(hit)

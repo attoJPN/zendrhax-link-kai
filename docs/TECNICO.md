@@ -1393,7 +1393,10 @@ tiene que quitar el otro. Ningún perfil lo toca.
 - **Con número de elemento**, el nombre ya se sabe de la lectura: se pregunta antes de
   mover nada. Justo antes de pulsar se comprueba, como siempre, que sigue siendo ese.
 - **Por píxeles**, se mira con el ratón ya encima y antes de pulsar: el control que haya
-  debajo o, si está dibujado, el texto reconocido más cercano (0,1 s o 0,4 s). Si es de
+  debajo o, si está dibujado, el texto reconocido más cercano (0,1 s o 0,4 s), con las líneas que
+  tenga pegadas encima y debajo: en una fila de menú, el título y su explicación son un botón. Una palabra
+  mal reconocida («Ace ptar») se corrige solo si es de las que deciden algo. El registro dice qué miró y
+  si pregunta, nunca lo que ponía. Si es de
   los que se preguntan no se pulsa, el motor pregunta en ese momento y, con un sí, repite
   la petición. El sí vale para ese botón: si entonces pone otra cosa, se pregunta otra vez.
 - **A mitad de una lista de pasos** se para ahí, y a Muse se le dice qué quedó hecho.

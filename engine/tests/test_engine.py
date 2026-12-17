@@ -1311,9 +1311,35 @@ class ScreenActionsTest(unittest.TestCase):
             self.assertEqual(brake.reason(name, around), why, (name, around))
         # El texto más cercano al punto, aunque el clic caiga en el relleno del botón; lejos de todo, ninguno.
         lines = [("Cancelar", 100, 100, 60, 14), ("Borrar", 220, 100, 40, 14)]
-        self.assertEqual(brake.nearest(lines, 205, 110), "Borrar")
-        self.assertEqual(brake.nearest(lines, 120, 92), "Cancelar")
-        self.assertEqual(brake.nearest(lines, 400, 300), "")
+        self.assertEqual(brake.near(lines, 205, 110), ["Borrar"])
+        self.assertEqual(brake.near(lines, 120, 92), ["Cancelar"])
+        self.assertEqual(brake.near(lines, 400, 300), [])
+        # Un botón de verdad con su explicación dentro cuenta aunque sea largo; un enlace largo es un titular.
+        long = "Empezar de nuevo Despedirte de tu mascota y cuidar un huevo nuevo"
+        self.assertEqual((brake.reason(long, button=True), brake.reason(long)), (brake.ERASE, None))
+
+    def test_a_drawn_menu_row_is_one_button_wherever_it_is_pressed(self):
+        """Lo que el reconocimiento de Windows leyó de verdad en el menú de un juego, con sus erratas."""
+        from musewin import press_brake as brake
+        menu = [("Idioma", 787, 437, 48, 12), ("Espaöol", 788, 458, 45, 11), ("Empezar de nuevo", 787, 525, 136, 15),
+                ("Despedirte y cuidar un huevo nuevo", 788, 546, 205, 11), ("Mascota 1.9.0", 875, 593, 169, 11)]
+
+        def asks(lines, x, y):
+            around = " ".join(line[0] for line in lines)
+            return [why for text in brake.near(lines, x, y) if (why := brake.reason(brake.reread(text), around))]
+        # En el título, en la explicación, entre los dos, en el icono, en el hueco y en la flecha.
+        for x, y in ((855, 532), (890, 551), (960, 540), (749, 538), (1100, 538), (1183, 538)):
+            self.assertEqual(asks(menu, x, y), [brake.ERASE], (x, y))
+        for x, y in ((811, 443), (960, 450), (1183, 450), (960, 598)):
+            self.assertEqual(asks(menu, x, y), [], (x, y))
+        dialog = [("&mpezar con un huevo nuevo?", 805, 446, 310, 21), ("Cancelar", 840, 537, 57, 10),
+                  ("Tu mascota actual se despedirå para siempre.", 812, 484, 295, 14), ("Ace ptar", 1026, 537, 52, 13)]
+        self.assertEqual(asks(dialog, 1052, 543), [brake.ERASE])
+        self.assertEqual(asks(dialog, 868, 542), [])
+        for read, meant in (("Ace ptar", "Aceptar"), ("&mpezar de nuevo", "Empezar de nuevo"), ("O Eliminar", "Eliminar"),
+                            ("C0mprar ahora", "Comprar ahora"), ("Borrar todo", "Borrar todo"), ("Deleted items", "Deleted items"),
+                            ("Comparar", "Comparar"), ("Comer manzana", "Comer manzana"), ("", "")):
+            self.assertEqual(brake.reread(read), meant)
 
     def test_a_press_that_erases_is_asked_before_it_happens(self):
         from musewin import executor_win, press_brake
@@ -1362,6 +1388,13 @@ class ScreenActionsTest(unittest.TestCase):
             self.assertEqual(len(ask.requests), 5)
             self.assertIn("Comprar ahora", ask.requests[-1].steps[0]["where"])
             self.assertIn("compra", ask.requests[-1].hints[0])
+            press_brake.forget()
+            # En una fila con título y explicación se pregunta también si se señala la explicación.
+            drawn[0] = b"300,90,90,14 Empezar de nuevo\r\n300,108,120,12 Cuidar un huevo nuevo"
+            before = len(ask.requests)
+            press({"do": "click", "x": 345, "y": 114})
+            self.assertEqual(len(ask.requests), before + 1)
+            self.assertIn("Empezar de nuevo", ask.requests[-1].steps[0]["where"])
             press_brake.forget()
             # Lo que no borra ni envía se pulsa sin preguntar.
             drawn[0] = b"100,90,60,14 Comer\r\n300,90,90,14 Empezar de cero"
