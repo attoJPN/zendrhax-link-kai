@@ -21,14 +21,26 @@ public static class CursorArt
     /// Si el fondo no es liso, se queda un círculo: mejor eso que un recorte a medias.
     /// </summary>
     /// <param name="bgra">Cuatro bytes por punto, sin multiplicar por la opacidad.</param>
-    public static Sprite Figure(byte[] bgra, int width, int height)
+    public static Sprite Figure(byte[] bgra, int width, int height) => Figure(bgra, width, height, GroundOf(bgra, width, height));
+
+    /// <summary>Los cuadros de un vídeo, todos recortados igual: si en alguno la figura toca el borde, todos en su círculo.</summary>
+    public static Sprite[] Figures(IReadOnlyList<(byte[] Bgra, int Width, int Height)> frames)
     {
-        var pixels = new int[width * height];
-        bool Filo(int at) => at % width == 0 || at % width == width - 1 || at < width || at >= width * (height - 1);
+        var grounds = frames.Select(frame => GroundOf(frame.Bgra, frame.Width, frame.Height)).Distinct().ToArray();
+        return [.. frames.Select(frame => Figure(frame.Bgra, frame.Width, frame.Height, grounds is [var one] ? one : Ground.Picture))];
+    }
+
+    private enum Ground { Clear, White, Black, Picture }
+
+    private static bool OnEdge(int at, int width, int height) =>
+        at % width == 0 || at % width == width - 1 || at < width || at >= width * (height - 1);
+
+    private static Ground GroundOf(byte[] bgra, int width, int height)
+    {
         int border = 0, clear = 0, white = 0, black = 0;
-        for (var at = 0; at < pixels.Length; at++)
+        for (var at = 0; at < width * height; at++)
         {
-            if (!Filo(at))
+            if (!OnEdge(at, width, height))
             {
                 continue;
             }
@@ -37,18 +49,24 @@ public static class CursorArt
             white += White(bgra, at) ? 1 : 0;
             black += Black(bgra, at) ? 1 : 0;
         }
+        return clear * 2 > border ? Ground.Clear : white >= border * 0.98 ? Ground.White
+            : black >= border * 0.98 ? Ground.Black : Ground.Picture;
+    }
+
+    private static Sprite Figure(byte[] bgra, int width, int height, Ground ground)
+    {
+        var pixels = new int[width * height];
         var alpha = new double[pixels.Length];
-        bool plainWhite = white >= border * 0.98, plainBlack = !plainWhite && black >= border * 0.98;
-        if (clear * 2 > border)
+        if (ground == Ground.Clear)
         {
             for (var at = 0; at < alpha.Length; at++)
             {
                 alpha[at] = bgra[at * 4 + 3] / 255.0;       // ya viene recortada
             }
         }
-        else if (plainWhite || plainBlack)
+        else if (ground is Ground.White or Ground.Black)
         {
-            Cut(bgra, width, height, alpha, plainWhite, Filo);
+            Cut(bgra, width, height, alpha, ground == Ground.White, at => OnEdge(at, width, height));
         }
         else
         {
@@ -67,8 +85,8 @@ public static class CursorArt
                 continue;
             }
             // En el filo, el color lleva mezclado el del fondo: se le quita, o quedaría un cerco.
-            double Clean(byte value) => seen >= 1 || clear * 2 > border || !(plainWhite || plainBlack) ? value
-                : Math.Clamp(plainWhite ? (value - (1 - seen) * 255) / seen : value / seen, 0, 255);
+            double Clean(byte value) => seen >= 1 || ground is not (Ground.White or Ground.Black) ? value
+                : Math.Clamp(ground == Ground.White ? (value - (1 - seen) * 255) / seen : value / seen, 0, 255);
             pixels[at] = (int)(seen * 255) << 24 | (int)(seen * Clean(bgra[at * 4 + 2])) << 16
                 | (int)(seen * Clean(bgra[at * 4 + 1])) << 8 | (int)(seen * Clean(bgra[at * 4]));
         }
@@ -148,6 +166,36 @@ public static class CursorArt
         var shrink = Math.Max(wide, high) / (double)size;
         return [.. frames.Select(frame => Resize(frame, left, top, wide, high,
             Math.Max(1, (int)Math.Round(wide / shrink)), Math.Max(1, (int)Math.Round(high / shrink))))];
+    }
+
+    /// <summary>Un cuadro de vídeo, opaco y con su lado mayor de <paramref name="side"/> como mucho.</summary>
+    public static (byte[] Bgra, int Width, int Height) Shrink(byte[] bgra, int width, int height, int side)
+    {
+        var shrink = Math.Min(1, side / (double)Math.Max(width, height));
+        int wide = Math.Max(1, (int)(width * shrink)), high = Math.Max(1, (int)(height * shrink));
+        var small = new byte[wide * high * 4];
+        for (var y = 0; y < high; y++)
+        {
+            int top = y * height / high, bottom = Math.Max(top + 1, (y + 1) * height / high);
+            for (var x = 0; x < wide; x++)
+            {
+                int left = x * width / wide, right = Math.Max(left + 1, (x + 1) * width / wide);
+                int blue = 0, green = 0, red = 0, all = (bottom - top) * (right - left);
+                for (var row = top; row < bottom; row++)
+                {
+                    for (var at = (row * width + left) * 4; at < (row * width + right) * 4; at += 4)
+                    {
+                        blue += bgra[at];
+                        green += bgra[at + 1];
+                        red += bgra[at + 2];
+                    }
+                }
+                var to = (y * wide + x) * 4;
+                (small[to], small[to + 1], small[to + 2], small[to + 3]) =
+                    ((byte)(blue / all), (byte)(green / all), (byte)(red / all), 255);
+            }
+        }
+        return (small, wide, high);
     }
 
     /// <summary>Cambia de tamaño un trozo, con la media de lo que cae en cada punto.</summary>

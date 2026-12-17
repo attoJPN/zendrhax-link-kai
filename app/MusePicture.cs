@@ -1,7 +1,5 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Graphics.Imaging;
-using Windows.Media.Editing;
-using Windows.Storage;
 using Windows.Storage.Streams;
 
 namespace MuseWindows;
@@ -10,8 +8,8 @@ namespace MuseWindows;
 internal static class MusePicture
 {
     public const int CursorSize = 160;              // el del cursor a escala 300 %
-    private const int MaxFrames = 72;
-    private const double FrameMs = 90;
+    private const int MaxFrames = 150;              // 10 segundos: de un vídeo más largo, el principio
+    private const double FrameMs = 66;              // 15 por segundo
 
     /// <summary>La imagen fija. Ninguna si Windows no sabe abrirla.</summary>
     public static async Task<Sprite[]> Still(byte[] image, int size = CursorSize)
@@ -29,37 +27,18 @@ internal static class MusePicture
         }
     }
 
-    /// <summary>La animación, en cuadros. El vídeo pasa por un archivo temporal, que se borra al momento.</summary>
-    public static async Task<(Sprite[] Frames, double FrameMs)> Clip(byte[] video, int size = CursorSize)
+    /// <summary>La animación, en cuadros.</summary>
+    public static (Sprite[] Frames, double FrameMs) Clip(byte[] video, int size = CursorSize)
     {
-        var path = Path.Combine(Path.GetTempPath(), $"zendrhax-link-{Guid.NewGuid():N}.mp4");
         try
         {
-            await File.WriteAllBytesAsync(path, video);
-            var composition = new MediaComposition();
-            composition.Clips.Add(await MediaClip.CreateFromFileAsync(await StorageFile.GetFileFromPathAsync(path)));
-            var lasts = composition.Duration.TotalMilliseconds;
-            var count = (int)Math.Clamp(lasts / FrameMs, 1, MaxFrames);
-            var times = Enumerable.Range(0, count).Select(at => TimeSpan.FromMilliseconds(at * FrameMs)).ToArray();
-            var frames = new List<Sprite>();
-            foreach (var picture in await composition.GetThumbnailsAsync(times, (int)Source(size), 0, VideoFramePrecision.NearestFrame))
-            {
-                using (picture)
-                {
-                    frames.Add(await Figure(picture, Source(size)));
-                }
-            }
-            return (CursorArt.Fit(frames, size), FrameMs);
+            var (frames, each) = VideoFrames.Read(video, FrameMs, (int)Source(size), MaxFrames);
+            return (CursorArt.Fit(CursorArt.Figures(frames), size), each);
         }
-        catch (Exception error)
+        catch (Exception error)     // un Windows sin los códecs (las ediciones N): queda la imagen fija
         {
             Paths.LogAppNote($"The animation of the Muse could not be opened: {error.GetType().Name}");
             return ([], FrameMs);
-        }
-        finally
-        {
-            try { File.Delete(path); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
     }
 

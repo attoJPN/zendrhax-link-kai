@@ -782,8 +782,9 @@ través de él, no coge el foco, no sale en las capturas y se quita con el borde
 servicio `gadget`, sobre la conexión ya abierta, con el permiso
 `gadget.identity.read`. Se pide al conectar y cada hora; el motor la pasa a la
 app (`muse_picture`) y después las animaciones `working` y `idle`
-(`muse_clip`). No se guarda en disco: un vídeo pasa por un archivo temporal que
-se borra al abrirlo, porque Windows solo los abre así. Si ese Muse no la da
+(`muse_clip`). No se guarda en disco: los cuadros los saca
+de la memoria el lector de vídeo de Windows (`VideoFrames.cs`, 15 por segundo).
+Si ese Muse no la da
 (401, 403 o 404) no se insiste, y queda la flecha sola. El fondo liso se
 recorta desde los bordes (`CursorArt.Figure`).
 
@@ -1610,6 +1611,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `ScreenPointer.cs`, `PointMark.cs` | El recuadro y el letrero de lo que Muse señala; dónde va cada uno |
 | `MuseCursor.cs`, `CursorArt.cs` | El cursor de Muse; cómo se dibujan la flecha, el aro y la mascota recortada |
 | `DeskMascot.cs` | La mascota suelta en el escritorio: clic, menú y arrastre |
+| `VideoFrames.cs` | Los cuadros de un vídeo corto, con Media Foundation |
 | `MusePicture.cs` | Abre la imagen y las animaciones de la mascota con los códecs de Windows |
 | `Overlay.cs` | Las ventanas que solo se ven, comunes al borde, al cursor y a lo que se señala |
 | `tools/make_icon.py` | Genera `Assets/zendrhax-link.ico`, el icono propio de la app (una Z con dos eslabones, en los colores de Zendrhax) |

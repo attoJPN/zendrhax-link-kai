@@ -441,6 +441,9 @@ var night = CursorArt.Figure(Picture(40, (4, 4, 6), Pet), 40, 40);
 Check(Alpha(night, 0, 0) == 0 && Alpha(night, 15, 15) == 255, "y el fondo negro");
 var photo = CursorArt.Figure(Picture(40, (30, 120, 200), Pet), 40, 40);
 Check(Alpha(photo, 0, 0) == 0 && Alpha(photo, 20, 2) == 255, "con un fondo que no es liso, se queda en un círculo");
+// Un vídeo cuya figura toca el borde solo en algún cuadro: todos en su círculo, sin parpadear de un recorte a otro.
+var steady = CursorArt.Figures([(Picture(40, (0, 0, 0), Pet), 40, 40), (Picture(40, (0, 0, 0), (x, y) => y > 20 ? ((byte)250, (byte)230, (byte)210) : Pet(x, y)), 40, 40)]);
+Check(steady[0].Pixels[20 * 40 + 1] != 0 && steady[0].Pixels[0] == 0 && steady[1].Pixels[0] == 0, "los cuadros de un vídeo se recortan todos igual");
 var moved = CursorArt.Figure(Picture(40, (255, 255, 255), (x, y) => Pet(x, y - 4)), 40, 40);
 var walk = CursorArt.Fit([cut, moved], 48);
 Check(walk.Length == 2 && walk[0].Height == 48 && walk[0].Width == 40 && walk[1].Width == 40, "todos los cuadros se recortan igual, para que no baile");
@@ -456,6 +459,15 @@ foreach (var (pointX, pointY) in new[] { (500, 500), (1915, 500), (500, 1075), (
 }
 var (bare, _, _) = CursorArt.Compose(null, 1.5, false, false);
 Check(bare.Width < 60 && bare.Height < 62, "sin mascota, solo la flecha");
+// Las ediciones de Windows sin multimedia no tienen el lector: allí la mascota se queda quieta.
+if (File.Exists(Path.Combine(Environment.SystemDirectory, "mfreadwrite.dll")) && File.Exists(Path.Combine(Environment.SystemDirectory, "mfplat.dll")))
+{
+    var (clip, eachMs) = await Task.Run(() => VideoFrames.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "moves.mp4")), 66, 48, 150));
+    Check(clip.Count == 10 && Math.Abs(eachMs - 100) < 2, "de un vídeo salen sus cuadros, y a su velocidad");
+    Check(clip.Select(frame => Convert.ToHexString(frame.Bgra)).Distinct().Count() == 10, "y cada uno es distinto: la mascota se mueve");
+    bool Red(int x, int y) => clip[0].Bgra.AsSpan((y * 48 + x) * 4, 4) is [< 90, < 90, > 180, 255];
+    Check(clip[0].Width == 48 && Red(6, 6) && !Red(6, 40), "encogidos, con su color y del derecho");
+}
 Box[] two = [new(0, 0, 1920, 1040), new(1920, 0, 1280, 720)];
 Check(CursorArt.Inside(300, 200, 112, 112, two) == (300, 200), "la mascota se queda donde la dejó el dueño");
 Check(CursorArt.Inside(5000, 900, 112, 112, two) == (3088, 608), "si esa pantalla ya no está, va a la más cercana, entera");

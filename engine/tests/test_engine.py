@@ -2752,10 +2752,10 @@ class MusePictureTest(unittest.TestCase):
         from musewin import muse_picture as mp
         both = {"light": self.URL + "light", "dark": self.URL + "dark"}
         found = mp.parse(self.identity(image=both, still_renditions={"sizes": [64, 512, 256], "formats": ["webp", "png"]}))
-        self.assertEqual(found, mp.Source(self.URL + "light&size=256&format=png", "5"))
+        self.assertEqual(found, mp.Source(self.URL + "dark&size=256&format=png", "5"))
         self.assertTrue(mp.parse(self.identity(image=both, still_renditions={"sizes": [64], "formats": ["webp"]}))
                         .path.endswith("&size=64&format=webp"))
-        self.assertEqual(mp.parse(self.identity(image={"dark": self.URL + "dark"})).path, self.URL + "dark")
+        self.assertEqual(mp.parse(self.identity(image={"light": self.URL + "light"})).path, self.URL + "light")
         self.assertIsNone(mp.parse(self.identity()))
         clips = {"idle": {"light": self.URL + "i"}, "working": {"dark": self.URL + "w"}}
         self.assertEqual(mp.parse(self.identity(image=both, video_variants=clips)).clips,

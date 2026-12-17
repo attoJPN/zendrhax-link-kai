@@ -32,6 +32,7 @@ FILE_PREFIX = "/api/gadget/identity/avatar?"
 MAX_IDENTITY_BYTES = 8 * 1024
 MAX_PICTURE_BYTES = 2 * 1024 * 1024
 MAX_CLIP_BYTES = 8 * 1024 * 1024
+LOOKS = ("dark", "light")       # la de fondo oscuro, que es como se ve en la app de Muse; si no hay, la clara
 CLIPS = ("working", "idle")     # las que se usan de ``video_variants``
 MAX_URL = 511
 WANTED_PX = 192             # en el cursor ocupa unos 50 puntos; al doble o al triple en pantallas densas
@@ -87,7 +88,7 @@ def parse(body: bytes) -> Source | None:
     if image is None:
         return None
     # La de fondo blanco primero: es el que la app sabe quitar para dejar solo la figura.
-    url = next((image[name] for name in ("light", "dark") if _good_url(image.get(name))), "") \
+    url = next((image[name] for name in LOOKS if _good_url(image.get(name))), "") \
         if isinstance(image, dict) else ""
     if not url:
         raise ValueError("no usable picture address")
@@ -98,7 +99,7 @@ def parse(body: bytes) -> Source | None:
     clips = []
     for name in CLIPS:
         looks = listed.get(name)
-        found = next((looks[look] for look in ("light", "dark") if _good_url(looks.get(look))), "") \
+        found = next((looks[look] for look in LOOKS if _good_url(looks.get(look))), "") \
             if isinstance(looks, dict) else ""
         if found:
             clips.append((name, found))
