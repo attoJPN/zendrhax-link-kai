@@ -16,7 +16,7 @@ from typing import Callable
 
 log = logging.getLogger(__name__)
 
-COMMANDS = ("screen.capture", "screen.read", "screen.input")
+COMMANDS = ("screen.capture", "screen.read", "screen.input", "screen.arrange")
 
 
 class ScreenUse:

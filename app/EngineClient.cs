@@ -164,6 +164,7 @@ public sealed class ActivityEntry
         "device.help" => Loc.T("Consultar qué puede hacer en este PC"),
         "device.presence" => Loc.T("Ver si estás en el PC"),
         "pc.notice" => Loc.T("Aviso del PC a Muse"),
+        _ when PcTools.Is(Command) => PcTools.Kind(Command),
         "app.tamper" => Loc.T("Cambio en los ajustes hecho fuera de la app"),
         _ when Command.StartsWith("mcp.", StringComparison.Ordinal) => Loc.T("Usar una herramienta de un servidor MCP"),
         _ => Command,
@@ -205,6 +206,10 @@ public sealed class ActivityEntry
                     _ when Summary.StartsWith("window: ", StringComparison.Ordinal) => Loc.T("La ventana «{0}»", Summary[8..]),
                     _ => Summary,
                 };
+            }
+            if (PcTools.Is(Command))
+            {
+                return PcTools.FromSummary(Command, Summary);
             }
             if (Command == "screen.read")
             {
@@ -746,6 +751,9 @@ public sealed class EngineClient
     /// que el globo no enseña, y las respuestas que ofrece como botones.</summary>
     public event Action<string, string, bool, bool, IReadOnlyList<string>>? MuseSaid;
 
+    /// <summary>El dueño escribió algo en el chat desde otro sitio (el chat completo, la web, el móvil): su id y el texto.</summary>
+    public event Action<string, string>? OwnerSaid;
+
     /// <summary>Muse enseña algo que no es texto: su id, qué es ("image", "file", "link", "other"), su nombre, su dirección y,
     /// si ya llegó, la imagen.</summary>
     public event Action<string, string, string, string, byte[]?>? MuseShowed;
@@ -759,9 +767,10 @@ public sealed class EngineClient
     private int _said;
 
     /// <summary>Manda esto al chat de Muse, como escrito en este PC. Devuelve su número, para <see cref="SaySent"/>.</summary>
-    public int Say(string text, byte[]? picture = null)
+    /// <param name="auto">Lo manda la app sola (una rutina a su hora): el dueño puede no estar delante.</param>
+    public int Say(string text, byte[]? picture = null, bool auto = false)
     {
-        Send(new { op = "chat_send", id = ++_said, text, image = picture is null ? "" : Convert.ToBase64String(picture) });
+        Send(new { op = "chat_send", id = ++_said, text, image = picture is null ? "" : Convert.ToBase64String(picture), auto });
         return _said;
     }
 
@@ -1054,6 +1063,12 @@ public sealed class EngineClient
                 case "muse_doing":
                     SetDoing(ActivityEntry.Text(message, "code") is { Length: > 0 } code ? code : MascotMood.Resting,
                         ActivityEntry.Text(message, "text"));
+                    break;
+                case "owner_said":
+                    if (ActivityEntry.Text(message, "id") is { Length: > 0 } wroteId)
+                    {
+                        OwnerSaid?.Invoke(wroteId, ActivityEntry.Text(message, "text"));
+                    }
                     break;
                 case "muse_says":
                     if (ActivityEntry.Text(message, "id") is { Length: > 0 } said)

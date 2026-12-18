@@ -7,6 +7,7 @@ errores, así que nada más escribe en la salida estándar.
 Del motor a la app:
 
 - ``{"event": "hello", ...}``: identidad y si está emparejado, al arrancar.
+- ``{"event": "owner_said", "id": ..., "text": ...}``: el dueño escribió eso en el chat desde otro sitio
 - ``{"event": "status", "state": "connecting" | "connected" | "disconnected", "muse_name": ..., "why": "" | "restarting" | "waking"}``
 - ``{"event": "ask", "id", "command", "title", "detail", "can_remember", "timeout_s",
   "text", "reason", "where", "hints", "action", "steps"}``
@@ -59,8 +60,8 @@ De la app al motor:
   de la app y la última publicada, si la app la conoce. El motor no busca versiones.
 - ``{"op": "chat_open", "open": bool}``: el chat de Muse está a la vista y delante, o deja de estarlo
   (``writing_from.py``).
-- ``{"op": "chat_send", "id", "text"[, "image"]}``: lo que el dueño escribió en el chat rápido, y una imagen en base64
-  si puso una. Nunca se registra.
+- ``{"op": "chat_send", "id", "text"[, "image"][, "auto"]}``: lo que el dueño escribió en el chat rápido, y una imagen
+  en base64 si puso una. Nunca se registra. ``auto``: lo manda la app sola, una rutina a su hora; el dueño puede no estar.
 - ``{"op": "link_preview", "id", "url"}``: el dueño quiere ver la vista previa de un enlace de Muse.
 - ``{"op": "stop"}``
 

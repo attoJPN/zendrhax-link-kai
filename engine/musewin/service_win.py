@@ -34,7 +34,7 @@ from musegadget.muse_turn import Reply, _bare_message_id, _update_reply
 from musegadget.service import Service
 
 from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects, writing_from
-from musewin import approvals, exclusions, local_paths, screen_text, vaults, write_view
+from musewin import approvals, exclusions, folder_lock, local_paths, screen_text, vaults, write_view
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -234,6 +234,7 @@ class WindowsService(Service):
     awake: awake.Awake | None = None
     # Cuándo avisó el servidor de Muse de que se reiniciaba (``time.monotonic``), y por qué no hay conexión ahora.
     restart_notice_at: float = float("-inf")
+    _owner_lines: object = None     # lo que el dueño escribe en otro sitio, para el chat rápido (``quick_chat.OwnerLines``)
     why: str = ""
     # El freno del dueño: en pausa no se ejecuta nada de lo que pida Muse.
     pause: pause.Pause | None = None
@@ -409,7 +410,7 @@ class WindowsService(Service):
                           and self.executor.press_reason(params)))
         if shut or waits:
             log.info("%s not run: %s", name, ("a password manager" if shut == vaults.REFUSAL else "an excluded app"
-                     if shut == exclusions.REFUSAL else "it is the app's own folder") if shut else "a chat answer is awaited")
+                     if shut == exclusions.REFUSAL else "a folder the owner closed" if shut == folder_lock.REFUSAL else "it is the app's own folder") if shut else "a chat answer is awaited")
             result = error(shut or _INPUT_WAITS)
             if self.activity is not None:
                 self.activity.record(name, params, Decision.PROTECTED if shut else Decision.ASKED_CHAT, result,
@@ -495,6 +496,7 @@ class WindowsService(Service):
         return bool(own_files.refusal("file.text", probe)
                     or (vaults.on() and vaults.refusal("file.text", probe))
                     or exclusions.refusal("file.text", probe, desktop_input.blocked_apps())
+                    or folder_lock.refusal("file.text", probe)
                     or any(own_files.within(path, Path(folder)) for folder in text_files.closed()))
 
     def _network(self, name: str, params: dict) -> tuple[Decision, dict] | None:
@@ -548,7 +550,9 @@ class WindowsService(Service):
         if not shut and vaults.on():
             shut = vaults.refusal(name, params, text_files.where)
         # Y lo de las apps que el dueño excluyó: tampoco por archivos, comandos ni MCP (``exclusions``).
-        return shut or exclusions.refusal(name, params, desktop_input.blocked_apps(), text_files.where)
+        shut = shut or exclusions.refusal(name, params, desktop_input.blocked_apps(), text_files.where)
+        # Y las carpetas que el dueño le cerró: las personales, las del sistema o las que excluyó (``folder_lock``).
+        return shut or folder_lock.refusal(name, params, text_files.where)
 
     def _reads_freely(self, params: dict) -> bool:
         """Si Muse leería ese archivo sin preguntar: solo entonces el chat puede llevar líneas que ya tiene."""
@@ -691,6 +695,7 @@ class WindowsService(Service):
         """
         await session.registered.wait()
         doing = quick_chat.Doing(self.on_status)
+        self._owner_lines = quick_chat.OwnerLines(self.identity.node_id)
         try:
             await self._follow_chat(session, doing)
         finally:
@@ -719,6 +724,9 @@ class WindowsService(Service):
                         self.writing.take(event)
                     replayed = time.monotonic() - started < ChatNews.QUIET_S
                     doing.take(event, replayed)
+                    written = self._owner_lines.take(event, replayed)
+                    if written is not None and self.on_status is not None:
+                        self.on_status(written)
                     said = self.replies.take(event, replayed)
                     if said is not None and self.on_status is not None:
                         self.on_status(said)
@@ -769,14 +777,18 @@ class WindowsService(Service):
         self._bringing.add(bringing)
         bringing.add_done_callback(self._bringing.discard)
 
-    async def say(self, asked: object, text: object, image: object = None) -> None:
-        """El dueño escribió esto en el chat rápido de la app: sale hacia su chat desde este PC."""
+    async def say(self, asked: object, text: object, image: object = None, auto: bool = False) -> None:
+        """El dueño escribió esto en el chat rápido de la app: sale hacia su chat desde este PC.
+
+        ``auto``: lo manda la app sola (una rutina a su hora). El dueño puede no estar: ni se dice que
+        escribe desde aquí ni se llevan los permisos a la ventana del PC.
+        """
         session = self.live
         if session is not None:
             self.replies.expect()
-            if self.writing is not None:
+            if self.writing is not None and not auto:
                 self.writing.wrote_here()
-            if self.chat_approvals is not None:
+            if self.chat_approvals is not None and not auto:
                 self.chat_approvals.owner_at_app()
         problem = await quick_chat.send(session, text, image)
         if self.on_status is not None:
@@ -1081,6 +1093,7 @@ def run(app: bool = False) -> int:
 
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
     vaults.on = lambda: permissions.mode(vaults.SWITCH) != modes.DENY
+    folder_lock.current = permissions.as_dict       # las carpetas que el dueño le cerró a Muse
     desktop_input.vault_page = screen_text.vault_page       # las páginas de contraseñas de los navegadores
     desktop_input.forget_pages = screen_text.forget_pages
     desktop_input.blocked_apps = lambda: frozenset(
@@ -1225,7 +1238,13 @@ def run(app: bool = False) -> int:
                 if message.get("op") == "forget_rule":
                     rules.remove(message.get("rule"))
                 elif message.get("op") == "set_permission":
-                    saved = permissions.set(message.get("command"), message.get("mode"))
+                    wanted = message.get("command")
+                    # Una carpeta que lleve dentro lo que la app o Windows necesitan no se puede cerrar.
+                    wide = (isinstance(wanted, str) and wanted.startswith(folder_lock.PREFIX)
+                            and message.get("mode") == folder_lock.SHUT
+                            and (folder_lock.too_wide(wanted[len(folder_lock.PREFIX):])
+                                 or len(folder_lock.chosen()) >= folder_lock.MAX_FOLDERS))
+                    saved = not wide and permissions.set(wanted, message.get("mode"))
                     # lo que esperaba un «sí» se pidió con otros permisos
                     forget("the owner changed a permission")
                     link.send({"event": "permissions", "permissions": permissions.as_dict(),
@@ -1375,7 +1394,8 @@ def run(app: bool = False) -> int:
                     if service.writing is not None:
                         service.writing.chat_open(message.get("open") is True)
                 elif message.get("op") == "chat_send":
-                    asyncio.run_coroutine_threadsafe(service.say(message.get("id"), message.get("text"), message.get("image")), loop)
+                    asyncio.run_coroutine_threadsafe(service.say(message.get("id"), message.get("text"), message.get("image"),
+                                                                 message.get("auto") is True), loop)
                 elif message.get("op") == "link_preview":
                     # El dueño pulsó «Ver vista previa»: solo entonces se visita la página.
                     threading.Thread(

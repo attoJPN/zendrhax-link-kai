@@ -123,6 +123,55 @@ internal static class Win32
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
 
+    // Atajos de teclado que valen desde cualquier programa.
+    public const int WM_HOTKEY = 0x0312;
+    public const uint MOD_NOREPEAT = 0x4000;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetClipboardSequenceNumber();
+
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int key);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KEYBDINPUT
+    {
+        public ushort Key, Scan;
+        public uint Flags, Time;
+        public IntPtr Extra;
+        private readonly long _room;        // INPUT es tan grande como su variante mayor (la del ratón)
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct INPUT
+    {
+        public uint Type;
+        public KEYBDINPUT Keyboard;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern uint SendInput(uint count, INPUT[] inputs, int size);
+
+    /// <summary>Pulsa y suelta una combinación de teclas, como si el dueño la pulsara.</summary>
+    public static void Press(params ushort[] keys)
+    {
+        var inputs = new List<INPUT>();
+        foreach (var key in keys) inputs.Add(new INPUT { Type = 1, Keyboard = new KEYBDINPUT { Key = key } });
+        foreach (var key in keys.Reverse()) inputs.Add(new INPUT { Type = 1, Keyboard = new KEYBDINPUT { Key = key, Flags = 0x2 } });
+        SendInput((uint)inputs.Count, [.. inputs], Marshal.SizeOf<INPUT>());
+    }
+
     // Sin nombre público en uxtheme.dll: es como el Explorador y el Bloc de notas
     // ponen sus menús clásicos en oscuro (Windows 10 1903 en adelante).
     [DllImport("uxtheme.dll", EntryPoint = "#135")]

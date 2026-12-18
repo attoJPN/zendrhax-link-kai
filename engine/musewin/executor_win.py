@@ -42,6 +42,7 @@ from pathlib import Path
 
 from musegadget import __version__, config, fileops
 from musewin import screen_actions
+from musewin import clipboard, pc_controls, window_arrange
 from musewin import desktop_input, elevated, file_backup, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
@@ -369,6 +370,9 @@ COMMAND_SPECS = {
         "description": "PC status: Windows version, uptime, memory, disk, software version.",
     },
     pointing.COMMAND: pointing.SPEC,
+    **clipboard.SPECS,
+    **pc_controls.SPECS,
+    **window_arrange.SPECS,
     pc_help.COMMAND: pc_help.SPEC,
     presence.COMMAND: presence.SPEC,
     file_backup.LIST: file_backup.LIST_SPEC,
@@ -535,6 +539,15 @@ class WindowsExecutor(base.Executor):
             except Exception as exc:
                 log.exception("screen.point failed")
                 return error(f"{type(exc).__name__}: {exc}")
+        if command in clipboard.SPECS or command in pc_controls.SPECS or command in window_arrange.SPECS:
+            try:
+                done, said = (clipboard.run(command, params, desktop_input.blocked_name) if command in clipboard.SPECS
+                              else pc_controls.run(command, params) if command in pc_controls.SPECS
+                              else window_arrange.run(command, params, self._desktop()))
+            except Exception as exc:
+                log.exception("%s failed", command)
+                return error(f"{type(exc).__name__}: {exc}")
+            return ok(said) if done else error(str(said))
         if command in text_files.OPERATIONS:
             # Antes de cambiar un archivo se guarda cómo estaba; si el cambio no se hace, la copia sobra.
             kept = None
@@ -625,6 +638,9 @@ class WindowsExecutor(base.Executor):
                 return str(exc)
         if command == "screen.read":
             return _read_problem(params)
+        for tools in (clipboard, pc_controls, window_arrange):
+            if command in tools.SPECS:
+                return tools.objection(command, params) if isinstance(params, dict) else "parameters must be an object"
         if command == pointing.COMMAND:
             try:
                 pointing.parse(params)

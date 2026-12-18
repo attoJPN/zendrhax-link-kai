@@ -7,6 +7,9 @@ aprueba nada (``chat_approval``): mientras el dueño escribe desde el globo, los
 **Recibir.** ``LiveReplies`` saca de los eventos del chat lo que Muse va escribiendo en el chat principal, y lo que
 manda además del texto (``chat_extras``).
 
+**Lo que el dueño escribe en otro sitio.** ``OwnerLines`` saca lo que escribió en el chat completo, en la web o en
+el móvil, para que el globo enseñe la conversación entera y no solo media.
+
 **Qué hace.** ``Doing`` lee ``agent.status``, igual que los aparatos de Meta (``muse_presence_from_code``, en
 ``esp32/components/muse/muse_state.h``): su ``activity_code`` dice qué animación toca, y ``activity_text`` es la
 frase del servidor, ya en el idioma del dueño.
@@ -171,6 +174,31 @@ class LiveReplies:
             del self._told_at[next(iter(self._told_at))]
         return {"event": "muse_says", "id": message_id, "text": text[:MAX_TEXT_CHARS], "done": reply.done,
                 "more": more or len(text) > MAX_TEXT_CHARS, "options": offered if reply.done else []}
+
+
+class OwnerLines:
+    """Lo que el dueño escribe en el chat principal desde otro sitio (el chat completo, la web, el móvil).
+
+    Lo del propio globo no pasa por aquí: la app ya lo enseñó al mandarlo. Tampoco lo que manda el PC por su cuenta
+    (avisos, capturas), ni lo que Muse repite al conectar."""
+
+    def __init__(self, node_id: str) -> None:
+        self._node_id = node_id
+        self._seen: dict[str, None] = {}
+
+    def take(self, event: dict, replayed: bool = False) -> dict | None:
+        from musewin import chat_approval
+        written = chat_approval.read(event, self._node_id, quiet=True)
+        if written is None or written.source != "owner" or not written.message_id or written.message_id in self._seen:
+            return None
+        self._seen[written.message_id] = None
+        while len(self._seen) > 256:
+            del self._seen[next(iter(self._seen))]
+        text = written.text.strip()
+        if replayed or not text:
+            return None
+        log.info("quick chat: the owner wrote %d characters somewhere else", len(text))
+        return {"event": "owner_said", "id": written.message_id, "text": text[:MAX_TEXT_CHARS]}
 
 
 async def send(session, text: object, image: object = None) -> str:

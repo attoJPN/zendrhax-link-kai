@@ -10,6 +10,9 @@
     <Compile Include="../../app/UpdateKey.cs" Link="UpdateKey.cs" />
     <Compile Include="../../app/EngineClient.cs" Link="EngineClient.cs" />
     <Compile Include="../../app/PointMark.cs" Link="PointMark.cs" />
+    <Compile Include="../../app/PcTools.cs" Link="PcTools.cs" />
+    <Compile Include="../../app/HotKeys.cs" Link="HotKeys.cs" />
+    <Compile Include="../../app/Routines.cs" Link="Routines.cs" />
     <Compile Include="../../app/CursorArt.cs" Link="CursorArt.cs" />
     <Compile Include="../../app/BubbleArt.cs" Link="BubbleArt.cs" />
     <Compile Include="../../app/ChatRescue.cs" Link="ChatRescue.cs" />

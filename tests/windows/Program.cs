@@ -567,7 +567,46 @@ Check(!seen.CanPreview && !talk.Show("l2", "link", "", "http://example.com/", nu
 var arriving = talk.Show("p1", "image", "robot.png", "", null);
 Check(arriving.Card == "robot.png" && !arriving.HasPicture, "mientras llega la imagen se ve su nombre");
 Check(talk.Show("p1", "image", "robot.png", "", [1, 2]) == arriving && arriving.HasPicture && !arriving.HasCard, "y luego la imagen, en su sitio");
+var before = talk.Lines.Count;
+Check(talk.Wrote("m1", " desde el móvil ")?.Text == "desde el móvil" && talk.Wrote("m1", "desde el móvil") is null && talk.Wrote("m2", "  ") is null
+    && talk.Lines.Count == before + 1 && talk.Lines[^1].Mine, "lo que escribes en otro sitio se ve en el chat rápido, una vez");
 for (var each = 0; each < 50; each++) talk.Say("x");
+Check(PcTools.Is("pc.power") && PcTools.Is("screen.arrange") && !PcTools.Is("screen.input"), "las herramientas del PC se reconocen");
+Check(PcTools.What("pc.volume", "mute", "30", "") == "Volumen al 30 % · Silenciar el sonido" && PcTools.What("pc.volume", "", "", "") == "Solo ver cómo está",
+    "el volumen se cuenta con palabras");
+Check(PcTools.FromSummary("pc.volume", "mute · 30") == PcTools.What("pc.volume", "mute", "30", "") && PcTools.FromSummary("pc.volume", "30") == "Volumen al 30 %",
+    "y Actividad dice lo mismo que la pregunta");
+Check(PcTools.FromSummary("pc.brightness", "40 · 2") == "Brillo al 40 % en la pantalla 2" && PcTools.FromSummary("pc.power", "shutdown · 10") == "Apagar el PC dentro de 10 min"
+    && PcTools.FromSummary("pc.power", "sleep") == "Suspender el PC ahora", "el brillo y el apagado también");
+Check(PcTools.FromSummary("screen.arrange", "left · Notas · sin título") == "Poner en la mitad izquierda: la ventana «Notas · sin título»"
+    && PcTools.FromSummary("screen.arrange", "screen · Notas · 2") == "Llevar a la pantalla 2: la ventana «Notas»", "una ventana se nombra entera, aunque su título lleve puntos");
+Check(HotKeys.Parse("ctrl+alt+m") == (0x3u, (uint)'M') && HotKeys.Parse("Ctrl + Shift + Space") == (0x6u, 0x20u) && HotKeys.Parse("ctrl+alt+f9") == (0x3u, 0x78u),
+    "un atajo de teclado se entiende");
+Check(HotKeys.Parse("") is null && HotKeys.Parse("m") is null && HotKeys.Parse("ctrl+alt") is null && HotKeys.Parse("ctrl+a+b") is null && HotKeys.Parse("ctrl+f13") is null
+    && HotKeys.Parse("ctrl+intro") is null, "y uno sin tecla de control, sin tecla o con dos no vale");
+Check(HotKeys.Label("ctrl+alt+m") == "Ctrl + Alt + M" && HotKeys.Label("ctrl+shift+space") == "Ctrl + Mayús + Espacio" && HotKeys.Label("") == ""
+    && HotKeys.Choices.Skip(1).All(choice => HotKeys.Parse(choice) is not null), "se enseña como lo leería cualquiera, y todos los que se ofrecen valen");
+var morning = new Routine("a", "Resumen", "Dime qué tengo hoy", "08:30");
+var byHand = new Routine("b", "Limpieza", "Ordena Descargas");
+Check(Routines.Due([morning, byHand], new DateTime(2026, 12, 17, 8, 30, 5)).Single() == morning && Routines.Due([morning], new DateTime(2026, 12, 17, 8, 39, 59)).Count == 1,
+    "una rutina con hora toca a su hora, y un rato después");
+Check(Routines.Due([morning], new DateTime(2026, 12, 17, 8, 29, 59)).Count == 0 && Routines.Due([morning], new DateTime(2026, 12, 17, 8, 40, 0)).Count == 0
+    && Routines.Due([morning with { LastRun = "2026-12-17" }], new DateTime(2026, 12, 17, 8, 31, 0)).Count == 0
+    && Routines.Due([morning with { LastRun = "2026-12-16" }], new DateTime(2026, 12, 17, 8, 31, 0)).Count == 1, "ni antes, ni tarde, ni dos veces el mismo día");
+Check(Routines.Hour("8:05") == "08:05" && Routines.Hour(" 17:30 ") == "17:30" && Routines.Hour("25:00") is null && Routines.Hour("ocho") is null && Routines.Hour("") is null,
+    "la hora se entiende escrita de las dos formas");
+Check(Routines.Problem("", "x", "") == "name" && Routines.Problem("x", " ", "") == "text" && Routines.Problem("x", "y", "9") == "hour"
+    && Routines.Problem(new string('n', 61), "y", "") == "long" && Routines.Problem("x", "y", "") is null && Routines.Problem("x", "y", "9:00") is null, "lo mal escrito se dice");
+var routinesBack = Routines.Parse(Routines.Write([morning, byHand]));
+Check(routinesBack.Count == 2 && routinesBack[0] == morning && routinesBack[1] == byHand && Routines.Parse("no es json").Count == 0
+    && Routines.Parse("[{\"id\":\"a\",\"name\":\"\",\"text\":\"x\"},{\"id\":\"b\",\"name\":\"n\",\"text\":\"t\",\"at\":\"99:99\"},7]").Count == 0,
+    "las rutinas se guardan y vuelven igual; lo que no se entiende se ignora");
+string[] needs = [@"C:\Users\yo\AppData\Local", @"C:\Windows"];
+Check(PcTools.TooWide(@"C:\", needs) && PcTools.TooWide(@"C:\Users\yo", needs) && PcTools.TooWide(@"c:\users\YO\appdata\local\", needs) && PcTools.TooWide("relativa", needs)
+    && !PcTools.TooWide(@"C:\Users\yo\Documents", needs) && !PcTools.TooWide(@"D:\Fotos\2024", needs) && !PcTools.TooWide(@"C:\Windows.old\x", needs),
+    "no se puede cerrar un disco ni una carpeta que lleve dentro lo que la app necesita");
+Check(PcTools.FromSummary("clipboard.write", "120 characters") == "Un texto de 120 caracteres" && PcTools.Title("pc.power", "restart") == "Muse quiere reiniciar tu PC",
+    "del portapapeles solo se guarda cuánto, no qué");
 Check(talk.Lines.Count == QuickTalk.Most, "no guarda más que lo último");
 Check(CursorArt.Beside(new(1700, 800, 112, 112), 370, 200, 10, two) == (1320, 712), "el globo va a la izquierda, con la base a la altura de la mascota");
 Check(CursorArt.Beside(new(20, 800, 112, 112), 370, 200, 10, two) == (142, 712), "si no cabe, a la derecha");

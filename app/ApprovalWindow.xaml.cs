@@ -123,6 +123,8 @@ public sealed partial class ApprovalWindow : Window
         var isScreen = request.Command is "screen.capture" or "screen.read";
         var isInput = request.Command == "screen.input";
         var isMcp = request.Command.StartsWith("mcp.", StringComparison.Ordinal);
+        var isPcTool = PcTools.Is(request.Command);
+        var isClip = request.Command == "clipboard.write";
         var admin = request.Command == "system.admin";
         (TitleText.Text, KindIcon.Glyph) = request.Command switch
         {
@@ -144,13 +146,14 @@ public sealed partial class ApprovalWindow : Window
                 (Loc.T("Muse quiere deshacer un cambio quitando un archivo que creó"), "\uE7A7"),
             "file.restore" => (Loc.T("Muse quiere devolver un archivo a como estaba antes"), "\uE7A7"),
             "pc.network" => (Loc.T("Muse quiere conectar con otro equipo"), "\uE968"),
+            _ when isPcTool => (PcTools.Title(request.Command, request.Action), PcTools.Glyph(request.Command)),
             _ when isMcp => (Loc.T("Muse quiere usar una herramienta de «{0}»", request.Where), "\uE943"),
             _ => (request.Title, "\uE9CE"),
         };
         AdminBar.IsOpen = admin;
 
         // Para qué: la palabra de Muse. Sin ella, lo exacto se enseña abierto.
-        ReasonCard.Visibility = ShowIf(isCommand || isScreen || isInput || isSearch || isEdit || isRestore || isCreate || isMcp);
+        ReasonCard.Visibility = ShowIf(isCommand || isScreen || isInput || isSearch || isEdit || isRestore || isCreate || isMcp || isPcTool);
         var explained = request.Reason.Length > 0;
         ReasonCaption.Visibility = ShowIf(explained);
         ReasonText.Text = explained ? request.Reason : Loc.T("Muse no ha explicado para qué lo quiere.");
@@ -175,6 +178,14 @@ public sealed partial class ApprovalWindow : Window
             FileNameText.Text = request.Text;
             FileFolderText.Text = Loc.T("Para abrir {0}", request.Where);
             FileFolderText.Visibility = Visibility.Visible;
+        }
+        if (isPcTool)
+        {
+            // Qué va a pasar, en una frase: es lo que el dueño necesita para decidir.
+            FileCard.Visibility = Visibility.Visible;
+            FileIcon.Glyph = PcTools.Glyph(request.Command);
+            FileNameText.Text = PcTools.What(request.Command, request.Action, request.Text, request.Where);
+            FileFolderText.Visibility = Visibility.Collapsed;
         }
         if (isMcp)
         {
@@ -258,15 +269,16 @@ public sealed partial class ApprovalWindow : Window
 
         // Un archivo ya se ve entero arriba; lo demás guarda aquí su texto exacto.
         // Un cambio enseña abierto lo que se quita (-) y lo que se pone (+).
-        var showsText = isEdit || beginning.Length > 0;
-        DetailExpander.Visibility = ShowIf(showsText || (!isFile && !isScreen && !isSearch));
+        var showsText = isEdit || beginning.Length > 0 || isClip;
+        DetailExpander.Visibility = ShowIf(showsText || (!isFile && !isScreen && !isSearch && !isPcTool));
         DetailExpander.Header = isEdit ? Loc.T("Lo que cambia: se quita (-) y se pone (+)")
+            : isClip ? Loc.T("El texto que deja en el portapapeles")
             : isCreate ? Loc.T("Lo que se escribe en el archivo")
             : isWrite ? Loc.T("Lo que se escribe en esta parte")
             : isMcp ? Loc.T("Los datos que se le mandan")
             : Loc.T(isCommand ? "Ver el comando exacto" : "Ver los detalles");
         DetailExpander.IsExpanded = !isInput || steps.Count == 0;
-        DetailText.Text = isCommand || isMcp ? request.Text : isCreate || isWrite ? beginning : request.Detail;
+        DetailText.Text = isCommand || isMcp || isClip ? request.Text : isCreate || isWrite ? beginning : request.Detail;
         _request = request;
         WholeButton.Visibility = ShowIf(request.Full.Length > 0 || request.Changes.Length > 0);
         if (request.Changes.Length > 0 && request.Full.Length == 0)
@@ -276,7 +288,7 @@ public sealed partial class ApprovalWindow : Window
         }
 
         var changed = showsText ? Math.Min(DetailText.Text.Split('\n').Length, 12) : 0;
-        _height = 400 + (admin ? 90 : 0) + (isScreen || isSearch ? 20 : 0) + (showsText ? 150 + 18 * changed : 0) + (hints.Count > 0 ? 40 + 24 * hints.Count : 0)
+        _height = 400 + (admin ? 90 : 0) + (isScreen || isSearch || isPcTool ? 20 : 0) + (showsText ? 150 + 18 * changed : 0) + (hints.Count > 0 ? 40 + 24 * hints.Count : 0)
                   + (isCommand ? 142 : 0) + (request.CanRemember ? 30 : 0)
                   + (steps.Count > 0 ? 20 + 26 * Math.Min(steps.Count, 8) : 0) + (isInput ? 40 : 0);
     }

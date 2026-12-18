@@ -223,8 +223,7 @@
                         Height="34"
                         Padding="0"
                         VerticalAlignment="Bottom"
-                        AutomationProperties.Name="Adjuntar una imagen o un archivo"
-                        Click="OnAttach"
+                        AutomationProperties.Name="Adjuntar, recortar la pantalla o dictar"
                         Style="{StaticResource SubtleButtonStyle}">
                     <FontIcon FontSize="15" Glyph="&#xE723;" />
                 </Button>

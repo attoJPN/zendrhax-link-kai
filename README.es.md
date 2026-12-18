@@ -42,6 +42,12 @@ herramientas de tu PC.
   recordatorio, un disco lleno, un programa que falla, una descarga acabada.
 - Mantener el PC despierto mientras trabaja y mirar si estás en el PC antes
   de interrumpirte.
+- Leer lo que has copiado y dejarte un texto listo para pegar (portapapeles).
+- Cambiar el volumen y el brillo, bloquear la sesión y, si lo activas,
+  suspender, reiniciar o apagar el PC, también a una hora. Apagar y reiniciar
+  se preguntan siempre.
+- Colocar, minimizar, maximizar o cerrar ventanas por su nombre, sin ir a
+  base de clics. Cerrar es pedirlo: el programa puede preguntar si guardas.
 
 ## Hablar con Muse sin abrir la app
 
@@ -57,8 +63,31 @@ icono junto al reloj:
 - Los enlaces no se visitan solos: la vista previa sale si la pides.
 - Si Muse te escribe, la mascota te lo dice en un globo de cómic que se va solo.
   Tócalo para contestar.
+- Lo que escribes a Muse en otro sitio (el móvil, el chat de la app) también
+  se ve aquí, para que la conversación no quede a medias.
 - Todo queda también en tu chat de siempre. Un «sí» escrito ahí no aprueba
   permisos: esos salen en la ventana de la app.
+
+Con el teclado, desde cualquier programa (se eligen en Configuración):
+
+- **Abrir el chat rápido**: Ctrl + Alt + M de fábrica. Otra vez, lo cierra.
+- **Recortar la pantalla**: abre el recorte de Windows y deja la imagen en el
+  chat rápido, lista para tu pregunta. Viene apagado. La imagen queda también
+  en el portapapeles, como en cualquier recorte.
+- **Dictar con la voz**: abre el chat rápido con el dictado de Windows
+  (Win + H). Viene apagado. La voz la reconoce Windows con el servicio de
+  Microsoft, según tu configuración; la app no graba ni envía audio.
+
+El recorte y el dictado están también en el botón del clip del chat rápido.
+
+### Rutinas
+
+En **Rutinas** guardas con un nombre los encargos que le repites a Muse y los
+mandas con un clic, o solos a una hora cada día. La app escribe el encargo en
+el chat como si lo escribieras tú, así que los permisos son los de siempre.
+Una rutina con hora solo sale si la app está abierta (vale en la bandeja) y
+Muse está conectado a esa hora; si no, ese día se salta. Muse no puede crear
+ni cambiar rutinas.
 
 <p>
   <img src="media/capturas/13-mascota-globo.png" width="49%" alt="La mascota dice el mensaje de Muse en un globo con barra de tiempo">
@@ -82,6 +111,22 @@ LastPass, Authy y otros), las páginas de contraseñas de cualquier navegador
 contraseñas y el Administrador de credenciales de Windows están **bloqueados de
 fábrica** para todo: pantalla, archivos, comandos y MCP. Se puede quitar en la
 misma pestaña. En los comandos solo se lee su texto: frena, no es una garantía.
+
+En la misma pestaña, **Carpetas cerradas a Muse**: un interruptor para tus
+carpetas personales (Escritorio, Documentos, Descargas, Imágenes, Vídeos,
+Música y OneDrive), otro para las del sistema (Windows, Archivos de programa,
+ProgramData y las carpetas de otros usuarios) y una lista con las que tú
+elijas. Vienen apagados. Con una carpeta cerrada, Muse no puede leerla,
+buscar en ella ni cambiarla, aunque los archivos estén en «sin preguntar», y
+se rechazan los comandos y las herramientas MCP que la nombren. Solo tú lo
+cambias, desde la app.
+
+Hasta dónde llega: en los archivos y las búsquedas el cierre es exacto. En los
+comandos y en MCP se reconoce la carpeta por su ruta o su nombre, así que un
+comando rebuscado podría llegar sin nombrarla; y con el ratón y el teclado
+encendidos, Muse podría abrir un archivo de ahí desde otro programa. No es una
+barrera de Windows: Muse trabaja con tu misma cuenta. Si necesitas la máxima
+seguridad, deja los comandos y el ratón en «Preguntar».
 
 Para acciones directas, puedes autorizar hasta diez operaciones del mismo tipo
 en la misma ventana durante tres minutos. Activar un botón o marcar una
@@ -107,9 +152,10 @@ Pausar a Muse revoca el permiso.
   cuando no estás en el PC.
 - Actividad guarda qué se hizo, cuándo y con qué resultado, con buscador y
   filtros.
-- De fábrica, ejecutar comandos, leer o cambiar archivos y ver la pantalla
-  preguntan cada vez. Administrador, ratón y teclado, las aprobaciones por
-  chat y la vigilancia vienen desactivados.
+- De fábrica, ejecutar comandos, leer o cambiar archivos, ver la pantalla, el
+  portapapeles y los mandos del PC (volumen, brillo, bloquear) preguntan cada
+  vez. Administrador, ratón y teclado, suspender o apagar, las aprobaciones
+  por chat y la vigilancia vienen desactivados.
 
 <p>
   <img src="media/capturas/08-permiso-comando.png" width="49%" alt="Muse pide permiso para ejecutar un comando">

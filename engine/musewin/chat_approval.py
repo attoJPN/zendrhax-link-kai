@@ -128,8 +128,10 @@ class ChatMessage:
     reply_to: str
 
 
-def read(event: object, node_id: str) -> ChatMessage | None:
-    """Un mensaje del chat principal que cuenta aquí; None para todo lo demás."""
+def read(event: object, node_id: str, quiet: bool = False) -> ChatMessage | None:
+    """Un mensaje del chat principal que cuenta aquí; None para todo lo demás. ``quiet``: sin anotarlo (lo lee también
+    el chat rápido, y una vez en el registro basta)."""
+    note = log.debug if quiet else log.info
     row = _main_chat_row(event, "message.user", "user")
     if row is None:
         return None
@@ -155,12 +157,12 @@ def read(event: object, node_id: str) -> ChatMessage | None:
         return None
     # La marca de un aparato del SDK (la pone el servidor con lo que el aparato dice ser) no es la app.
     if app.casefold() in _GADGET_APPS or metadata.get("client_device_id") == node_id:
-        log.info("chat approval: a message marked as app %r is not the Muse app; ignored", app[:40])
+        note("chat approval: a message marked as app %r is not the Muse app; ignored", app[:40])
         return None
     if _OWNER_APPS and app not in _OWNER_APPS:
-        log.info("chat approval: a message from app %r, which is not a known Muse app; ignored", app[:40])
+        note("chat approval: a message from app %r, which is not a known Muse app; ignored", app[:40])
         return None
-    log.info("chat approval: message from app %r", app[:40])
+    note("chat approval: message from app %r", app[:40])
     return ChatMessage("owner", found.text, at_ms, found.message_id, found.reply_to)
 
 

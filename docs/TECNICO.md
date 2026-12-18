@@ -884,6 +884,108 @@ junto al reloj) para escribirle a Muse sin abrir la app.
   otro sitio.
 - Es una ventana de la app: Muse no puede pulsarla ni escribir en ella, y se
   quita mientras usa la pantalla.
+- **Lo que el dueño escribe en otro sitio** (el móvil, el chat de la app) también
+  sale (`quick_chat.OwnerLines`, evento `owner_said`): se toma del `message.user`
+  del chat principal y se quita lo que el propio globo mandó, para no repetirlo.
+- **Recortar la pantalla** (`QuickChatWindow.Snip`). Abre el recorte de Windows
+  (`ms-screenclip:`), esconde el globo y espera una imagen nueva en el
+  portapapeles (por su número de secuencia); la adjunta como cualquier imagen
+  pegada y el globo vuelve. Si el recorte se cierra sin recortar, vuelve igual.
+  La imagen se queda en el portapapeles: lo hace Windows, no la app.
+- **Dictar** (`QuickChatWindow.Dictate`). Pone el foco en la caja y pulsa Win+H
+  con `SendInput`. La voz la reconoce Windows, con el servicio de Microsoft que
+  el dueño tenga configurado: la app ni graba ni manda audio.
+
+### Atajos de teclado (`HotKeys.cs`, `TrayIcon.cs`)
+
+Tres atajos que valen desde cualquier programa, elegidos en Configuración de una
+lista corta de combinaciones con dos teclas de control: abrir el chat rápido
+(`quick_key`, de fábrica `ctrl+alt+m`), recortar la pantalla (`snip_key`) y dictar
+(`voice_key`), estos dos apagados. Se guardan en `app-settings.json`.
+
+- Se registran con `RegisterHotKey` en la ventana oculta del icono de la bandeja,
+  que recibe `WM_HOTKEY`. Si otro programa ya tiene la combinación, o está
+  elegida dos veces, Configuración lo dice.
+- El del chat lo abre y lo cierra; con la app delante abre el chat entero. El
+  recorte y el dictado van siempre al globo.
+- Muse podría pulsar un atajo con el teclado, pero lo que abre es una ventana de
+  la app, y en ella no puede escribir ni pulsar.
+
+### Rutinas (`Routines.cs`, `RoutinesView.xaml`)
+
+Encargos del dueño guardados con nombre: hasta 30, de 4000 caracteres, con una
+hora «HH:mm» opcional.
+
+- Están en `routines.json`, en la carpeta de datos de la app. Los comandos de
+  archivos de Muse rechazan esa carpeta y un comando que la nombre se pregunta
+  siempre (`own_files.py`), para que no se deje encargos a sí mismo. El motor no
+  sabe nada de ellas.
+- Mandar una es escribir su texto en el chat con `chat_send`, igual que desde el
+  chat rápido. Los permisos de lo que Muse haga después son los de siempre.
+- La que sale sola a su hora va con `auto`: el dueño puede no estar, así que ni
+  se le dice a Muse que escribe desde este PC ni se llevan los permisos a la
+  ventana del PC. La que se manda con «Mandar ahora» cuenta como escrita aquí.
+- Con hora, un reloj de la app mira cada 30 segundos; la manda si ya es su hora,
+  no han pasado 10 minutos y hoy no se ha mandado (`last_run`). Sin conexión no
+  cuenta como mandada y se reintenta dentro de esos 10 minutos. Con la app
+  cerrada, ese día se salta.
+
+### El portapapeles, los mandos del PC y las ventanas (`clipboard.py`, `pc_controls.py`, `window_arrange.py`)
+
+| Comando | Permiso | Qué hace |
+|---|---|---|
+| `clipboard.read` | `pc.clipboard` | El texto copiado (hasta 100 000 caracteres) o las rutas de los archivos copiados (hasta 50). De una imagen solo dice que la hay |
+| `clipboard.write` | `pc.clipboard` | Deja un texto listo para pegar. La ventana de permiso enseña el texto |
+| `pc.volume` | `pc.controls` | Ver o cambiar el volumen (0 a 100) y silenciar |
+| `pc.brightness` | `pc.controls` | Ver o cambiar el brillo, de todas las pantallas o de una. Portátiles (WMI) y monitores que lo aceptan por el cable (DDC/CI) |
+| `pc.lock` | `pc.controls` | Bloquear la sesión, como Win+L |
+| `pc.power` | `pc.power` | Suspender, apagar o reiniciar, ahora o en unos minutos, o anular un apagado en marcha |
+| `screen.windows` | como `screen.capture` | La lista de ventanas: programa, título, pantalla y estado |
+| `screen.arrange` | como `screen.input` | Traer delante, minimizar, maximizar, restaurar, cerrar, poner en una mitad o pasar a otra pantalla |
+
+- `pc.clipboard` y `pc.controls` vienen en «Preguntar». `pc.power` viene apagado y
+  solo tiene «Bloquear» y «Preguntar»: nunca va sin preguntar.
+- **Lo que no se lee del portapapeles:** lo que copió un gestor de contraseñas o
+  una app excluida, y lo marcado como privado por quien lo copió.
+- El texto del portapapeles no se escribe en el registro ni en Actividad: solo
+  cuántos caracteres eran.
+- **Ventanas.** Se eligen por título o programa. Valen las mismas defensas que
+  para el ratón y el teclado (`desktop_input._guard`): no se tocan las ventanas
+  de la app, las de apps excluidas o gestores de contraseñas, las de seguridad
+  ni las de un programa con más privilegios. Cerrar es mandar `WM_CLOSE`: el
+  programa puede preguntar si se guarda.
+
+### Carpetas cerradas a Muse (`folder_lock.py`)
+
+En Permisos → Apps excluidas. Tres cosas, todas apagadas de fábrica y que solo
+cambia el dueño desde la app:
+
+- `lock.personal`: Escritorio, Documentos, Descargas, Imágenes, Vídeos, Música y
+  OneDrive, estén donde estén (carpetas conocidas de Windows).
+- `lock.system`: Windows, Archivos de programa, ProgramData y los perfiles de los
+  demás usuarios.
+- `folder.<ruta>`: las carpetas que el dueño elige, hasta 60. No se acepta una
+  que contenga lo que la app necesita para funcionar (la unidad entera, la
+  carpeta del usuario, la de la app o la de sus datos).
+
+Qué cubre:
+
+| Vía | Cómo |
+|---|---|
+| `file.*` | La ruta ya resuelta (enlaces y nombres cortos incluidos) se compara con las carpetas cerradas. Exacto |
+| Búsquedas (`file.glob`, `file.grep`) | No entran en una carpeta cerrada aunque se busque desde más arriba |
+| `system.run`, `system.admin` | Se rechaza si la carpeta de trabajo, el texto del comando o un acceso directo la nombran: ruta completa, `%VARIABLE%`, `$env:`, `~`, nombre suelto desde la carpeta de trabajo, o las formas de pedirle la carpeta a Windows (`GetFolderPath`, `shell:`) |
+| MCP | Se rechaza la llamada cuyos argumentos la nombran |
+| Pantalla | Una ventana del Explorador que enseña una carpeta cerrada cuenta como app excluida: no se lee, no se fotografía y no se usa |
+| `clipboard.write`, texto que Muse teclea | Se rechaza si nombra la carpeta |
+
+**Lo que no es.** No es una barrera de Windows. Se probó ponerla (un token
+restringido con una marca propia y una regla de denegación en la carpeta) y no
+aguanta mientras los comandos corran con la cuenta del dueño: el propio comando
+puede quitar la regla, o pedirle el archivo al Explorador, a una tarea
+programada o a WMI. Un cierre sin huecos pide que los comandos de Muse corran
+con otra cuenta de Windows; no está hecho. Hoy, en comandos, MCP y pantalla el
+cierre frena, no garantiza, y así lo dice la app.
 
 ### La salida larga de un comando (`long_output.py`)
 
@@ -1294,18 +1396,21 @@ menú de la bandeja no tiene prueba automática.
 ### La página Permisos, por secciones
 
 Arriba va **Perfil** y, al final de la página, **Pausar a Muse**, que también está
-en la barra de título de la ventana. En medio, cuatro pestañas, para que cada cosa
+en la barra de título de la ventana. En medio, las pestañas, para que cada cosa
 se busque en su sitio y no en una lista larga:
 
 | Pestaña | Qué tiene |
 |---|---|
 | Qué puede hacer | «Bloquear», «Preguntar» o «Permitir» por tipo de acción: comandos, administrador, ver la pantalla, ratón y teclado, leer y escribir archivos, estado del PC |
 | Desde el chat | Responder a los permisos desde el chat, y si eso vale también para administrador |
+| Servidores MCP | Los servidores MCP del dueño, cada uno con su interruptor |
+| Apps excluidas | Las apps que Muse no puede tocar, los gestores de contraseñas y las carpetas cerradas (`folder_lock.py`) |
 | Terminales (n) | Las terminales que Muse dejó abiertas: verlas, escribir en ellas o cerrarlas. También tiene su entrada en el menú |
 | Ya aceptado (n) | Lo que se marcó con «No volver a preguntarme por esto mismo», para quitarlo |
 
 Las dos últimas dicen en su nombre cuántas cosas hay, para no tener que entrar
-a mirar.
+a mirar. Con la ventana estrecha, la fila de pestañas se desliza de lado (rueda
+del ratón o arrastre) y la elegida se pone a la vista.
 
 ### Perfiles de permisos (`profiles.py`, `Profiles.cs`)
 

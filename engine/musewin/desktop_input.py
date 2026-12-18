@@ -30,7 +30,7 @@ from ctypes import wintypes
 from dataclasses import dataclass, replace
 from typing import Callable, NamedTuple
 
-from musewin import clipboard, press_brake, screen, vaults
+from musewin import clipboard, folder_lock, press_brake, screen, vaults
 
 log = logging.getLogger(__name__)
 
@@ -182,7 +182,10 @@ def blocked(info: WindowInfo) -> bool:
         process = (info.process or "").lower()
         if vaults.is_app(process) or (process in vaults.BROWSERS and vault_page(info)):
             return True
-    return bool(names) and (not info.process or info.process.lower() in names)
+    if names and (not info.process or info.process.lower() in names):
+        return True
+    # El Explorador enseñando una carpeta que el dueño le cerró a Muse.
+    return (info.process or "").lower() == "explorer.exe" and folder_lock.explorer_title(info.title)
 
 
 def blocked_name(process: str) -> bool:
@@ -193,7 +196,7 @@ def blocked_name(process: str) -> bool:
 
 def guarding() -> bool:
     """Si hay algo que vigilar al mover el ratón o escribir: exclusiones del dueño o el bloqueo de fábrica."""
-    return bool(blocked_apps()) or vaults.on()
+    return bool(blocked_apps()) or vaults.on() or folder_lock.active()
 
 
 def whole_screen_blocked(desktop: "Desktop | None" = None) -> bool:
@@ -201,14 +204,17 @@ def whole_screen_blocked(desktop: "Desktop | None" = None) -> bool:
     de contraseñas abierto."""
     if blocked_apps():
         return True
-    if not vaults.on():
+    if not vaults.on() and not folder_lock.active():
         return False
     desktop = desktop or Desktop()
     try:
         for handle in desktop.open_windows():
             info = desktop.info(handle)
-            if vaults.is_app(info.process) or ((info.process or "").lower() in vaults.BROWSERS and vault_page(info)):
+            process = (info.process or "").lower()
+            if vaults.on() and (vaults.is_app(process) or (process in vaults.BROWSERS and vault_page(info))):
                 return True
+            if process == "explorer.exe" and folder_lock.explorer_title(info.title):
+                return True     # el Explorador, con una carpeta que el dueño le cerró a Muse
         return False
     except Exception:
         return True     # si no se puede mirar, no se arriesga

@@ -42,6 +42,12 @@ tools of your PC.
   that keeps crashing, a finished download.
 - Keep the PC awake while it works, and check whether you are at the PC
   before interrupting you.
+- Read what you copied and leave you a text ready to paste (clipboard).
+- Change the volume and brightness, lock the session and, if you turn it on,
+  sleep, restart or shut down the PC, also at a set time. Shutting down and
+  restarting always ask.
+- Place, minimize, maximize or close windows by name, without clicking
+  around. Closing is a request: the program may ask whether to save.
 
 ## Talk to Muse without opening the app
 
@@ -57,8 +63,32 @@ click opens a **quick chat**, which is also in the tray icon's menu:
 - Links are not visited by themselves: the preview shows when you ask for it.
 - When Muse writes to you, the mascot says it in a comic-style bubble that goes
   away by itself. Click it to reply.
+- What you write to Muse elsewhere (your phone, the app's chat) shows here
+  too, so the conversation is never left half-told.
 - Everything also stays in your usual chat. A "yes" typed there does not approve
   permissions: those are asked in the app's window.
+
+With the keyboard, from any program (you choose them in Settings):
+
+- **Open the quick chat**: Ctrl + Alt + M out of the box. Again, it closes.
+- **Snip the screen**: opens the Windows screen snip and leaves the picture in
+  the quick chat, ready for your question. Off by default. The picture also
+  stays in the clipboard, as with any snip.
+- **Dictate with your voice**: opens the quick chat with Windows voice typing
+  (Win + H). Off by default. Your voice is recognized by Windows through
+  Microsoft's service, according to your settings; the app does not record or
+  send audio.
+
+Snip and dictation are also in the quick chat's clip button.
+
+### Routines
+
+In **Routines** you save, with a name, the requests you repeat to Muse and
+send them with one click, or by themselves at a set time every day. The app
+types the request in the chat as if you wrote it, so permissions are the usual
+ones. A routine with a time only goes out if the app is open (the tray counts)
+and Muse is connected at that time; otherwise that day is skipped. Muse cannot
+create or change routines.
 
 <p>
   <img src="media/screenshots/13-mascot-bubble.png" width="49%" alt="The mascot says Muse's message in a bubble with a time bar">
@@ -83,6 +113,21 @@ Credential Manager are **blocked by default** for everything: screen, files,
 commands and MCP. You can lift it in the same tab. For commands only their
 text is checked: it is a brake, not a guarantee.
 
+In the same tab, **Folders closed to Muse**: one switch for your personal
+folders (Desktop, Documents, Downloads, Pictures, Videos, Music and OneDrive),
+another for the system ones (Windows, Program Files, ProgramData and other
+users' folders) and a list with the ones you choose. They are off by default.
+With a folder closed, Muse cannot read it, search in it or change it, even
+with files set to "without asking", and commands and MCP tools that name it
+are refused. Only you change this, from the app.
+
+How far it goes: for files and searches the lock is exact. In commands and MCP
+the folder is recognized by its path or name, so a convoluted command could
+reach it without naming it; and with mouse and keyboard on, Muse could open a
+file from there in another program. It is not a Windows barrier: Muse works
+with your own account. If you need maximum safety, leave commands and the
+mouse on "Ask".
+
 For direct actions you can authorize up to ten operations of the same kind
 in the same window for three minutes. Activating a button or ticking a box
 covers only that same control; selecting, expanding or collapsing covers any
@@ -104,9 +149,10 @@ chat. Pausing Muse revokes the grant.
   words. You can also answer from the chat when you are away from the PC.
 - Activity keeps what was done, when and with what result, with search and
   filters.
-- Out of the box, running commands, reading or changing files and seeing the
-  screen ask every time. Administrator, mouse and keyboard, approvals from the
-  chat and monitoring are off.
+- Out of the box, running commands, reading or changing files, seeing the
+  screen, the clipboard and the PC controls (volume, brightness, lock) ask
+  every time. Administrator, mouse and keyboard, sleep or shutdown, approvals
+  from the chat and monitoring are off.
 
 <p>
   <img src="media/screenshots/08-ask-command.png" width="49%" alt="Muse asks to run a command">

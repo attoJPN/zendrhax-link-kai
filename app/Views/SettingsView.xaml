@@ -85,6 +85,37 @@
                                   Toggled="OnMascotToggled" />
                 </StackPanel>
             </controls:SettingCard>
+            <controls:SettingCard Description="Una combinación de teclas que abre el chat rápido desde cualquier programa, y lo cierra si ya está abierto."
+                                  Glyph="&#xE765;"
+                                  Header="Abrir el chat rápido con el teclado">
+                <ComboBox x:Name="QuickKeyBox"
+                          MinWidth="190"
+                          AutomationProperties.Name="Abrir el chat rápido con el teclado"
+                          SelectionChanged="OnHotKeyChosen"
+                          Tag="quick" />
+            </controls:SettingCard>
+            <controls:SettingCard Description="Abre el recorte de pantalla de Windows y deja la imagen en el chat rápido, lista para que escribas tu pregunta."
+                                  Glyph="&#xE8C6;"
+                                  Header="Recortar la pantalla para preguntarle a Muse">
+                <ComboBox x:Name="SnipKeyBox"
+                          MinWidth="190"
+                          AutomationProperties.Name="Recortar la pantalla para preguntarle a Muse"
+                          SelectionChanged="OnHotKeyChosen"
+                          Tag="snip" />
+            </controls:SettingCard>
+            <controls:SettingCard Description="Abre el chat rápido con el dictado por voz de Windows (Win+H). La voz la reconoce Windows con el servicio de Microsoft, según tu configuración; esta app no graba ni envía el audio."
+                                  Glyph="&#xE720;"
+                                  Header="Dictarle a Muse con la voz">
+                <ComboBox x:Name="VoiceKeyBox"
+                          MinWidth="190"
+                          AutomationProperties.Name="Dictarle a Muse con la voz"
+                          SelectionChanged="OnHotKeyChosen"
+                          Tag="voice" />
+            </controls:SettingCard>
+            <InfoBar x:Name="HotKeyBar"
+                     IsClosable="False"
+                     IsOpen="False"
+                     Severity="Warning" />
             <controls:SettingCard Description="El idioma de esta app. El chat de Muse tiene el suyo."
                                   Glyph="&#xF2B7;"
                                   Header="Idioma">

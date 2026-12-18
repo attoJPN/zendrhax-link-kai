@@ -37,6 +37,7 @@ public sealed partial class QuickChatWindow : Window
         {
             ToolTipService.SetToolTip(button, Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
         }
+        AttachButton.Flyout = More();
         ExtendsContentIntoTitleBar = true;
         AppSettings.ApplyTheme(this);
         var presenter = OverlappedPresenter.Create();

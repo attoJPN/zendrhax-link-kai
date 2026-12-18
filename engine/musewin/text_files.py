@@ -36,7 +36,7 @@ import time
 import tempfile
 from pathlib import Path
 
-from musewin import exclusions, own_files, vaults
+from musewin import exclusions, folder_lock, own_files, vaults
 
 # Lo pone el servicio: las carpetas de los proyectos que el dueño cerró a Muse (``project_access``).
 closed = lambda: ()     # noqa: E731
@@ -234,7 +234,8 @@ def _walk(folder: str, pattern: str, deadline: float):
     home = os.path.normcase(str(Path.home()))
     # La carpeta de la propia app, los proyectos cerrados y los gestores de contraseñas: ni se entra.
     shut = {*own_files.shut(), *closed(), *(vaults.shut() if vaults.on() else ()),
-            *exclusions.shut(_excluded())}     # y las de las apps que el dueño excluyó
+            *exclusions.shut(_excluded()),     # y las de las apps que el dueño excluyó
+            *folder_lock.shut()}               # y las carpetas que el dueño le cerró
     shut = {own_files._plain(entry) for entry in shut}
     # Desde la ruta real: con \\\\?\\, una unidad de subst o PROGRA~1, las carpetas no se reconocerían.
     folder = own_files.canonical(folder)

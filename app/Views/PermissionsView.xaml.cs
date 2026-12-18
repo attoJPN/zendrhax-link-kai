@@ -22,7 +22,7 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, BrakeCard, PressCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
+        _cards = [RunCard, BrakeCard, PressCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, ClipboardCard, ControlsCard, PowerCard, HealthCard, PersonalLockCard, SystemLockCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
@@ -67,6 +67,7 @@ public sealed partial class PermissionsView : UserControl
             card.Show(McpMode(card.Command));
         }
         ShowExclusions();
+        ShowFolders();
         ShowRisk();
         ShowAvailability();
     }
@@ -135,6 +136,71 @@ public sealed partial class PermissionsView : UserControl
         ExcludedTab.Text = excluded.Count > 0 ? Loc.T("Apps excluidas ({0})", excluded.Count) : Loc.T("Apps excluidas");
     }
 
+    private IEnumerable<string> ClosedFolders() => _engine.Permissions
+        .Where(pair => pair.Key.StartsWith("folder.", StringComparison.Ordinal) && pair.Value == "deny")
+        .Select(pair => pair.Key[7..]);
+
+    private bool _pickingFolder;
+
+    private async void OnExcludeFolder(object sender, RoutedEventArgs args)
+    {
+        if (!_engine.CanChangePermissions || _pickingFolder) return;
+        _pickingFolder = true;
+        FolderBar.IsOpen = false;
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FolderPicker { SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.ComputerFolder };
+            picker.FileTypeFilter.Add("*");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, Microsoft.UI.Win32Interop.GetWindowFromWindowId(XamlRoot.ContentIslandEnvironment.AppWindowId));
+            var folder = await picker.PickSingleFolderAsync();
+            var path = folder?.Path?.TrimEnd('\\', '/') ?? "";
+            if (path.Length == 0 || !_engine.CanChangePermissions) return;
+            if (PcTools.TooWide(path))
+            {
+                FolderBar.Message = Loc.T("Esa carpeta no se puede cerrar: lleva dentro cosas que la app, Muse o Windows necesitan para funcionar. Elige una carpeta más concreta.");
+                FolderBar.IsOpen = true;
+                return;
+            }
+            // El motor la comprueba otra vez antes de guardarla.
+            _engine.SetPermission("folder." + path.ToLowerInvariant(), "deny");
+        }
+        finally
+        {
+            _pickingFolder = false;
+        }
+    }
+
+    private void ShowFolders()
+    {
+        FolderExclusions.Children.Clear();
+        var closed = ClosedFolders().OrderBy(path => path, StringComparer.CurrentCultureIgnoreCase).ToList();
+        foreach (var path in closed)
+        {
+            var row = new Grid
+            {
+                ColumnSpacing = 12,
+                Padding = new Thickness(16, 12, 16, 12),
+                CornerRadius = new CornerRadius(6),
+                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+            };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(new TextBlock { Text = System.IO.Path.GetFileName(path), TextWrapping = TextWrapping.Wrap });
+            text.Children.Add(new TextBlock { Text = path, Opacity = .72, TextWrapping = TextWrapping.Wrap,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
+            row.Children.Add(text);
+            var key = "folder." + path;
+            var remove = new Button { Content = Loc.T("Quitar exclusión") };
+            remove.Click += (_, _) => _engine.SetPermission(key, "allow");
+            Grid.SetColumn(remove, 1);
+            row.Children.Add(remove);
+            FolderExclusions.Children.Add(row);
+        }
+        if (closed.Count == 0)
+            FolderExclusions.Children.Add(new TextBlock { Text = Loc.T("Ninguna carpeta excluida"), Opacity = .72 });
+    }
+
     private void ShowAvailability()
     {
         // Los permisos los guarda el motor: sin él, los selectores no harían nada.
@@ -144,6 +210,7 @@ public sealed partial class PermissionsView : UserControl
             card.SetEnabled(ready);
         }
         ExcludeButton.IsEnabled = ready;
+        ExcludeFolderButton.IsEnabled = ready;
         foreach (var row in Exclusions.Children.OfType<Grid>())
             foreach (var button in row.Children.OfType<Button>()) button.IsEnabled = ready;
         AddMcpButton.IsEnabled = ready;
@@ -292,6 +359,17 @@ public sealed partial class PermissionsView : UserControl
         ExcludedPanel.Visibility = chosen == ExcludedTab ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = chosen == SessionsTab ? Visibility.Visible : Visibility.Collapsed;
         RulesPanel.Visibility = chosen == RulesTab ? Visibility.Visible : Visibility.Collapsed;
+        // En una ventana estrecha la pestaña elegida puede quedar a medias: se trae entera a la vista.
+        chosen?.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = true });
+    }
+
+    /// <summary>Sobre la fila de pestañas, si no caben todas, la rueda del ratón la mueve de lado.</summary>
+    private void OnSectionsWheel(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+    {
+        if (SectionsScroll.ScrollableWidth <= 0) return;      // caben: la rueda sigue moviendo la página
+        var turned = args.GetCurrentPoint(SectionsScroll).Properties.MouseWheelDelta;
+        SectionsScroll.ChangeView(SectionsScroll.HorizontalOffset - turned, null, null);
+        args.Handled = true;
     }
 
     private void OnViewSession(object sender, RoutedEventArgs e)
@@ -314,7 +392,7 @@ public sealed partial class PermissionsView : UserControl
     {
         var confirmed = mode switch
         {
-            "ask" when card.AlwaysAsks => await ConfirmAdministrator(),
+            "ask" when card.Command == "system.admin" => await ConfirmAdministrator(),
             "ask" when card.Command == "screen.input" && Saved(card) == "deny" => await ConfirmInput(),
             "deny" when card.Command == "system.brake" => await ConfirmBrakeOff(),
             "deny" when card.Command == "screen.brake" => await ConfirmPressBrakeOff(),
@@ -531,6 +609,11 @@ public sealed partial class PermissionsView : UserControl
                 "Muse podrá hacer clic y escribir en tus programas sin que lo veas antes, como si fueras tú. " +
                 "Podrás pararlo moviendo el ratón.") + "\n\n" + PermissionProfiles.InputRisk(),
             "file.write" => Loc.T("Muse podrá crear y cambiar cualquier archivo tuyo sin que lo veas antes."),
+            "pc.clipboard" => Loc.T(
+                "Muse podrá leer lo que tengas copiado en cualquier momento, sin avisarte antes, y cambiarlo por un texto suyo. " +
+                "Lo que copies puede ser privado."),
+            "pc.controls" => Loc.T(
+                "Muse podrá cambiar el volumen y el brillo y bloquear tu sesión sin avisarte antes."),
             _ => Loc.T("Muse podrá leer cualquier archivo tuyo sin que lo veas antes."),
         };
         var dialog = new ContentDialog

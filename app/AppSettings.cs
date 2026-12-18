@@ -19,6 +19,7 @@ public static class AppSettings
     private static bool _mascot;
     private static string _mascotSize = "medium";
     private static int? _mascotLeft, _mascotTop;
+    private static string _quickKey = "ctrl+alt+m", _snipKey = "", _voiceKey = "";
 
     /// <summary>Lo que Windows ejecuta al iniciar sesión: la app, directa a la bandeja.</summary>
     private static string StartupCommand => $"\"{Environment.ProcessPath}\" --tray";
@@ -72,6 +73,15 @@ public static class AppSettings
                 saved.TryGetProperty("mascot_top", out var top) && top.ValueKind == JsonValueKind.Number && top.TryGetInt32(out var y))
             {
                 (_mascotLeft, _mascotTop) = (x, y);
+            }
+            foreach (var (name, put) in new (string, Action<string>)[] { ("quick_key", value => _quickKey = value),
+                         ("snip_key", value => _snipKey = value), ("voice_key", value => _voiceKey = value) })
+            {
+                if (saved.TryGetProperty(name, out var keys) && keys.ValueKind == JsonValueKind.String
+                    && (keys.GetString() is "" || HotKeys.Parse(keys.GetString()) is not null))
+                {
+                    put(keys.GetString()!);
+                }
             }
         }
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
@@ -226,6 +236,25 @@ public static class AppSettings
 
     public static event Action? MascotChanged;
 
+    /// <summary>El atajo que abre el chat rápido desde cualquier programa; vacío es apagado.</summary>
+    public static string QuickKey { get => _quickKey; set => SetKey(ref _quickKey, value); }
+
+    /// <summary>El que recorta un trozo de pantalla para preguntarle a Muse por él.</summary>
+    public static string SnipKey { get => _snipKey; set => SetKey(ref _snipKey, value); }
+
+    /// <summary>El que abre el chat rápido ya dictando con la voz.</summary>
+    public static string VoiceKey { get => _voiceKey; set => SetKey(ref _voiceKey, value); }
+
+    public static event Action? HotKeysChanged;
+
+    private static void SetKey(ref string held, string value)
+    {
+        if (value.Length > 0 && HotKeys.Parse(value) is null) return;
+        held = value;
+        Save();
+        HotKeysChanged?.Invoke();
+    }
+
     /// <summary>Dónde la dejó el dueño; null si nunca la movió.</summary>
     public static (int? Left, int? Top) MascotPlace
     {
@@ -246,6 +275,7 @@ public static class AppSettings
                 keep_in_tray = _keepInTray, notify_messages = _notifyMessages, language = _language, theme = _theme,
                 check_updates = _checkUpdates, notified_version = _notifiedVersion,
                 mascot = _mascot, mascot_size = _mascotSize, mascot_left = _mascotLeft, mascot_top = _mascotTop,
+                quick_key = _quickKey, snip_key = _snipKey, voice_key = _voiceKey,
             }));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

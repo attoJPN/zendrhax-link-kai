@@ -19,6 +19,118 @@ public sealed partial class QuickChatWindow
 
     // --- Adjuntar ---
 
+    /// <summary>Lo que ofrece el botón de adjuntar: un archivo, un recorte de la pantalla o dictar con la voz.</summary>
+    private MenuFlyout More()
+    {
+        var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedLeft };
+        foreach (var (text, glyph, run) in new (string, string, Action)[]
+                 {
+                     (Loc.T("Adjuntar una imagen o un archivo"), "\uE723", () => OnAttach(this, new RoutedEventArgs())),
+                     (Loc.T("Recortar un trozo de la pantalla"), "\uE8C6", Snip),
+                     (Loc.T("Dictar con la voz"), "\uE720", Dictate),
+                 })
+        {
+            var item = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph } };
+            item.Click += (_, _) => run();
+            menu.Items.Add(item);
+        }
+        return menu;
+    }
+
+    private bool _snipping;
+
+    /// <summary>
+    /// Abre el recorte de pantalla de Windows y deja la imagen adjunta, lista para escribir la pregunta. El globo se
+    /// esconde mientras tanto, para no salir en el recorte. La imagen queda también en el portapapeles, como siempre.
+    /// </summary>
+    public async void Snip()
+    {
+        if (_snipping)
+        {
+            return;
+        }
+        _snipping = true;
+        var mascot = _mascot;
+        try
+        {
+            var before = Win32.GetClipboardSequenceNumber();
+            Hide();
+            if (!await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-screenclip:")))
+            {
+                StatusLine.Text = Loc.T("Windows no pudo abrir el recorte de pantalla.");
+                return;
+            }
+            var (seen, gone) = (false, 0);
+            for (var tick = 0; tick < 450; tick++)          // hasta minuto y medio
+            {
+                await Task.Delay(200);
+                var now = Win32.GetClipboardSequenceNumber();
+                if (now != before)
+                {
+                    before = now;
+                    await Task.Delay(150);              // Windows termina de dejar la imagen
+                    var held = Clipboard.GetContent();
+                    if (held.Contains(StandardDataFormats.Bitmap))
+                    {
+                        await TakeAsync(held);
+                        break;
+                    }
+                }
+                var clipping = Clipping();
+                seen |= clipping;
+                gone = clipping ? 0 : gone + 1;
+                if ((seen && gone > 10) || (!seen && tick > 25))
+                {
+                    break;      // se cerró sin recortar, o no llegó a abrirse
+                }
+            }
+        }
+        catch (Exception problem)
+        {
+            NotAttached(problem);
+        }
+        finally
+        {
+            _snipping = false;
+            if (!_closeForReal)
+            {
+                Open(mascot);
+            }
+        }
+    }
+
+    /// <summary>Si lo que el dueño tiene delante es el recorte de pantalla de Windows.</summary>
+    private static bool Clipping()
+    {
+        try
+        {
+            Win32.GetWindowThreadProcessId(Win32.GetForegroundWindow(), out var process);
+            using var front = System.Diagnostics.Process.GetProcessById((int)process);
+            return front.ProcessName.ToLowerInvariant() is "screenclippinghost" or "snippingtool" or "screensketch";
+        }
+        catch (Exception problem) when (problem is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Abre el dictado por voz de Windows (Win+H) sobre la caja de texto. La voz la reconoce Windows, con el servicio
+    /// de Microsoft que tenga configurado el dueño: esta app ni graba ni manda el audio.
+    /// </summary>
+    public async void Dictate()
+    {
+        InputBox.Focus(FocusState.Programmatic);
+        // Si se llegó aquí con un atajo, sus teclas siguen pulsadas un instante: se espera a que se suelten.
+        for (var tick = 0; tick < 30 && new[] { 0x11, 0x12, 0x10, 0x5B, 0x5C }.Any(key => Win32.GetAsyncKeyState(key) < 0); tick++)
+        {
+            await Task.Delay(50);
+        }
+        await Task.Delay(120);
+        InputBox.Focus(FocusState.Programmatic);
+        Win32.Press(0x5B, 0x48);        // Win+H
+    }
+
     private async void OnAttach(object sender, RoutedEventArgs e)
     {
         try

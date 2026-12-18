@@ -28,6 +28,18 @@ internal sealed class TrayIcon : IDisposable
     /// <summary>Clic en un aviso de <see cref="Notify"/>.</summary>
     public event Action? NotificationClicked;
 
+    /// <summary>El dueño pulsó uno de los atajos de teclado (<see cref="HotKeys"/>): cuál.</summary>
+    public event Action<int>? HotKeyPressed;
+
+    /// <summary>Pone (o quita, con una combinación vacía) un atajo que vale desde cualquier programa.
+    /// False si Windows no lo deja: otro programa ya usa esa combinación.</summary>
+    public bool SetHotKey(int id, string keys)
+    {
+        if (_disposed) return false;
+        Win32.UnregisterHotKey(_window, id);
+        return HotKeys.Parse(keys) is not var (modifiers, key) || Win32.RegisterHotKey(_window, id, modifiers | Win32.MOD_NOREPEAT, key);
+    }
+
     public TrayIcon(string iconPath, string tooltip)
     {
         _procedure = WindowProcedure;
@@ -133,6 +145,11 @@ internal sealed class TrayIcon : IDisposable
             }
             return IntPtr.Zero;
         }
+        if (message == Win32.WM_HOTKEY)
+        {
+            HotKeyPressed?.Invoke((int)wParam);
+            return IntPtr.Zero;
+        }
         if (message == _taskbarCreated && !_disposed)
         {
             Win32.Shell_NotifyIconW(Win32.NIM_ADD, ref _data);
@@ -149,6 +166,7 @@ internal sealed class TrayIcon : IDisposable
             return;
         }
         _disposed = true;
+        foreach (var id in new[] { HotKeys.Quick, HotKeys.Snip, HotKeys.Voice }) Win32.UnregisterHotKey(_window, id);
         Win32.Shell_NotifyIconW(Win32.NIM_DELETE, ref _data);
         Win32.DestroyWindow(_window);
         if (_icon != IntPtr.Zero)

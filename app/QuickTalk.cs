@@ -129,6 +129,22 @@ public sealed partial class QuickTalk
         return line;
     }
 
+    /// <summary>Lo que el dueño escribió en otro sitio (el chat completo, la web, el móvil): se ve aquí también, una vez.</summary>
+    public TalkLine? Wrote(string id, string text)
+    {
+        if (text.Trim().Length == 0 || Lines.Any(line => line.Mine && line.Id == id))
+        {
+            return null;
+        }
+        foreach (var asked in Lines)
+        {
+            asked.Options = [];
+        }
+        var line = new TalkLine(true, id) { Text = text.Trim() };
+        Add(line);
+        return line;
+    }
+
     /// <summary>Los nombres de unos archivos, sin su carpeta.</summary>
     public static string Names(IReadOnlyList<string> files) =>
         string.Join(", ", files.Select(file => Path.GetFileName(file.TrimEnd('\\')) is { Length: > 0 } name ? name : file));

@@ -181,6 +181,11 @@
                         <FontIcon Glyph="&#xE7B3;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="RoutinesItem" Content="Rutinas" Tag="routines">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE823;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItemHeader Style="{StaticResource MenuSection}">
                     <TextBlock x:Name="SystemHeader" Text="Sistema">
                         <TextBlock.OpacityTransition>
@@ -265,6 +270,7 @@
                 <views:PermissionsView x:Name="PermissionsPage" Visibility="Collapsed" />
                 <views:ProjectsView x:Name="ProjectsPage" Visibility="Collapsed" />
                 <views:WatchView x:Name="WatchPage" Visibility="Collapsed" />
+                <views:RoutinesView x:Name="RoutinesPage" Visibility="Collapsed" />
                 <views:DiagnosisView x:Name="DiagnosisPage" Visibility="Collapsed" />
                 <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
                 <!-- Tapa la página nueva y se desvanece. Atenuar la página misma deja el chat en negro un instante. -->

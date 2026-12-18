@@ -158,6 +158,86 @@ _CHANGED_HINT = "Ya le dejaste leer este archivo, pero ha cambiado desde entonce
 _NETWORK_HINT = ("Al conectar, Windows entra con tu usuario y le manda a ese equipo una huella de tu contraseña. "
                  "Permítelo solo si es un equipo tuyo o de confianza")
 # El freno (``brake``): por qué este comando se pregunta aunque los comandos estén en «sin preguntar».
+_CLIP_READ_HINT = "Verá lo que tengas copiado en este momento, sea lo que sea. Lo que copia un gestor de contraseñas no se lee"
+_CLIP_WRITE_HINT = "Sustituye lo que tengas copiado ahora"
+_LOCK_HINT = "No se cierra nada. Para volver hace falta tu contraseña o tu PIN"
+_POWER_HINT = "Se cerrará lo que tengas abierto. Lo que no esté guardado se puede perder"
+_SLEEP_HINT = "Muse se desconecta hasta que el PC vuelva a encenderse"
+_CLOSE_HINT = "Si esa ventana tiene algo sin guardar, el programa te preguntará antes de cerrarse"
+_WINDOWS_HINT = "Verá el título y el programa de cada ventana abierta, no lo que hay dentro"
+MAX_CLIP_SHOWN = 4000
+
+# Lo que piden las herramientas del PC (portapapeles, mandos, ventanas): la app lo cuenta con sus palabras.
+PC_TOOLS = frozenset({"clipboard.read", "clipboard.write", "pc.volume", "pc.brightness", "pc.lock", "pc.power",
+                      "screen.windows", "screen.arrange"})
+
+
+def _number(value: object) -> str:
+    return str(value) if isinstance(value, int) and not isinstance(value, bool) else ""
+
+
+def _pc_tool(name: str, params: dict) -> dict:
+    """``text``, ``action``, ``where`` y avisos de una herramienta del PC. La app pone las frases."""
+    reason = params.get("reason")
+    shown: dict = {"text": "", "reason": " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""}
+    if name == "clipboard.read":
+        shown["hints"] = (_CLIP_READ_HINT,)
+    elif name == "clipboard.write":
+        text = params.get("text") if isinstance(params.get("text"), str) else ""
+        shown.update(text=text[:MAX_CLIP_SHOWN], where=str(len(text)), hints=(_CLIP_WRITE_HINT,))
+    elif name == "pc.volume":
+        mute = params.get("mute")
+        shown.update(text=_number(params.get("level")), action="mute" if mute is True else "unmute" if mute is False else "")
+    elif name == "pc.brightness":
+        level = _number(params.get("level"))
+        shown.update(text=level, where=_number(params.get("screen")) if level else "")
+    elif name == "pc.lock":
+        shown["hints"] = (_LOCK_HINT,)
+    elif name == "pc.power":
+        action = params.get("action") if params.get("action") in ("sleep", "shutdown", "restart", "cancel") else ""
+        minutes = _number(params.get("minutes")) or "1"
+        shown.update(action=action, text=minutes if action in ("shutdown", "restart") else "",
+                     hints=(_POWER_HINT, _SLEEP_HINT) if action in ("shutdown", "restart") else
+                     (_SLEEP_HINT,) if action == "sleep" else ())
+    elif name == "screen.windows":
+        shown["hints"] = (_WINDOWS_HINT,)
+    elif name == "screen.arrange":
+        do = params.get("do") if isinstance(params.get("do"), str) else ""
+        window = params.get("window") if isinstance(params.get("window"), str) else ""
+        shown.update(text=" ".join(window.split())[:200], action=do[:20], where=_number(params.get("screen")),
+                     hints=(_CLOSE_HINT,) if do == "close" else ())
+    return shown
+
+
+def _pc_tool_told(name: str, params: dict) -> tuple[str, str]:
+    """Título y detalle de una herramienta del PC, para el chat y para quien no tenga la ventana de la app."""
+    shown = _pc_tool(name, params)
+    text, action, where = shown["text"], shown.get("action", ""), shown.get("where", "")
+    if name == "clipboard.read":
+        return "Muse quiere leer lo que tienes copiado:", "Recibirá el texto del portapapeles, o los nombres de los archivos copiados."
+    if name == "clipboard.write":
+        return "Muse quiere dejar este texto en tu portapapeles:", trimmed(str(params.get("text", "")))
+    if name == "pc.volume":
+        parts = ([f"Volumen al {text} %"] if text else []) + (
+            ["Silenciar el sonido"] if action == "mute" else ["Volver a activar el sonido"] if action == "unmute" else [])
+        return "Muse quiere usar el volumen de tu PC:", ". ".join(parts) or "Solo ver cómo está."
+    if name == "pc.brightness":
+        what = (f"Brillo al {text} %" + (f" en la pantalla {where}" if where else "")) if text else "Solo ver cómo está."
+        return "Muse quiere usar el brillo de la pantalla:", what
+    if name == "pc.lock":
+        return "Muse quiere bloquear la sesión de Windows:", "Como hace Win+L. No se cierra nada."
+    if name == "pc.power":
+        what = {"sleep": "Suspender el PC ahora.", "cancel": "Anular el apagado que está en marcha.",
+                "shutdown": f"Apagar el PC dentro de {text} min.", "restart": f"Reiniciar el PC dentro de {text} min."}
+        return "Muse quiere apagar, reiniciar o suspender tu PC:", what.get(action, "")
+    if name == "screen.windows":
+        return "Muse quiere ver qué ventanas tienes abiertas:", "Recibirá el título y el programa de cada una."
+    acts = {"front": "Traer al frente", "minimize": "Minimizar", "maximize": "Maximizar", "restore": "Restaurar",
+            "close": "Cerrar", "left": "Poner a la izquierda", "right": "Poner a la derecha", "top": "Poner arriba",
+            "bottom": "Poner abajo", "screen": f"Llevar a la pantalla {where}"}
+    return "Muse quiere colocar una ventana:", f"{acts.get(action, action)}: la ventana «{text}»."
+
+
 _GRAVE_HINTS = {
     brake.DELETE: "Borra carpetas enteras o muchos archivos a la vez, fuera de tus proyectos: no tiene vuelta atrás, por eso se pregunta siempre",
     brake.DISK: "Formatea o borra un disco, o cambia el arranque de Windows: no tiene vuelta atrás, por eso se pregunta siempre",
@@ -257,6 +337,8 @@ def presentation(name: str, params: dict) -> dict:
         drops = "".join(f"\nSuelta lo arrastrado en: {step['text']}" for step in steps if step["do"] == "drag")
         return {"text": json.dumps(params.get("steps"), ensure_ascii=False, indent=1) + drops, "reason": reason,
                 "steps": steps, "hints": () if direct else _INPUT_HINTS}
+    if name in PC_TOOLS:
+        return _pc_tool(name, params)
     if name.startswith("mcp."):         # where: el servidor; action: la herramienta, con su nombre de verdad
         server, tool = _mcp(name)
         reason = params.get("reason")
@@ -334,6 +416,8 @@ def describe(name: str, params: dict) -> tuple[str, str]:
         action = "sobrescribir" if os.path.exists(str(params.get("path", ""))) else "crear"
         return (f"Muse quiere {action} este archivo en tu PC:",
                 f"{params.get('path', '')}\n\n{text_files.bytes_shown(params)}".rstrip())
+    if name in PC_TOOLS:
+        return _pc_tool_told(name, params)
     if name.startswith("mcp."):
         server, tool = _mcp(name)
         shown = {k: v for k, v in params.items() if k != "reason"}
@@ -390,6 +474,12 @@ def summary(name: str, params: dict) -> str:
     if name == "screen.point":
         text = params.get("text")
         return " ".join(text.split())[:200] if isinstance(text, str) else ""
+    if name == "clipboard.write":       # cuánto, nunca qué
+        text = params.get("text")
+        return f"{len(text)} characters" if isinstance(text, str) else ""
+    if name in PC_TOOLS:
+        shown = _pc_tool(name, params)
+        return " · ".join(part for part in (shown.get("action", ""), shown["text"], shown.get("where", "")) if part)[:300]
     if name.startswith("mcp."):
         shown = {k: v for k, v in params.items() if k != "reason"}
         return json.dumps(shown, ensure_ascii=False, separators=(",", ":"))[:300]

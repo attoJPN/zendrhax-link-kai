@@ -37,6 +37,16 @@ public sealed partial class SettingsView : UserControl
         MascotSwitch.IsOn = AppSettings.Mascot;
         MascotSizeBox.SelectedItem = MascotSizeBox.Items.OfType<ComboBoxItem>().First(item => (string)item.Tag == AppSettings.MascotSize);
         MascotSizeBox.IsEnabled = AppSettings.Mascot;
+        foreach (var (box, keys) in new[] { (QuickKeyBox, AppSettings.QuickKey), (SnipKeyBox, AppSettings.SnipKey), (VoiceKeyBox, AppSettings.VoiceKey) })
+        {
+            box.Items.Clear();
+            foreach (var choice in HotKeys.Choices.Concat(HotKeys.Choices.Contains(keys) ? [] : [keys]))
+            {
+                box.Items.Add(new ComboBoxItem { Content = choice.Length == 0 ? Loc.T("Apagado") : HotKeys.Label(choice), Tag = choice });
+            }
+            box.SelectedItem = box.Items.OfType<ComboBoxItem>().First(item => (string)item.Tag == keys);
+        }
+        ShowHotKeys();
         LanguageBox.SelectedItem = LanguageBox.Items.OfType<ComboBoxItem>()
             .First(item => (string)item.Tag == AppSettings.Language);
         _showing = false;
@@ -295,6 +305,28 @@ public sealed partial class SettingsView : UserControl
         {
             AppSettings.Mascot = MascotSizeBox.IsEnabled = MascotSwitch.IsOn;
         }
+    }
+
+    private void OnHotKeyChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (_showing || sender is not ComboBox { SelectedItem: ComboBoxItem { Tag: string keys }, Tag: string which })
+        {
+            return;
+        }
+        switch (which)
+        {
+            case "quick": AppSettings.QuickKey = keys; break;
+            case "snip": AppSettings.SnipKey = keys; break;
+            default: AppSettings.VoiceKey = keys; break;
+        }
+        ShowHotKeys();
+    }
+
+    /// <summary>Si Windows no dejó poner algún atajo (otro programa lo usa, o está repetido), se dice.</summary>
+    private void ShowHotKeys()
+    {
+        HotKeyBar.IsOpen = HotKeys.Taken.Count > 0;
+        HotKeyBar.Message = Loc.T("Alguna de esas combinaciones no se pudo activar: otro programa ya la usa, o la has elegido dos veces. Elige otra.");
     }
 
     private void OnMascotSizeChosen(object sender, SelectionChangedEventArgs e)

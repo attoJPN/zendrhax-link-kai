@@ -202,6 +202,7 @@ public sealed partial class MainWindow : Window
             "permissions" => PermissionsItem,
             "projects" => ProjectsItem,
             "watch" => WatchItem,
+            "routines" => RoutinesItem,
             "diagnosis" => DiagnosisItem,
             "settings" => SettingsItem,
             _ => ChatItem,
@@ -221,6 +222,9 @@ public sealed partial class MainWindow : Window
             _engine.TellChatOpen(ChatInFront);
         }
     }
+
+    /// <summary>True si esta ventana es la que el usuario tiene delante.</summary>
+    public bool InFront => !_closeForReal && AppWindow.IsVisible && Win32.GetForegroundWindow() == Win32.Handle(this);
 
     /// <summary>True si el usuario tiene Configuración a la vista.</summary>
     public bool SettingsInFront =>
@@ -463,6 +467,7 @@ public sealed partial class MainWindow : Window
         if (page is "permissions" or "sessions") PermissionsPage.Open(page == "sessions");
         ProjectsPage.Visibility = ShowIf(page == "projects");
         WatchPage.Visibility = ShowIf(page == "watch");
+        RoutinesPage.Visibility = ShowIf(page == "routines");
         SettingsPage.Visibility = ShowIf(page == "settings");
         DiagnosisPage.Visibility = ShowIf(page == "diagnosis");
         if (page == "diagnosis")

@@ -66,12 +66,22 @@ MODES = {
     "sense.restart": (ALLOW, DENY),
     # Y si ante esos avisos Muse puede arreglarlo él, en vez de contarlo y esperar al dueño.
     "sense.act": (ALLOW, DENY),
+    # El portapapeles del dueño: leer lo que copió y dejarle un texto listo para pegar (clipboard.py).
+    "pc.clipboard": (ASK, ALLOW, DENY),
+    # Volumen, brillo y bloquear la sesión (pc_controls.py).
+    "pc.controls": (ASK, ALLOW, DENY),
+    # Suspender, apagar o reiniciar: cierra lo que el dueño tenga abierto, así que se pregunta siempre.
+    "pc.power": (ASK, DENY),
+    # Cerrarle a Muse las carpetas personales y las del sistema (folder_lock.py). «allow» es el bloqueo puesto.
+    "lock.personal": (ALLOW, DENY),
+    "lock.system": (ALLOW, DENY),
 }
 DEFAULTS = {
     "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
     "device.health": ALLOW, "device.presence": ALLOW, "presence.app": DENY, "pc.awake": ALLOW, "pc.notice": ALLOW, "chat.approve": DENY,
     "chat.approve.admin": DENY, "pause.terminals": DENY, "system.brake": ALLOW, "screen.brake": ALLOW, "system.vaults": ALLOW,
     "sense.disk": DENY, "sense.crash": DENY, "sense.downloads": DENY, "sense.restart": DENY, "sense.act": DENY,
+    "pc.clipboard": ASK, "pc.controls": ASK, "pc.power": DENY, "lock.personal": DENY, "lock.system": DENY,
 }
 
 
@@ -83,7 +93,13 @@ SAME_AS = {"screen.read": "screen.capture",
            "file.edit": "file.write",
            "file.create": "file.write",
            # Deshacer un cambio también es modificar el archivo.
-           "file.restore": "file.write"}
+           "file.restore": "file.write",
+           # Leer lo copiado y dejar un texto para pegar: el portapapeles.
+           "clipboard.read": "pc.clipboard", "clipboard.write": "pc.clipboard",
+           # Volumen, brillo y bloquear: los mandos del PC.
+           "pc.volume": "pc.controls", "pc.brightness": "pc.controls", "pc.lock": "pc.controls",
+           # La lista de ventanas es mirar la pantalla; colocarlas o cerrarlas, actuar en ella.
+           "screen.windows": "screen.capture", "screen.arrange": "screen.input"}
 
 
 # Lo que solo le enseña algo al dueño: se apaga con el permiso del otro, pero no pregunta. Señalar en la
@@ -97,6 +113,9 @@ _MCP_KIND = re.compile(r"mcp\.[a-z][a-z0-9_]{0,19}")
 # Las exclusiones se guardan en el mismo archivo sellado. Los perfiles no las cambian.
 BLOCK_PREFIX = "block."
 _BLOCK_APP = re.compile(r'block\.[^\\/:*?"<>|\x00-\x1f]{1,240}\.exe')
+# Y las carpetas que el dueño le cierra a Muse (``folder.<ruta en minúsculas>``), igual.
+FOLDER_PREFIX = "folder."
+_FOLDER = re.compile(r'folder\.(?:[a-z]:|\\\\[^\\/:*?"<>|\x00-\x1f]+\\[^\\/:*?"<>|\x00-\x1f]+)(?:\\[^\\/:*?"<>|\x00-\x1f]+){1,40}')
 MCP_MODES = (ASK, ALLOW, DENY)
 
 
@@ -115,6 +134,8 @@ def modes_of(command: object) -> tuple:
     if command in MODES:
         return MODES[command]
     if _BLOCK_APP.fullmatch(command) and command == command.lower():
+        return (DENY, ALLOW)
+    if len(command) <= 420 and _FOLDER.fullmatch(command) and command == command.lower():
         return (DENY, ALLOW)
     return MCP_MODES if _MCP_KIND.fullmatch(command) else ()
 
@@ -198,14 +219,14 @@ class Permissions:
             return False
         with self._lock:
             current = {**self._modes, command: mode}
-            if command.startswith(BLOCK_PREFIX) and mode == ALLOW:
+            if command.startswith((BLOCK_PREFIX, FOLDER_PREFIX)) and mode == ALLOW:
                 current.pop(command, None)
             try:
                 self._save(current)
             except OSError:
                 # Una restricción sigue activa durante la sesión aunque falle el disco.
                 order = (DENY, ASK, ALLOW)
-                if ((command.startswith(BLOCK_PREFIX) and mode == DENY)
+                if ((command.startswith((BLOCK_PREFIX, FOLDER_PREFIX)) and mode == DENY)
                         or order.index(mode) < order.index(self._modes.get(command, DENY))):
                     self._modes[command] = mode
                     self._unsaved = True

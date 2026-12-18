@@ -160,7 +160,10 @@ class ExecutorTest(unittest.TestCase):
 
     def test_registers_the_windows_descriptions(self) -> None:
         specs = self.executor.specs(node_id=IDENTITY.node_id, display_name="PC", guide=windows_guide())
-        self.assertEqual(sorted(specs), ["device.health", "device.help", "device.presence", "file.backups", "file.create", "file.edit", "file.glob", "file.grep", "file.read", "file.restore", "file.text", "file.write", "screen.capture", "screen.input", "screen.point", "screen.read", "system.admin", "system.run"])
+        self.assertEqual(sorted(specs), [
+            "clipboard.read", "clipboard.write", "device.health", "device.help", "device.presence", "file.backups", "file.create", "file.edit",
+            "file.glob", "file.grep", "file.read", "file.restore", "file.text", "file.write", "pc.brightness", "pc.lock", "pc.power", "pc.volume",
+            "screen.arrange", "screen.capture", "screen.input", "screen.point", "screen.read", "screen.windows", "system.admin", "system.run"])
         self.assertIn("PowerShell", specs["system.run"]["description"])
         self.assertIn("cwd", specs["system.run"]["optional"])
 
@@ -284,7 +287,7 @@ class PermissionsTest(unittest.TestCase):
         self.assertEqual(Permissions(self.path).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
             "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "screen.brake": "allow", "system.vaults": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
-            "sense.act": "deny"})
+            "sense.act": "deny", "pc.clipboard": "ask", "pc.controls": "ask", "pc.power": "deny", "lock.personal": "deny", "lock.system": "deny"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
         permissions = Permissions(self.path)
@@ -322,7 +325,7 @@ class PermissionsTest(unittest.TestCase):
         self.assertEqual(Permissions(old).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
             "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "screen.brake": "allow", "system.vaults": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
-            "sense.act": "deny"})
+            "sense.act": "deny", "pc.clipboard": "ask", "pc.controls": "ask", "pc.power": "deny", "lock.personal": "deny", "lock.system": "deny"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
     def test_an_answer_cannot_claim_a_setting(self) -> None:
@@ -593,7 +596,7 @@ class ServiceTest(unittest.TestCase):
         self.assertTrue(result["ok"])
         text = result["payload"]["text"]
         self.assertIn("Run commands (system.run): runs without asking", text)
-        self.assertIn("Use the mouse and keyboard (screen.input): turned off", text)
+        self.assertIn("Use the mouse and keyboard (screen.input, screen.arrange): turned off", text)
         self.assertIn("Read files (file.text, file.glob, file.grep, file.read): the owner approves each one", text)
         self.assertIn("answers in a window on the PC", text)        # sin app, no hay chat que valga
         self.assertIn("you are the only check", text)
@@ -701,7 +704,8 @@ class ServiceTest(unittest.TestCase):
             self.assertTrue(answer["ok"], topic)
             self.assertEqual(answer["payload"]["topic"], topic)
             self.assertGreater(len(answer["payload"]["text"]), 200)
-        self.assertIn("Set-Clipboard", pc_help.answer({"topic": "clipboard"}, pc_help.State())["payload"]["text"])
+        self.assertIn("clipboard.write", pc_help.answer({"topic": "clipboard"}, pc_help.State())["payload"]["text"])
+        self.assertIn("pc.power", pc_help.answer({"topic": "controls"}, pc_help.State())["payload"]["text"])
         files = pc_help.answer({"topic": "files"}, pc_help.State())["payload"]["text"]
         for hint in ("it once with `file.create`, as plain text", "From this PC to your machine: `file.read`",
                      'explorer.exe /select,"C:\\full\\path\\file.ext"', "download it on this PC from the start",
@@ -2918,6 +2922,20 @@ class QuickChatTest(unittest.TestCase):
     def event(name: str, **payload) -> dict:
         return {"type": "event", "event": name, "payload": payload}
 
+    def test_what_the_owner_writes_elsewhere_shows_in_the_quick_chat(self) -> None:
+        from musewin.quick_chat import OwnerLines
+        lines = OwnerLines("gadget-1")
+        self.assertEqual(lines.take(chat_event(" hola desde el móvil ", 1000, message_id="a")),
+                         {"event": "owner_said", "id": "a", "text": "hola desde el móvil"})
+        self.assertIsNone(lines.take(chat_event("hola desde el móvil", 1000, message_id="a")))      # repetido
+        self.assertIsNone(lines.take(chat_event("del globo", 2000, device="gadget-1", message_id="b")))   # este PC
+        self.assertIsNone(lines.take(chat_event("otro aparato", 3000, app="musegadget", message_id="c")))
+        self.assertIsNone(lines.take(chat_event("de antes", 4000, message_id="d"), replayed=True))
+        self.assertIsNone(lines.take(chat_event("de antes", 4000, message_id="d")))         # y no sale después
+        self.assertIsNone(lines.take(chat_event("   ", 5000, message_id="e")))
+        self.assertIsNone(lines.take(chat_event("en un hilo", 6000, message_id="f", is_thread=True)))
+        self.assertIsNone(lines.take(muse_event(7000)))
+
     def test_what_muse_does_reaches_the_app_when_it_changes(self) -> None:
         from musewin.quick_chat import Doing
         told: list[dict] = []
@@ -3020,6 +3038,20 @@ class QuickChatTest(unittest.TestCase):
         self.assertEqual(say(self.Session({"ok": False, "status": 500}), "a"), "failed")
         self.assertEqual(say(self.Session(error=ConnectionError()), "a"), "failed")
         self.assertEqual(say(self.Session(error=TimeoutError()), "a"), "unsure")
+
+    def test_a_routine_sent_by_the_clock_does_not_say_the_owner_is_here(self) -> None:
+        from musewin.writing_from import WritingFrom
+        approvals = ChatApprovals(FakeAppLink(), lambda: True, "pc-1")
+        service = WindowsService(identity=IDENTITY, executor=RecordingExecutor(), display_name="PC", on_status=lambda _: None,
+                                 chat_approvals=approvals, writing=WritingFrom("pc-1", lambda: 0.0))
+        service.live = session = self.Session()
+        asyncio.run(service.say(1, "resumen de la mañana", None, True))         # salió sola: el dueño puede no estar
+        self.assertEqual(session.sent, ["resumen de la mañana"])
+        self.assertEqual(service.writing.place(), "")
+        self.assertFalse(approvals._in_front())
+        asyncio.run(service.say(2, "a mano"))                                   # «Mandar ahora»: está delante
+        self.assertEqual(service.writing.place(), "this_pc")
+        self.assertTrue(approvals._in_front())
 
 
 class MotionTest(unittest.TestCase):

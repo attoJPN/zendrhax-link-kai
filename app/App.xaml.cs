@@ -53,11 +53,35 @@ public partial class App : Application
         _tray.Opened += ShowMain;
         _tray.MenuRequested += ShowTrayMenu;
         _tray.NotificationClicked += OpenChat;
+        _tray.HotKeyPressed += OnHotKey;
+        AppSettings.HotKeysChanged += ApplyHotKeys;
+        ApplyHotKeys();
         _toasts = Toasts.TryStart(() => _ui.TryEnqueue(OpenChat));
         _engine.StatusChanged += () => _tray.SetTooltip(Loc.T("Zendrhax Link") + ": " + _engine.StatusText);
         _engine.MuseMessage += OnMuseMessage;
         _engine.Tampered += OnTampered;
         _border = new ScreenBorder(_ui);
+        // Las rutinas del dueño: mandar una es escribir su texto en el chat, como desde el chat rápido.
+        Routines.Runner = (routine, byHand) =>
+        {
+            if (_quitting || _engine.State != LinkState.Connected)
+            {
+                return false;
+            }
+            _talk.Say(routine.Text, null, []);
+            _engine.Say(routine.Text, null, auto: !byHand);
+            return true;
+        };
+        _routineTimer = _ui.CreateTimer();
+        _routineTimer.Interval = TimeSpan.FromSeconds(30);
+        _routineTimer.Tick += (_, _) =>
+        {
+            foreach (var due in Routines.Due(Routines.Load(), DateTime.Now))
+            {
+                Routines.Run(due.Id, DateTime.Now, byHand: false);     // sin conexión no cuenta: se intenta otra vez mientras siga en hora
+            }
+        };
+        _routineTimer.Start();
         _borderTimer = _ui.CreateTimer();
         _borderTimer.Interval = BorderStays;
         _borderTimer.IsRepeating = false;
@@ -75,11 +99,12 @@ public partial class App : Application
             _quick?.Follow(_mascot.Area);
         };
         _bubble = new MascotBubble(_ui);
-        _bubble.Clicked += OpenQuickChat;
+        _bubble.Clicked += () => OpenQuickChat();
         _mascot.Moved += () => _bubble.Follow(_mascot.Area);
         _mascot.Finished += () => { _mood.Finished(); DressMascot(); };
         _engine.DoingChanged += () => { _mood.Now(_engine.Doing, DateTimeOffset.Now); DressMascot(); };
         _engine.MuseSaid += OnMuseSaid;
+        _engine.OwnerSaid += (id, text) => { if (!_quitting) { _talk.Wrote(id, text); } };
         _engine.MuseShowed += OnMuseShowed;
         _engine.StatusChanged += () => { if (_engine.State == LinkState.NotPaired) _talk.Clear(); };
         AppSettings.MascotChanged += () => { DressMascot(); ShowMascot(); };
@@ -236,6 +261,7 @@ public partial class App : Application
     private static readonly TimeSpan BorderStays = TimeSpan.FromSeconds(6);
     private ScreenBorder _border = null!;
     private DispatcherQueueTimer _borderTimer = null!;
+    private DispatcherQueueTimer _routineTimer = null!;
 
     /// <summary>El borde de color alrededor de la pantalla mientras Muse la usa. En pausa se quita al momento.</summary>
     private void ShowScreenUse()
@@ -357,6 +383,45 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Pone los atajos de teclado que el dueño eligió; anota los que otro programa ya tiene cogidos.</summary>
+    private void ApplyHotKeys()
+    {
+        HotKeys.Taken.Clear();
+        var used = new HashSet<string>();
+        foreach (var (id, keys) in new[] { (HotKeys.Quick, AppSettings.QuickKey), (HotKeys.Snip, AppSettings.SnipKey), (HotKeys.Voice, AppSettings.VoiceKey) })
+        {
+            // Dos atajos con la misma combinación: solo vale el primero.
+            var repeated = keys.Length > 0 && !used.Add(keys);
+            if (!_tray.SetHotKey(id, repeated ? "" : keys) || repeated)
+            {
+                HotKeys.Taken.Add(id);
+            }
+        }
+    }
+
+    private void OnHotKey(int id)
+    {
+        if (_quitting)
+        {
+            return;
+        }
+        if (id == HotKeys.Quick && _quick?.Showing == true)
+        {
+            _quick.Hide();
+            return;
+        }
+        // El recorte y la voz van siempre al globo; el atajo del chat, con la app delante, abre el chat entero.
+        OpenQuickChat(id == HotKeys.Quick ? _main.InFront : false, always: true);
+        if (id == HotKeys.Snip)
+        {
+            _quick?.Snip();
+        }
+        else if (id == HotKeys.Voice)
+        {
+            _quick?.Dictate();
+        }
+    }
+
     private void ToggleQuickChat()
     {
         if (_quick?.Showing == true)
@@ -370,13 +435,14 @@ public partial class App : Application
     }
 
     /// <summary>El globo junto a la mascota, o abajo a la derecha si no está puesta. Con la app a la vista, el chat entero.</summary>
-    private void OpenQuickChat()
+    /// <param name="always">Con un atajo de teclado: el globo sale aunque la app esté abierta detrás de otro programa.</param>
+    private void OpenQuickChat(bool whole = false, bool always = false)
     {
         if (_quitting)
         {
             return;
         }
-        if (!Away)
+        if (always ? whole : !Away)
         {
             OpenChat();
             return;
@@ -608,6 +674,8 @@ public partial class App : Application
         _quick?.CloseForReal();
         _quick = null;
         await _engine.StopAsync();
+        _routineTimer.Stop();
+        Routines.Runner = null;
         _tray.Dispose();
     }
 }
