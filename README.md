@@ -96,6 +96,14 @@ default; turn it on in Settings.
 - The call bar says how it is going (listening, speaking, working) and has
   three buttons: mute your microphone, stop hearing Muse, and hang up. You
   can also hang up from the menu of the icon next to the clock.
+- **See Muse talk** (on by default, turn it off in Settings): if the mascot
+  is on, during the call it shows live the video Muse sends, really moving
+  its mouth, instead of an animation. The video only comes down: no picture
+  leaves your PC, neither camera nor screen. The app draws it and discards
+  it; it is not saved. It uses about 1 Mbit/s, and in that mode the sound
+  and the video travel encrypted (SRTP) straight to Muse's media server,
+  not over the usual connection. If the video does not start, the call goes
+  on with voice only.
 - It hangs up by itself after a minute with nobody speaking, at 30 minutes,
   when the app closes or when you unpair. Only you start it: Muse cannot
   call, extend the call or reopen your microphone.
@@ -480,7 +488,8 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
 - In a voice call, which only you start and is off by default, this PC's
   microphone is sent to Muse until it hangs up. The app does not record the
   sound or log what is said; Muse leaves it written in your chat, like any
-  message.
+  message. With "See Muse talk", Muse's video comes down to your PC and is
+  drawn on the mascot without being saved; no picture goes up from your PC.
 - Routines are stored on your PC and go out as your own messages to Muse.
 - "Report a problem" opens GitHub in your browser. The report goes to your
   clipboard and you paste it: it carries no names, paths or conversations, and

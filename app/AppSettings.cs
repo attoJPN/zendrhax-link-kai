@@ -20,7 +20,7 @@ public static class AppSettings
     private static string _mascotSize = "medium";
     private static int? _mascotLeft, _mascotTop;
     private static string _quickKey = "ctrl+alt+m", _snipKey = "", _voiceKey = "";
-    private static bool _calls, _callHeadphones;
+    private static bool _calls, _callHeadphones, _callVideo = true;
 
     /// <summary>Lo que Windows ejecuta al iniciar sesión: la app, directa a la bandeja.</summary>
     private static string StartupCommand => $"\"{Environment.ProcessPath}\" --tray";
@@ -76,7 +76,7 @@ public static class AppSettings
                 (_mascotLeft, _mascotTop) = (x, y);
             }
             foreach (var (name, put) in new (string, Action<bool>)[] { ("calls", value => _calls = value),
-                         ("call_headphones", value => _callHeadphones = value) })
+                         ("call_headphones", value => _callHeadphones = value), ("call_video", value => _callVideo = value) })
             {
                 if (saved.TryGetProperty(name, out var chosen) && chosen.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 {
@@ -280,6 +280,18 @@ public static class AppSettings
         }
     }
 
+    /// <summary>En la llamada, la mascota enseña el vídeo en directo de Muse hablando. Baja de Muse; de aquí no sube
+    /// ninguna imagen.</summary>
+    public static bool CallVideo
+    {
+        get => _callVideo;
+        set
+        {
+            _callVideo = value;
+            Save();
+        }
+    }
+
     public static event Action? CallsChanged;
 
     private static void SetKey(ref string held, string value)
@@ -311,7 +323,7 @@ public static class AppSettings
                 check_updates = _checkUpdates, notified_version = _notifiedVersion,
                 mascot = _mascot, mascot_size = _mascotSize, mascot_left = _mascotLeft, mascot_top = _mascotTop,
                 quick_key = _quickKey, snip_key = _snipKey, voice_key = _voiceKey,
-                calls = _calls, call_headphones = _callHeadphones,
+                calls = _calls, call_headphones = _callHeadphones, call_video = _callVideo,
             }));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

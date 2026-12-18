@@ -35,7 +35,9 @@ public sealed partial class SettingsView : UserControl
         NotifySwitch.IsOn = AppSettings.NotifyMessages;
         UpdatesSwitch.IsOn = AppSettings.CheckUpdates;
         MascotSwitch.IsOn = AppSettings.Mascot;
-        CallsSwitch.IsOn = CallHeadphonesBox.IsEnabled = AppSettings.Calls;
+        CallsSwitch.IsOn = CallHeadphonesBox.IsEnabled = CallVideoBox.IsEnabled = AppSettings.Calls;
+        CallVideoBox.IsChecked = AppSettings.CallVideo;
+        ToolTipService.SetToolTip(CallVideoBox, Loc.T("La mascota enseña en directo el vídeo de Muse durante la llamada, en vez de una animación. Gasta alrededor de 1 Mbit/s mientras dura. Solo con la mascota a la vista; si el vídeo no arranca, la llamada sigue solo con voz."));
         CallHeadphonesBox.IsChecked = AppSettings.CallHeadphones;
         ToolTipService.SetToolTip(CallHeadphonesBox, Loc.T("Con auriculares el micrófono sigue abierto mientras Muse habla, y puedes interrumpirle. Con altavoces se cierra mientras habla, para que no se oiga a sí mismo."));
         MascotSizeBox.SelectedItem = MascotSizeBox.Items.OfType<ComboBoxItem>().First(item => (string)item.Tag == AppSettings.MascotSize);
@@ -306,7 +308,15 @@ public sealed partial class SettingsView : UserControl
     {
         if (!_showing)
         {
-            AppSettings.Calls = CallHeadphonesBox.IsEnabled = CallsSwitch.IsOn;
+            AppSettings.Calls = CallHeadphonesBox.IsEnabled = CallVideoBox.IsEnabled = CallsSwitch.IsOn;
+        }
+    }
+
+    private void OnCallVideo(object sender, RoutedEventArgs e)
+    {
+        if (!_showing)
+        {
+            AppSettings.CallVideo = CallVideoBox.IsChecked == true;
         }
     }
 

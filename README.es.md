@@ -95,6 +95,14 @@ Un botón de teléfono en el chat rápido para hablar con Muse en directo. Viene
 - La barra de la llamada dice cómo va (te escucha, habla, trabaja) y tiene
   tres botones: silenciar tu micrófono, dejar de oír a Muse y colgar. También
   se cuelga desde el menú del icono junto al reloj.
+- **Ver a Muse hablar** (encendido de fábrica, se quita en Configuración): si
+  la mascota está puesta, durante la llamada enseña en directo el vídeo que
+  manda Muse, moviendo la boca de verdad, en vez de una animación. El vídeo
+  solo baja: de tu PC no sale ninguna imagen, ni de la cámara ni de la
+  pantalla. La app lo dibuja y lo tira, no lo guarda. Gasta alrededor de
+  1 Mbit/s, y en ese modo el sonido y el vídeo van cifrados (SRTP) directos
+  al servidor de medios de Muse, no por la conexión de siempre. Si el vídeo
+  no arranca, la llamada sigue solo con voz.
 - Se cuelga sola tras un minuto sin que nadie hable, a los 30 minutos, al
   cerrar la app o al desvincular. Solo la empiezas tú: Muse no puede llamar,
   alargar la llamada ni volver a abrir tu micrófono.
@@ -478,7 +486,8 @@ inventados. Hay más en [`media/`](media).
 - En una llamada de voz, que solo empiezas tú y viene apagada, el micrófono de
   este PC se envía a Muse hasta que se cuelga. La app no graba el sonido ni
   apunta lo que se dice; Muse lo deja escrito en tu chat, como cualquier
-  mensaje.
+  mensaje. Con «Ver a Muse hablar», el vídeo de Muse baja a tu PC y se
+  dibuja en la mascota sin guardarse; de tu PC no sube ninguna imagen.
 - Las rutinas se guardan en tu PC y salen como mensajes tuyos a Muse.
 - «Informar de un problema» abre GitHub en tu navegador. El informe va en tu
   portapapeles y lo pegas tú: no lleva nombres, rutas ni conversaciones, y la

@@ -43,7 +43,7 @@ is not a sandbox around Muse, except where "isolated mode" says so below.
 | Signed updates | The app checks an ECDSA signature made with the author's key before installing an update. | The first download: the installer has no Windows (Authenticode) signature, so SmartScreen warns. `installer/verify.ps1` checks the same signature by hand. |
 | Secrets hidden in the Activity history | A text filter. | A secret in a shape it does not recognize. |
 | The green border while Muse uses the screen | The app's own screen tools. | A script Muse starts with a command could use the screen without it. |
-| Voice call (off by default) | The app. Only you start it, from the quick chat; Muse has no command that starts a call, extends it or reopens your microphone. It hangs up by itself after a minute of silence, at 30 minutes, when the app closes and when you unpair. | While it is on, this PC's microphone is sent to Muse, and what is said ends up written in your chat. The app's call bar is only in view with the quick chat; without it, what shows the open microphone is Windows' own indicator, and hanging up is in the tray menu. A spoken "yes" never approves a permission. |
+| Voice call (off by default) | The app. Only you start it, from the quick chat; Muse has no command that starts a call, extends it or reopens your microphone. It hangs up by itself after a minute of silence, at 30 minutes, when the app closes and when you unpair. | While it is on, this PC's microphone is sent to Muse, and what is said ends up written in your chat. The app's call bar is only in view with the quick chat; without it, what shows the open microphone is Windows' own indicator, and hanging up is in the tray menu. A spoken "yes" never approves a permission. With "See Muse talk" (on by default once calls are on), the call also brings Muse's video down and the sound and video go encrypted (SRTP) straight to Muse's media server, a network path apart from the usual one; no picture is sent from this PC, and the app does not save the video. |
 
 Nothing here defends against a malicious program that already runs under your
 Windows account: it can press "Allow" in the permission window, read the same
@@ -99,10 +99,16 @@ short name was treated as foreign. Fixed.
   a test key.
 - Dictation, a complete screen snip, and the volume, brightness, sleep and
   shut-down controls on a real PC (simulated tests only).
-- A voice call started from the app's own button. Two real calls were made
-  from a test script with the same SDK code; the button, the call bar, the
-  mutes and the mascot were tested only with a simulated call, with no
-  microphone and no Muse.
+- The voice call beyond the author's PC: one real call was made from the
+  app's button (about two and a half minutes, with headphones) and two from a
+  test script. The mutes and the tray's hang-up were tested only with a
+  simulated call.
+- The live mascot ("See Muse talk") in a real call from the app. One real
+  video call was made from a test script with the same SDK code and the Opus
+  library; inside the app it was tested only by replaying that saved video
+  through a simulated call. Windows editions without the H.264 decoder (the
+  N editions without the Media Feature Pack) are untested: there the call
+  should stay with the animation.
 - Pairing on a clean PC and with Bluetooth adapters other than the author's.
 - Windows 10 and ARM PCs.
 
@@ -147,7 +153,7 @@ una caja cerrada alrededor de Muse, salvo donde lo dice el «modo aislado».
 | Actualizaciones firmadas | La app comprueba una firma ECDSA hecha con la clave del autor antes de instalar una actualización. | La primera descarga: el instalador no lleva firma de Windows (Authenticode), así que SmartScreen avisa. `installer/verify.ps1` comprueba la misma firma a mano. |
 | Secretos ocultos en el historial de Actividad | Un filtro de texto. | Un secreto con una forma que no reconoce. |
 | El borde verde mientras Muse usa la pantalla | Las herramientas de pantalla de la app. | Un script que Muse lance con un comando podría usar la pantalla sin él. |
-| Llamada de voz (apagada de fábrica) | La app. Solo la empiezas tú, desde el chat rápido; Muse no tiene ningún comando que empiece una llamada, la alargue o vuelva a abrir tu micrófono. Se cuelga sola tras un minuto de silencio, a los 30 minutos, al cerrar la app y al desvincular. | Mientras dura, el micrófono de este PC se envía a Muse, y lo que se dice acaba escrito en tu chat. La barra de la llamada solo se ve con el chat rápido; sin él, lo que enseña el micrófono abierto es el indicador de Windows, y colgar está en el menú del icono junto al reloj. Un «sí» dicho de viva voz nunca aprueba un permiso. |
+| Llamada de voz (apagada de fábrica) | La app. Solo la empiezas tú, desde el chat rápido; Muse no tiene ningún comando que empiece una llamada, la alargue o vuelva a abrir tu micrófono. Se cuelga sola tras un minuto de silencio, a los 30 minutos, al cerrar la app y al desvincular. | Mientras dura, el micrófono de este PC se envía a Muse, y lo que se dice acaba escrito en tu chat. La barra de la llamada solo se ve con el chat rápido; sin él, lo que enseña el micrófono abierto es el indicador de Windows, y colgar está en el menú del icono junto al reloj. Un «sí» dicho de viva voz nunca aprueba un permiso. Con «Ver a Muse hablar» (encendido de fábrica una vez encendidas las llamadas), la llamada baja además el vídeo de Muse, y el sonido y el vídeo van cifrados (SRTP) directos al servidor de medios de Muse, un camino de red aparte del de siempre; de este PC no sale ninguna imagen, y la app no guarda el vídeo. |
 
 Nada de esto defiende de un programa malicioso que ya corra con tu cuenta de
 Windows: puede pulsar «Permitir» en la ventana de permiso, leer los mismos
@@ -203,10 +209,16 @@ Arreglado.
   una clave de prueba.
 - El dictado, un recorte de pantalla completo y los mandos de volumen, brillo,
   suspender y apagar en un PC de verdad (solo pruebas simuladas).
-- Una llamada de voz empezada con el botón de la app. Se hicieron dos llamadas
-  reales desde un guion de prueba con el mismo código del SDK; el botón, la
-  barra de la llamada, los silencios y la mascota se probaron solo con una
-  llamada simulada, sin micrófono y sin Muse.
+- La llamada de voz fuera del PC del autor: se hizo una llamada real desde el
+  botón de la app (unos dos minutos y medio, con auriculares) y dos desde un
+  guion de prueba. Los silencios y colgar desde la bandeja se probaron solo
+  con una llamada simulada.
+- La mascota en directo («Ver a Muse hablar») en una llamada real desde la
+  app. Se hizo una videollamada real desde un guion de prueba con el mismo
+  código del SDK y la biblioteca Opus; dentro de la app solo se probó
+  reproduciendo ese vídeo guardado con una llamada simulada. Las ediciones
+  de Windows sin decodificador H.264 (las N sin el Media Feature Pack) están
+  sin probar: ahí la llamada debería quedarse con la animación.
 - La vinculación en un PC limpio y con adaptadores Bluetooth distintos del del
   autor.
 - Windows 10 y los PC con ARM.

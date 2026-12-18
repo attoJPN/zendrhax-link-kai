@@ -30,6 +30,19 @@ public static class CursorArt
         return [.. frames.Select(frame => Figure(frame.Bgra, frame.Width, frame.Height, grounds is [var one] ? one : Ground.Picture))];
     }
 
+    /// <summary>El fondo liso de un cuadro: 1 si es blanco, 2 si es negro, 0 si no lo tiene.</summary>
+    public static int PlainGround(byte[] bgra, int width, int height) => GroundOf(bgra, width, height) switch
+    {
+        Ground.White => 1,
+        Ground.Black => 2,
+        _ => 0,
+    };
+
+    /// <summary>La figura de un cuadro cuyo fondo ya se sabe (<see cref="PlainGround"/>). Para el vídeo en directo:
+    /// si la figura toca el borde en un cuadro, ese cuadro se recorta igual que los demás y no salta a un círculo.</summary>
+    public static Sprite Figure(byte[] bgra, int width, int height, int plainGround) => Figure(bgra, width, height,
+        plainGround == 1 ? Ground.White : plainGround == 2 ? Ground.Black : Ground.Picture);
+
     private enum Ground { Clear, White, Black, Picture }
 
     private static bool OnEdge(int at, int width, int height) =>

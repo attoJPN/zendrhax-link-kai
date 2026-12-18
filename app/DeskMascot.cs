@@ -23,6 +23,7 @@ internal sealed class DeskMascot : IDisposable
     private readonly DispatcherQueueTimer _clock, _look;
     private readonly Win32.WndProc _procedure;      // debe vivir tanto como la ventana
     private Sprite[] _frames = [];
+    private Sprite? _live;          // un cuadro del vídeo en directo, que manda sobre la animación
     private double _frameMs = 100;
     private IntPtr _window;
     private int _frame, _left, _top;
@@ -92,6 +93,10 @@ internal sealed class DeskMascot : IDisposable
     {
         _once = once;
         _frames = frames;
+        if (_live is { } live && (frames.Length == 0 || live.Width != frames[0].Width || live.Height != frames[0].Height))
+        {
+            _live = null;       // ya no es de su tamaño
+        }
         _frameMs = Math.Max(40, frameMs);
         _frame = 0;
         Update();
@@ -106,6 +111,30 @@ internal sealed class DeskMascot : IDisposable
             Animate();
         }
     }
+
+    /// <summary>Un cuadro del vídeo en directo de Muse (una llamada), del tamaño de lo que lleva puesto; null para
+    /// volver a su animación. Lo que lleva puesto sigue ahí debajo: es lo que se ve en cuanto el vídeo se para.</summary>
+    public void Live(Sprite? frame)
+    {
+        if (frame is not null && (frame.Width != Width || frame.Height != Height))
+        {
+            frame = null;
+        }
+        if (frame is null && _live is null)
+        {
+            return;
+        }
+        _live = frame;
+        if (!Visible || _frames.Length == 0)
+        {
+            return;
+        }
+        Draw();
+        Animate();          // con vídeo, el reloj de la animación se para; sin él, vuelve
+    }
+
+    /// <summary>Si ahora enseña el vídeo en directo.</summary>
+    public bool IsLive => _live is not null;
 
     /// <summary>Que esté o que no, y dónde la dejó el dueño la última vez (null: nunca la movió).</summary>
     public void Want(bool wanted, int? left = null, int? top = null)
@@ -188,7 +217,7 @@ internal sealed class DeskMascot : IDisposable
     private void Animate()
     {
         _clock.Stop();
-        if (_frames.Length > 1 && Moves())
+        if (_live is null && _frames.Length > 1 && Moves())
         {
             _clock.Interval = TimeSpan.FromMilliseconds(_frameMs);
             _clock.Start();
@@ -215,7 +244,7 @@ internal sealed class DeskMascot : IDisposable
 
     private void Draw()
     {
-        var frame = _frames[Math.Min(_frame, _frames.Length - 1)];
+        var frame = _live ?? _frames[Math.Min(_frame, _frames.Length - 1)];
         Overlay.Paint(_window, _left, _top, Width, Height, _news ? CursorArt.Dotted(frame) : frame.Pixels);
     }
 

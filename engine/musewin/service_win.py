@@ -721,6 +721,8 @@ class WindowsService(Service):
         """
         await session.registered.wait()
         doing = quick_chat.Doing(self.on_status)
+        if self.talk is not None:
+            self.talk.working = lambda: doing.working       # una videollamada lo sabe por aquí
         self._owner_lines = quick_chat.OwnerLines(self.identity.node_id)
         try:
             await self._follow_chat(session, doing)
@@ -820,12 +822,13 @@ class WindowsService(Service):
         if self.on_status is not None:
             self.on_status({"event": "chat_sent", "id": asked, "ok": not problem, "problem": problem})
 
-    def call_start(self, headphones: bool) -> None:
+    def call_start(self, headphones: bool, video: bool = False) -> None:
         """El dueño pulsó «Llamar» en la app. Va por su propia conexión (``voice_talk``); aquí solo se anota que
         está delante del PC, como cuando escribe en el chat rápido."""
-        if self.talk is None or not self.talk.start(self._vm, self.identity.node_id, headphones):
+        if self.talk is None or not self.talk.start(self._vm, self.identity.node_id, headphones, video):
             return
-        log.info("voice call: the owner started one%s", " with headphones" if headphones else "")
+        log.info("voice call: the owner started one%s%s", " with headphones" if headphones else "",
+                 ", asking for video" if video else "")
         self.replies.expect()
         if self.writing is not None:
             self.writing.wrote_here()
@@ -1512,7 +1515,8 @@ def run(app: bool = False) -> int:
                                                                  message.get("auto") is True), loop)
                 elif message.get("op") == "call_start":
                     # Solo de la app: Muse no tiene ningún comando que llegue aquí.
-                    loop.call_soon_threadsafe(service.call_start, message.get("headphones") is True)
+                    loop.call_soon_threadsafe(service.call_start, message.get("headphones") is True,
+                                              message.get("video") is True)
                 elif message.get("op") == "call_stop":
                     if service.talk is not None:
                         asyncio.run_coroutine_threadsafe(service.talk.stop(), loop)

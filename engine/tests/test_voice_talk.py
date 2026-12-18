@@ -363,3 +363,244 @@ class CallClipsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+QUIET, LOUD = b"\0\0", b"\x7f\x7f"
+
+
+class VideoCall:
+    """Una videollamada de mentira: la prueba le hace sonar y mandar vídeo cuando quiere."""
+
+    def __init__(self, picture, fails: Exception | None = None, ends: str | None = None) -> None:
+        self.picture, self.fails, self.ends = picture, fails, ends
+        self.output = None
+        self.go = asyncio.Event()
+        self.hung_up = False
+
+    async def run(self, source, output, *, realtime_input: bool) -> str:
+        self.output = output
+        try:
+            if self.fails is not None and not isinstance(self.fails, tuple):
+                raise self.fails
+            if self.ends is None or isinstance(self.fails, tuple):
+                await self.go.wait()
+            if isinstance(self.fails, tuple):
+                raise self.fails[0]
+            return self.ends or "remote_end"
+        except asyncio.CancelledError:
+            self.hung_up = True
+            raise
+
+
+class Shown:
+    """Lo que iría a la app, sin hilo."""
+
+    def __init__(self, tell) -> None:
+        self.units, self.dropped, self.closed, self.needs_keyframe = 0, 0, False, False
+
+    def write_unit(self, unit: bytes) -> None:
+        self.units += 1
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class VideoTalkTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.told: list[dict] = []
+        self.sounds: list[Sound] = []
+        self.voice: list[Call] = []
+        self.video: list[VideoCall] = []
+        self.pictures: list[Shown] = []
+        self.headphones: list[bool] = []
+        self.now = [100.0]
+
+    def talk(self, *, opus: bool = True, fails=None, ends: str | None = None) -> Talk:
+        def audio(switches):
+            self.sounds.append(Sound(switches))
+            return self.sounds[-1]
+
+        async def fresh(vm, saved):
+            return vm
+
+        def call(session, node_id, headphones, on_event):
+            self.voice.append(Call(on_event))
+            return self.voice[-1]
+
+        def video(session, node_id, headphones, picture):
+            self.headphones.append(headphones)
+            self.video.append(VideoCall(picture, fails, ends))
+            return self.video[-1]
+
+        def picture(tell):
+            self.pictures.append(Shown(tell))
+            return self.pictures[-1]
+
+        return Talk(self.told.append, audio=audio, connect=lambda *unused: Session(), fresh=fresh, call=call,
+                    pairing=lambda: PAIRING, clock=lambda: self.now[0], video=video, picture=picture,
+                    opus=lambda: opus, loud=lambda pcm: pcm == LOUD)
+
+    def states(self) -> list[str]:
+        return [message["state"] for message in self.told]
+
+    settle = staticmethod(TalkTest.settle)
+
+    def test_with_video_the_app_is_told_when_muse_answers_speaks_and_works(self) -> None:
+        async def run() -> None:
+            talk = self.talk()
+            working = [False]
+            talk.working = lambda: working[0]
+            self.assertTrue(talk.start(VM, "node", headphones=True, video=True))
+            await self.settle(talk, lambda: self.video and self.video[0].output is not None)
+            self.assertEqual((self.states(), self.voice, self.headphones), (["connecting"], [], [True]))
+            call = self.video[0]
+            call.output.write(QUIET)            # Muse manda sonido desde que contesta, aunque sea silencio
+            await self.settle(talk, lambda: self.states()[-1:] == ["listening"])
+            call.output.write(LOUD)
+            await self.settle(talk, lambda: self.states()[-1:] == ["speaking"])
+            self.now[0] += 5
+            call.output.write(QUIET)            # el silencio de relleno no es Muse hablando
+            await self.settle(talk, lambda: self.states()[-1:] == ["listening"])
+            working[0] = True
+            await self.settle(talk, lambda: self.states()[-1:] == ["working"])
+            call.picture.write_unit(b"x")
+            await talk.stop()
+            self.assertEqual(self.states(), ["connecting", "listening", "speaking", "listening", "working", "ended"])
+            self.assertEqual((self.told[-1]["why"], call.hung_up, self.pictures[0].closed, self.sounds[0].closed),
+                             ("hung_up", True, True, True))
+
+        asyncio.run(run())
+
+    def test_the_sound_still_plays_and_can_be_muted_with_video(self) -> None:
+        """El sonido de la videollamada pasa por el mismo adaptador: lo que el dueño silencia no suena."""
+        written: list[bytes] = []
+        heard: list[bytes] = []
+
+        class Under:
+            def write(self, pcm: bytes) -> int:
+                written.append(pcm)
+                return 7
+
+            def frames(self):
+                return "frames"
+
+            def flush(self):
+                return "flushed"
+
+        sound = voice_talk.Heard(Under(), heard.append)
+        self.assertEqual((sound.write(LOUD), sound.frames(), sound.flush()), (7, "frames", "flushed"))
+        self.assertEqual((written, heard), ([LOUD], [LOUD]))
+
+    def test_without_opus_or_without_asking_the_call_is_voice_only(self) -> None:
+        async def run(opus: bool, asked: bool) -> None:
+            talk = self.talk(opus=opus)
+            talk.start(VM, "node", video=asked)
+            await self.settle(talk, lambda: bool(self.voice))
+            await talk.stop()
+
+        for opus, asked in ((False, True), (True, False)):
+            self.voice.clear()
+            asyncio.run(run(opus, asked))
+            self.assertEqual((len(self.voice), self.video, self.pictures), (1, [], []))
+
+    def test_if_the_video_does_not_start_the_call_goes_on_with_voice(self) -> None:
+        async def run() -> None:
+            talk = self.talk(fails=ConnectionError("no media"))
+            talk.start(VM, "node", video=True)
+            await self.settle(talk, lambda: self.states()[-1:] == ["listening"])
+            self.assertEqual((len(self.video), len(self.voice), self.pictures[0].closed, talk.active), (1, 1, True, True))
+            self.assertEqual(self.states(), ["connecting", "listening"])
+            await talk.stop()
+            self.assertEqual(self.told[-1]["problem"], "")
+
+        asyncio.run(run())
+
+    def test_if_the_video_call_breaks_after_muse_answered_it_ends_and_says_why(self) -> None:
+        async def run() -> None:
+            talk = self.talk(fails=(ConnectionError("gone"),))
+            talk.start(VM, "node", video=True)
+            await self.settle(talk, lambda: self.video and self.video[0].output is not None)
+            self.video[0].output.write(QUIET)
+            self.video[0].go.set()
+            await self.settle(talk)
+            self.assertEqual((self.told[-1]["state"], self.told[-1]["problem"], self.voice), ("ended", "offline", []))
+
+        asyncio.run(run())
+
+    def test_when_the_media_stops_arriving_it_says_the_connection_was_lost(self) -> None:
+        async def run() -> None:
+            talk = self.talk(ends="media_lost")
+            talk.start(VM, "node", video=True)
+            await self.settle(talk)
+            self.assertEqual((self.told[-1]["state"], self.told[-1]["problem"], self.voice), ("ended", "offline", []))
+
+        asyncio.run(run())
+
+    def test_the_video_reaches_the_app_in_order_and_asks_for_a_whole_frame_after_dropping(self) -> None:
+        import base64
+        import threading
+
+        key, part = b"\0\0\0\x01\x67s\0\0\0\x01\x65whole", b"\0\0\0\x01\x41part"
+        self.assertEqual((voice_talk.is_key(key), voice_talk.is_key(part), voice_talk.is_key(b"")), (True, False, False))
+        gate, sent = threading.Event(), []
+
+        def tell(message: dict) -> None:
+            gate.wait(5)
+            sent.append(message)
+
+        picture = voice_talk.Picture(tell, room=2)
+        try:
+            for unit in (key, part, part, part, part):      # la app está parada: caben uno enviándose y dos esperando
+                picture.write_unit(unit)
+            self.assertTrue(picture.needs_keyframe)
+            dropped = picture.dropped
+            self.assertGreaterEqual(dropped, 1)
+            gate.set()
+            for _ in range(200):
+                if len(sent) == picture.units:
+                    break
+                threading.Event().wait(0.01)
+            picture.write_unit(part)                         # sin cuadro entero no sirve: se tira
+            self.assertEqual((picture.dropped, picture.needs_keyframe), (dropped + 1, True))
+            picture.write_unit(key)
+            self.assertFalse(picture.needs_keyframe)
+            for _ in range(200):
+                if len(sent) == picture.units:
+                    break
+                threading.Event().wait(0.01)
+        finally:
+            gate.set()
+            picture.close()
+        self.assertEqual({message["event"] for message in sent}, {"call_video"})
+        self.assertEqual((base64.b64decode(sent[0]["unit"]), sent[0]["key"], sent[1]["key"]), (key, True, False))
+        self.assertEqual((base64.b64decode(sent[-1]["unit"]), sent[-1]["key"]), (key, True))
+        self.assertFalse(picture._thread.is_alive())
+
+    def test_the_real_video_call_keeps_the_limits_and_sends_no_picture_up(self) -> None:
+        shown = Shown(None)
+        for headphones in (False, True):
+            call = voice_talk.video_call(object(), "node", headphones, shown)
+            self.assertEqual((call.half_duplex, call.idle_timeout, call.overall_timeout, call.video_output),
+                             (not headphones, voice_talk.IDLE_S, voice_talk.MAX_S, shown))
+
+    def test_only_the_bundled_opus_is_used_and_the_path_is_left_as_it_was(self) -> None:
+        import os
+        import tempfile
+        from unittest import mock
+
+        before = os.environ.get("PATH", "")
+        with tempfile.TemporaryDirectory() as empty, mock.patch.object(voice_talk, "OPUS_DIR", _Path(empty)):
+            self.assertFalse(voice_talk.opus_ready())       # sin la suya no busca otra por el PC
+            (_Path(empty) / "opus.dll").write_bytes(b"not a library")
+            self.assertFalse(voice_talk.opus_ready())
+        self.assertEqual(os.environ.get("PATH", ""), before)
+
+    def test_muse_working_is_read_from_the_chat(self) -> None:
+        from musewin.quick_chat import Doing
+
+        doing = Doing(None)
+        self.assertFalse(doing.working)
+        doing._set("working", "")
+        self.assertTrue(doing.working)
+        doing.rest()
+        self.assertFalse(doing.working)

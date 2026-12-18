@@ -111,6 +111,7 @@ public partial class App : Application
         _mascot.Finished += () => { _mood.Finished(); DressMascot(); };
         _engine.DoingChanged += () => { _mood.Now(_engine.Doing, DateTimeOffset.Now); DressMascot(); };
         _engine.CallChanged += () => { _mood.Call(_engine.CallState); DressMascot(); };
+        WatchLive();
         _engine.MuseSaid += OnMuseSaid;
         _engine.OwnerSaid += (id, text) => { if (!_quitting) { _talk.Wrote(id, text); } };
         _engine.MuseShowed += OnMuseShowed;
@@ -702,6 +703,7 @@ public partial class App : Application
     private async Task ShutdownAsync()
     {
         _quitting = true;
+        EndLive();
         _main.ShowShutdown();
         _borderTimer.Stop();
         _border.Dispose();

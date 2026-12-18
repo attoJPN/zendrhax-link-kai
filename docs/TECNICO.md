@@ -946,12 +946,39 @@ encendida.
   `quick_chat.OwnerLines` lo pasa como `owner_said` con `spoken: true` cuando ya
   trae texto. Para los permisos por chat sigue siendo de este PC (`pc`), no del
   dueño en la app de Muse (`owner`): un «sí» hablado no aprueba nada.
+- **Con vídeo (`call_video`, `LiveVideo.cs`, `LivePicture.cs`, `App.Live.cs`).**
+  Con «Ver a Muse hablar» (`call_video` en `app-settings.json`, encendido de
+  fábrica) y la mascota puesta, la app manda `call_start` con `video: true` y
+  el motor hace la videollamada del SDK (`musegadget.video_call.VideoCall`):
+  el mismo sonido, más el vídeo H.264 de la figura de Muse (448×768, 25
+  imágenes por segundo, alrededor de 1 Mbit/s). No sube ninguna imagen. La
+  señalización va por la conexión Noise; **el sonido y el vídeo van por SRTP
+  directos al servidor de medios de Muse** (UDP, o TCP al mismo puerto).
+  - `voice_talk.Picture` pasa cada trozo a la app como evento `call_video`
+    (base64) desde un hilo propio, con una cola de 60: si la app no da abasto
+    tira trozos y pide a Muse un cuadro entero (`needs_keyframe`).
+  - La app los lee fuera del hilo de la interfaz, los abre con el
+    decodificador H.264 de Windows (Media Foundation, en su hilo), recorta la
+    figura del fondo blanco (`LivePicture.Figure`) y se la da a
+    `DeskMascot.Live`. Solo se dibuja el último cuadro; nada se guarda.
+  - Sin cuadros durante 1,5 s, o si el decodificador falla, la mascota vuelve
+    a la animación de llamada; al llegar más, al vídeo.
+  - La videollamada no avisa de sus estados como la de voz: «habla» sale del
+    volumen del sonido que llega (`LOUD`) y «trabaja» del estado del chat
+    (`quick_chat.Doing.working`).
+  - Opus: el SDK lo pide para el sonido de la videollamada y lo busca en el
+    sistema. `tools/get_opus.py` baja el paquete `discord.py` 2.7.1 de PyPI,
+    comprueba su huella y la del archivo, y deja solo `opus.dll` (libopus
+    1.3.1, 64 bits) en `engine/musewin/bin/`; `build.ps1` lo ejecuta y el
+    instalador lo lleva. `voice_talk.opus_ready` carga esa y ninguna otra.
+  - Si falta Opus, o la videollamada no arranca, se hace la llamada de voz de
+    siempre. Si se corta el camino de medios (`media_lost`), la llamada acaba
+    con el aviso de conexión.
 - **La mascota.** `muse_picture` pide además las animaciones `connecting` y
   `call_idle` (`avatar.call_idle_videos`). `MascotMood.Call` las elige: la de
   conectar, la de trabajar mientras Muse hace algo y la de llamada el resto del
-  tiempo; un Muse que no las tenga sigue con las de siempre. La figura en
-  directo de la web es la videollamada del SDK (`VideoCall`: vídeo H.264 y
-  audio Opus), que la app no usa.
+  tiempo; un Muse que no las tenga sigue con las de siempre. Con vídeo, la
+  figura en directo va por encima de ellas mientras llegan cuadros.
 
 ### Atajos de teclado (`HotKeys.cs`, `TrayIcon.cs`)
 
@@ -2549,6 +2576,10 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 - La llamada de voz es lo único en que la app abre el micrófono: mientras dura,
   el sonido va a Muse por la conexión cifrada de siempre. No se guarda en el
   disco ni se apunta; lo que se dice lo transcribe Muse en el chat.
+- Con «Ver a Muse hablar», el sonido y el vídeo de la llamada van cifrados
+  (SRTP) directos al servidor de medios de Muse, no por la conexión de
+  siempre. El vídeo solo baja: de este PC no sale ninguna imagen. La app lo
+  dibuja en la mascota y lo descarta; no lo guarda ni lo apunta.
 - Las rutinas (`routines.json`) y su sello (`routines.seal`) se quedan en la
   carpeta de datos. Una rutina sale como un mensaje del dueño a Muse.
 - «Informar de un problema» abre en el navegador el formulario del repositorio.
@@ -2686,7 +2717,8 @@ Dicho tal cual, para la versión que incluye el modo aislado y lo que vino con �
 | Portapapeles | Con Windows de verdad en una estación de ventanas aparte, no con el portapapeles del usuario. |
 | Volumen, brillo, bloquear, suspender, apagar | Solo simulado. |
 | Dictado | Sin probar: enciende el micrófono. |
-| Llamada de voz | Dos llamadas reales desde un guion aparte con el mismo código del SDK (en una, Muse usó el PC mientras se hablaba). Desde el botón de la app, solo con un motor de mentira: estados, silencios, avisos y animaciones de la mascota. El menú de la bandeja para colgar, sin probar. |
+| Llamada de voz | Una llamada real desde el botón de la app (159 s, con auriculares, sin errores) y dos desde un guion aparte con el mismo código del SDK (en una, Muse usó el PC mientras se hablaba). Con un motor de mentira: estados, silencios, avisos y animaciones de la mascota. El menú de la bandeja para colgar, sin probar. |
+| Mascota en directo | Una videollamada real de 60 s desde un guion aparte (1462 cuadros, ninguno perdido; Muse usó el PC). El decodificador y el recorte, con ese vídeo guardado: los 1462 cuadros. En la app, solo reproduciendo ese vídeo con un motor de mentira: la mascota se mueve, vuelve a la animación si el vídeo se para y al vídeo cuando sigue. Una llamada real con vídeo desde el botón, sin probar. Windows sin decodificador H.264 (ediciones N), sin probar. |
 | Recorte de pantalla | Abrirlo y cancelarlo. Un recorte completo, no. |
 | Elegir una carpeta para cerrarla | La lista y «Quitar exclusión», sí. El cuadro de Windows para elegirla, no. |
 | «Informar de un problema» | Que el botón existe y qué dirección abre. Pulsarlo, no. |

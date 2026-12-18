@@ -784,10 +784,32 @@ public sealed class EngineClient
     public event Action? CallChanged;
 
     /// <summary>Llama a Muse: el micrófono de este PC va hacia él hasta que se cuelgue. Solo lo pide el dueño.</summary>
-    public void StartCall(bool headphones)
+    /// <param name="video">Pide además el vídeo de Muse hablando (<see cref="CallVideo"/>). De aquí no sube ninguna imagen.</param>
+    public void StartCall(bool headphones, bool video = false)
     {
         (CallProblem, CallEnd) = ("", "");
-        Send(new { op = "call_start", headphones });
+        Send(new { op = "call_start", headphones, video });
+    }
+
+    /// <summary>Un trozo del vídeo de Muse en una llamada (H.264), en su orden. Llega FUERA del hilo de la interfaz, para
+    /// no frenarla con 25 trozos por segundo.</summary>
+    public event Action<byte[]>? CallVideo;
+
+    private const string VideoLine = "{\"event\": \"call_video\"";
+
+    private void Video(string line)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(line);
+            if (Bytes(document.RootElement, "unit") is { Length: > 0 } unit)
+            {
+                CallVideo?.Invoke(unit);
+            }
+        }
+        catch (JsonException)
+        {
+        }
     }
 
     public void StopCall() => Send(new { op = "call_stop" });
@@ -969,6 +991,11 @@ public sealed class EngineClient
         {
             while (await process.StandardOutput.ReadLineAsync() is { } line)
             {
+                if (line.StartsWith(VideoLine, StringComparison.Ordinal))
+                {
+                    if (!_stopping && ReferenceEquals(_process, process)) Video(line);
+                    continue;
+                }
                 _ui.TryEnqueue(() =>
                 {
                     if (!_stopping && ReferenceEquals(_process, process)) Handle(line);
@@ -1150,6 +1177,9 @@ public sealed class EngineClient
                     {
                         OwnerSaid?.Invoke(wroteId, ActivityEntry.Text(message, "text"));
                     }
+                    break;
+                case "call_video":
+                    Video(line);
                     break;
                 case "call":
                     SetCall(ActivityEntry.Text(message, "state"), Flag(message, "mic_off"), Flag(message, "sound_off"),

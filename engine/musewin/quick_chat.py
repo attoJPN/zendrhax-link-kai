@@ -58,6 +58,10 @@ class Doing:
         self._now = (IDLE, "")
         self._guessed = False       # lo último es una suposición: el servidor aún no ha dicho nada
 
+    @property
+    def working(self) -> bool:
+        return self._now[0] != IDLE
+
     def take(self, event: dict, replayed: bool = False) -> None:
         name = event.get("event")
         if name == "agent.status":

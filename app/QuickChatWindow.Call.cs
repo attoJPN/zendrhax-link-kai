@@ -28,7 +28,8 @@ public sealed partial class QuickChatWindow
             : _engine.State != LinkState.Connected ? CallTexts.Ended("offline", "") : "";
         if (_callNote.Length == 0)
         {
-            _engine.StartCall(AppSettings.CallHeadphones);
+            // El vídeo de Muse hablando solo tiene dónde verse si la mascota está puesta.
+            _engine.StartCall(AppSettings.CallHeadphones, AppSettings.CallVideo && AppSettings.Mascot);
         }
         ShowCall();
     }

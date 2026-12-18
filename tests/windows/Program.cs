@@ -585,6 +585,28 @@ Check(!phone.InCall && !phone.CallMicOff && !phone.CallSoundOff && phone.CallEnd
 phone.Handle("""{"event":"call","state":"raro","mic_off":true,"problem":"microphone"}""");
 Check(!phone.InCall && phone.CallProblem == "microphone", "un estado que no conoce no es una llamada");
 
+// La mascota en directo: el vídeo de Muse en una llamada, trozo a trozo.
+var liveUnits = new List<byte[]>();
+phone.CallVideo += liveUnits.Add;
+phone.Handle("""{"event": "call_video", "key": true, "unit": "AAAAAWU="}""");
+phone.Handle("""{"event": "call_video", "key": false, "unit": ""}""");
+phone.Handle("""{"event": "call_video", "key": false, "unit": "no es base64"}""");
+Check(liveUnits.Count == 1 && liveUnits[0].SequenceEqual(new byte[] { 0, 0, 0, 1, 0x65 }), "un trozo de vídeo llega tal cual; uno vacío o roto, no");
+Check(MuseWindows.LivePicture.IsKey(liveUnits[0]) && !MuseWindows.LivePicture.IsKey(new byte[] { 0, 0, 0, 1, 0x41, 9 })
+    && !MuseWindows.LivePicture.IsKey(Array.Empty<byte>()), "sabe cuál trae un cuadro entero");
+var liveFit = MuseWindows.LivePicture.Fit(448, 768, 168);
+Check(liveFit.CropTop >= 0 && liveFit.CropTop + liveFit.CropHeight <= 768 && liveFit.Width <= 168 && liveFit.Height <= 168
+    && Math.Max(liveFit.Width, liveFit.Height) == 168, "el recorte del vídeo cabe en la mascota");
+// Un cuadro NV12 de 8x8: fondo blanco (Y=235) con un cuadrado oscuro (Y=16) en el centro; sin color (U=V=128).
+var liveNv12 = Enumerable.Repeat((byte)128, 8 * 8 * 3 / 2).ToArray();
+for (var row = 0; row < 8; row++) for (var col = 0; col < 8; col++) liveNv12[row * 8 + col] = (byte)(row is > 1 and < 6 && col is > 1 and < 6 ? 16 : 235);
+var liveBgra = MuseWindows.LivePicture.Bgra(liveNv12, 8, 8, 8, 0, 8, 8, 8);
+Check(liveBgra.Length == 8 * 8 * 4 && liveBgra[0] == 255 && liveBgra[1] == 255 && liveBgra[2] == 255 && liveBgra[3] == 255
+    && liveBgra[(3 * 8 + 3) * 4] == 0 && liveBgra[(3 * 8 + 3) * 4 + 3] == 255, "el vídeo se pasa a color: blanco es blanco y negro es negro");
+var liveShort = false;
+try { MuseWindows.LivePicture.Bgra(new byte[10], 8, 8, 8, 0, 8, 8, 8); } catch (InvalidDataException) { liveShort = true; }
+Check(liveShort, "un cuadro a medias se rechaza en vez de leer fuera");
+
 // El chat rápido: lo que se dice, y el globo al lado de la mascota.
 var talk = new QuickTalk();
 talk.Say("hola");
