@@ -68,6 +68,7 @@ class Verdict:
     project: str = ""       # el nombre del proyecto que cambió la decisión; vacío si vale el permiso general
     outside: bool = False   # se ejecuta en un proyecto «sin preguntar», pero toca (o puede tocar) algo de fuera
     asks: bool = False      # el nivel del proyecto manda preguntarlo: ningún «permitir siempre» lo cubre
+    isolated: bool = False  # con el modo aislado, se escribe fuera de las carpetas abiertas a Muse: se pregunta
 
 
 def _stricter(one: str, other: str) -> str:

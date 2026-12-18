@@ -274,6 +274,10 @@ def _error_text(error: object) -> str:
     return str(error)[:400]
 
 
+# Con el modo aislado, por aquí pasa lo que se va a lanzar y su entorno (``isolation``).
+launch: Callable[[list, dict], tuple[list, dict]] | None = None
+
+
 class StdioConnection(_Connection):
     """Un programa que habla MCP por su entrada y salida: una línea JSON por mensaje."""
 
@@ -288,6 +292,8 @@ class StdioConnection(_Connection):
             raise McpError(f"the program does not exist: {program}")
         if cwd and not Path(cwd).is_dir():
             raise McpError(f"the folder does not exist: {cwd}")
+        if launch is not None:
+            argv, env = launch(argv, env)
         try:
             self._process = subprocess.Popen(
                 argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

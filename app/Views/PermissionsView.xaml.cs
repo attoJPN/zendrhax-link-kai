@@ -22,7 +22,7 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, BrakeCard, PressCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, ClipboardCard, ControlsCard, PowerCard, HealthCard, PersonalLockCard, SystemLockCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
+        _cards = [RunCard, BrakeCard, PressCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, ClipboardCard, ControlsCard, PowerCard, HealthCard, IsolatedCard, PersonalLockCard, SystemLockCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
@@ -37,6 +37,8 @@ public sealed partial class PermissionsView : UserControl
         engine.ProfilesChanged += ShowProfile;
         engine.Projects.CollectionChanged += (_, _) => ShowProjects();
         engine.McpChanged += ShowMcp;
+        engine.McpChanged += ShowIsolation;
+        engine.IsolationChanged += ShowIsolation;
         engine.McpAddProblems += ShowMcpProblems;
         engine.McpTested += OnMcpTested;
         ShowModes();
@@ -170,8 +172,51 @@ public sealed partial class PermissionsView : UserControl
         }
     }
 
+    /// <summary>El modo aislado: qué cerró Windows, dónde puede escribir Muse y lo que queda abierto con los ajustes de ahora.</summary>
+    private void ShowIsolation()
+    {
+        var state = _engine.Isolation;
+        var on = _engine.Permissions.TryGetValue("lock.isolated", out var mode) && mode == "allow";
+        FolderLimits.Text = on
+            ? Loc.T("Con el modo aislado, Windows cierra estas carpetas a los comandos, las terminales y los servidores MCP que arranca la app. No marca las carpetas del sistema ni las de las apps excluidas: muchas dejarían de funcionar. Mientras una carpeta esté cerrada así, tampoco la leen por su cuenta las apps de la Tienda (Fotos, Reproductor multimedia). Algunas herramientas no funcionan aisladas (ping, instaladores).")
+            : Loc.T("En los archivos y las búsquedas el cierre es exacto. En los comandos y en MCP se reconoce la carpeta por su ruta o su nombre: frena, pero no es una garantía total, porque un comando rebuscado podría llegar sin nombrarla. El modo aislado lo cierra de verdad. Con «Usar el ratón y el teclado» encendido, Muse podría abrir un archivo de esas carpetas desde otro programa.");
+        IsolationBar.IsOpen = on;
+        if (!on)
+        {
+            return;
+        }
+        var lines = new List<string>();
+        if (state.Failed.Count > 0)
+        {
+            lines.Add(Loc.T("Windows no aceptó el cierre en: {0}. Pasa en unidades sin permisos de Windows (USB, red). Ahí sigue solo el freno.", string.Join(", ", state.Failed)));
+        }
+        lines.Add(state.Closed.Count == 0
+            ? Loc.T("Aún no hay ninguna carpeta cerrada: enciende un interruptor de arriba o excluye una carpeta.")
+            : Loc.T("Carpetas cerradas por Windows: {0}.", state.Closed.Count));
+        lines.Add(state.Open.Count == 0
+            ? Loc.T("Los comandos de Muse no pueden escribir en ninguna carpeta: añade una en la página Proyectos.")
+            : Loc.T("Los comandos de Muse solo escriben en: {0}.", string.Join(", ", state.Open)));
+        var gaps = new List<string>();
+        if (!_engine.Permissions.TryGetValue("screen.input", out var input) || input != "deny")
+        {
+            gaps.Add(Loc.T("con «Usar el ratón y el teclado» sin apagar, Muse puede abrir un archivo desde otro programa"));
+        }
+        // Un servidor MCP maneja un programa del dueño (Blender, Unity) o es una dirección: eso queda fuera.
+        var servers = _engine.McpServers.Where(server => server.State != "off").Select(server => server.Name).ToList();
+        if (servers.Count > 0)
+        {
+            gaps.Add(Loc.T("los programas tuyos que manejan los servidores MCP no van aislados ({0})", string.Join(", ", servers)));
+        }
+        gaps.Add(Loc.T("un comando puede hacer una foto de lo que haya en pantalla"));
+        lines.Add(Loc.T("Lo que esto no cierra: {0}.", string.Join("; ", gaps)));
+        IsolationBar.Severity = state.Failed.Count > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+        IsolationBar.Title = state.Busy ? Loc.T("Poniendo las marcas de Windows…") : Loc.T("Modo aislado encendido");
+        IsolationBar.Message = string.Join("\n", lines);
+    }
+
     private void ShowFolders()
     {
+        ShowIsolation();
         FolderExclusions.Children.Clear();
         var closed = ClosedFolders().OrderBy(path => path, StringComparer.CurrentCultureIgnoreCase).ToList();
         foreach (var path in closed)
@@ -199,6 +244,9 @@ public sealed partial class PermissionsView : UserControl
         }
         if (closed.Count == 0)
             FolderExclusions.Children.Add(new TextBlock { Text = Loc.T("Ninguna carpeta excluida"), Opacity = .72 });
+        // La pestaña dice cuántas cosas hay cerradas: las carpetas elegidas y cada interruptor encendido.
+        var shut = closed.Count + new[] { "lock.personal", "lock.system", "lock.isolated" }.Count(name => _engine.Permissions.TryGetValue(name, out var mode) && mode == "allow");
+        FoldersTab.Text = shut > 0 ? Loc.T("Carpetas cerradas ({0})", shut) : Loc.T("Carpetas cerradas");
     }
 
     private void ShowAvailability()
@@ -357,6 +405,7 @@ public sealed partial class PermissionsView : UserControl
         ChatPanel.Visibility = chosen == ChatTab ? Visibility.Visible : Visibility.Collapsed;
         McpPanel.Visibility = chosen == McpTab ? Visibility.Visible : Visibility.Collapsed;
         ExcludedPanel.Visibility = chosen == ExcludedTab ? Visibility.Visible : Visibility.Collapsed;
+        FoldersPanel.Visibility = chosen == FoldersTab ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = chosen == SessionsTab ? Visibility.Visible : Visibility.Collapsed;
         RulesPanel.Visibility = chosen == RulesTab ? Visibility.Visible : Visibility.Collapsed;
         // En una ventana estrecha la pestaña elegida puede quedar a medias: se trae entera a la vista.

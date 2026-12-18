@@ -75,13 +75,15 @@ MODES = {
     # Cerrarle a Muse las carpetas personales y las del sistema (folder_lock.py). «allow» es el bloqueo puesto.
     "lock.personal": (ALLOW, DENY),
     "lock.system": (ALLOW, DENY),
+    # El modo aislado: los comandos de Muse, con el nivel Bajo de Windows (isolation.py). «allow» es encendido.
+    "lock.isolated": (ALLOW, DENY),
 }
 DEFAULTS = {
     "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
     "device.health": ALLOW, "device.presence": ALLOW, "presence.app": DENY, "pc.awake": ALLOW, "pc.notice": ALLOW, "chat.approve": DENY,
     "chat.approve.admin": DENY, "pause.terminals": DENY, "system.brake": ALLOW, "screen.brake": ALLOW, "system.vaults": ALLOW,
     "sense.disk": DENY, "sense.crash": DENY, "sense.downloads": DENY, "sense.restart": DENY, "sense.act": DENY,
-    "pc.clipboard": ASK, "pc.controls": ASK, "pc.power": DENY, "lock.personal": DENY, "lock.system": DENY,
+    "pc.clipboard": ASK, "pc.controls": ASK, "pc.power": DENY, "lock.personal": DENY, "lock.system": DENY, "lock.isolated": DENY,
 }
 
 

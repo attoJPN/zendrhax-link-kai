@@ -42,7 +42,7 @@ from pathlib import Path
 
 from musegadget import __version__, config, fileops
 from musewin import screen_actions
-from musewin import clipboard, pc_controls, window_arrange
+from musewin import clipboard, isolation, pc_controls, window_arrange
 from musewin import desktop_input, elevated, file_backup, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
@@ -652,7 +652,7 @@ class WindowsExecutor(base.Executor):
             return self.backups.objection(params)
         return None
 
-    def _child_options(self) -> dict:
+    def _child_options(self, isolated: bool = False) -> dict:
         # El proceso hijo hereda el entorno del usuario, sin las credenciales del motor.
         env = {k: v for k, v in os.environ.items()
                if not k.upper().startswith(("MUSEGADGET_", "MUSEWIN_", "WEBVIEW2_"))}
@@ -667,6 +667,8 @@ class WindowsExecutor(base.Executor):
         env["MUSEWIN_WATCHES_DIR"] = str(watches_dir())
         env["MUSEWIN_WATCH_SCREEN"] = "on" if self.may_send_screen is not None and self.may_send_screen() else "off"
         env["MUSEWIN_WATCH"] = "off" if self.may_notify is not None and not self.may_notify() else "on"
+        if isolated:        # lo temporal y las cachés, donde un proceso aislado puede escribir
+            env = isolation.environment(env)
         return {
             "env": env,
             "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,
@@ -685,8 +687,10 @@ class WindowsExecutor(base.Executor):
         started = time.monotonic()
         streams = (long_output.Spool(self.outputs, "stdout"), long_output.Spool(self.outputs, "stderr"))
         try:
+            # Con el modo aislado, el comando y todo lo que arranque nacen con el nivel Bajo de Windows.
             _stdout, _stderr, exit_code, timed_out = self._run_child(
-                [self.shell, *_SHELL_FLAGS, _PRELUDE + command], cwd, timeout_s, sinks=streams)
+                [self.shell, *_SHELL_FLAGS, _PRELUDE + command], cwd, timeout_s, sinks=streams,
+                isolated=isolation.enabled())
         except OSError as exc:
             return error(f"could not start command: {exc}")
         finally:
@@ -1290,8 +1294,8 @@ class WindowsExecutor(base.Executor):
     def _elevate(self, command: str, cwd: str, timeout_s: float) -> dict:
         return elevated.run(command, cwd, timeout_s, self.shell, stoppable=True)
 
-    def _run_child(self, argv: list, cwd: str, timeout_s: float,
-                   stdin: bytes | None = None, sinks: tuple | None = None) -> tuple[bytes, bytes, int, bool]:
+    def _run_child(self, argv: list, cwd: str, timeout_s: float, stdin: bytes | None = None,
+                   sinks: tuple | None = None, isolated: bool = False) -> tuple[bytes, bytes, int, bool]:
         """Ejecuta ``argv``. Devuelve stdout, stderr, código de salida y si agotó el tiempo.
 
         Al agotar el tiempo se mata el árbol de procesos entero. Un nieto que
@@ -1300,10 +1304,10 @@ class WindowsExecutor(base.Executor):
         """
         self._turn.cut = False
         proc = subprocess.Popen(
-            argv, cwd=cwd,
+            isolation.wrap(argv) if isolated else argv, cwd=cwd,
             stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-            **self._child_options(),
+            **self._child_options(isolated),
         )
         with self._children_lock:
             self._children[proc.pid] = proc

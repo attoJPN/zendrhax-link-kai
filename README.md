@@ -113,7 +113,7 @@ Credential Manager are **blocked by default** for everything: screen, files,
 commands and MCP. You can lift it in the same tab. For commands only their
 text is checked: it is a brake, not a guarantee.
 
-In the same tab, **Folders closed to Muse**: one switch for your personal
+In **Permissions → Closed folders**: one switch for your personal
 folders (Desktop, Documents, Downloads, Pictures, Videos, Music and OneDrive),
 another for the system ones (Windows, Program Files, ProgramData and other
 users' folders) and a list with the ones you choose. They are off by default.
@@ -124,9 +124,44 @@ are refused. Only you change this, from the app.
 How far it goes: for files and searches the lock is exact. In commands and MCP
 the folder is recognized by its path or name, so a convoluted command could
 reach it without naming it; and with mouse and keyboard on, Muse could open a
-file from there in another program. It is not a Windows barrier: Muse works
-with your own account. If you need maximum safety, leave commands and the
-mouse on "Ask".
+file from there in another program. Isolated mode exists so the lock does not
+depend on reading the command.
+
+**Isolated mode** (same tab, off by default): Muse's commands, the terminals it
+opens and the MCP servers the app starts run at Windows' Low integrity level,
+and every closed folder carries a mark that Windows checks whenever a file is
+opened. It is your own account: no other user and no administrator rights are
+needed. With it:
+
+- A command cannot read a closed folder, however it gets there: another path,
+  a link, another program, Explorer, a scheduled task, WMI or WSL. All of that
+  was tried and Windows refused it. It cannot remove the mark either.
+- The app's own data folder (the token, the permissions, the activity) is
+  closed the same way.
+- Commands can only **write** in your Projects (those not set to read only or
+  closed) and in a temporary folder of their own. They cannot install programs
+  or change Windows settings, and some tools do not work (`ping`, installers,
+  tools that keep a cache in your profile).
+- A command cannot read the clipboard or the titles of other windows.
+- Administrator commands are off, and whatever Muse writes with the file tools
+  outside your Projects is always asked.
+
+What isolated mode does **not** close, and the app tells you according to your
+settings:
+
+- With mouse and keyboard on, Muse acts in your session and can open a file
+  from another program.
+- A command can take a picture of whatever is on screen.
+- A program of yours that an MCP server drives (Blender, Unity, or one reached
+  by address) is not isolated: its tool reads whatever that program can.
+- System folders and the folders of excluded apps carry no mark: many would
+  stop working. The brake still applies to them.
+- While a folder is closed this way, Store apps (Photos, Media Player) cannot
+  read it on their own either.
+- On a drive without Windows permissions (FAT or exFAT USB, many network
+  drives) the mark cannot be set; the app says which ones.
+
+Turning it off, or uninstalling the app, removes the marks.
 
 For direct actions you can authorize up to ten operations of the same kind
 in the same window for three minutes. Activating a button or ticking a box

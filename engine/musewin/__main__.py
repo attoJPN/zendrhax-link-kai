@@ -131,6 +131,13 @@ def cmd_unpair(_args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_unseal(_args: argparse.Namespace) -> int:
+    """Lo llama el desinstalador: las carpetas del dueño no se quedan con las marcas del modo aislado."""
+    from musewin import isolation, own_files
+    print(f"Marcas del modo aislado quitadas: {isolation.clear(own_files.data_folder())}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="musewin", description="Motor de Zendrhax Link")
     parser.add_argument("-v", "--verbose", action="store_true", help="muestra el registro detallado")
@@ -138,6 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("info", help="identidad y estado del emparejado").set_defaults(run=cmd_info)
     commands.add_parser("token", help="guarda el token SDK").set_defaults(run=cmd_token)
     commands.add_parser("check", help="prueba si el adaptador puede anunciar").set_defaults(run=cmd_check)
+    commands.add_parser("unseal", help="quita las marcas del modo aislado").set_defaults(run=cmd_unseal)
     pair_parser = commands.add_parser("pair", help="empareja con la app de Muse por Bluetooth")
     pair_parser.add_argument("--force", action="store_true", help="empareja aunque ya lo esté")
     pair_parser.add_argument("--timeout", type=int, default=600, help="segundos que dura la configuración")

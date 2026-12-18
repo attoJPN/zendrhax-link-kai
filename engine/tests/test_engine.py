@@ -287,7 +287,8 @@ class PermissionsTest(unittest.TestCase):
         self.assertEqual(Permissions(self.path).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
             "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "screen.brake": "allow", "system.vaults": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
-            "sense.act": "deny", "pc.clipboard": "ask", "pc.controls": "ask", "pc.power": "deny", "lock.personal": "deny", "lock.system": "deny"})
+            "sense.act": "deny", "pc.clipboard": "ask", "pc.controls": "ask", "pc.power": "deny", "lock.personal": "deny", "lock.system": "deny",
+            "lock.isolated": "deny"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
         permissions = Permissions(self.path)
@@ -325,7 +326,8 @@ class PermissionsTest(unittest.TestCase):
         self.assertEqual(Permissions(old).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
             "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "screen.brake": "allow", "system.vaults": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
-            "sense.act": "deny", "pc.clipboard": "ask", "pc.controls": "ask", "pc.power": "deny", "lock.personal": "deny", "lock.system": "deny"})
+            "sense.act": "deny", "pc.clipboard": "ask", "pc.controls": "ask", "pc.power": "deny", "lock.personal": "deny", "lock.system": "deny",
+            "lock.isolated": "deny"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
     def test_an_answer_cannot_claim_a_setting(self) -> None:
@@ -7949,7 +7951,10 @@ class PauseTest(unittest.TestCase):
         for module in ("executor_win.py", "sessions.py", "watches.py", "approvals.py", "chat_approval.py"):
             self.assertNotIn("pause.terminals", (ENGINE / "musewin" / module).read_text(encoding="utf-8"), module)
         service = (ENGINE / "musewin" / "service_win.py").read_text(encoding="utf-8")
-        self.assertEqual(service.count("sessions.stop_open("), 1)           # un solo sitio las cierra en bloque
+        # Dos sitios las cierran en bloque, y los dos por decisión del dueño: la pausa con su interruptor, y encender
+        # el modo aislado (las que había nacieron sin aislar).
+        self.assertEqual(service.count("sessions.stop_open("), 2)
+        self.assertIn("if isolation.enabled(saved):\n                            sessions.stop_open(sessions_dir())", service)
         self.assertIn("if not brake.active or permissions.mode(pause.TERMINALS) != \"allow\":", service)
 
     def test_help_tells_muse_when_a_pause_closed_its_terminals(self) -> None:

@@ -23,7 +23,7 @@ import re
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -34,7 +34,7 @@ from musegadget.muse_turn import Reply, _bare_message_id, _update_reply
 from musegadget.service import Service
 
 from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects, writing_from
-from musewin import approvals, exclusions, folder_lock, local_paths, screen_text, vaults, write_view
+from musewin import approvals, exclusions, folder_lock, isolation, local_paths, screen_text, vaults, write_view
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -410,7 +410,9 @@ class WindowsService(Service):
                           and self.executor.press_reason(params)))
         if shut or waits:
             log.info("%s not run: %s", name, ("a password manager" if shut == vaults.REFUSAL else "an excluded app"
-                     if shut == exclusions.REFUSAL else "a folder the owner closed" if shut == folder_lock.REFUSAL else "it is the app's own folder") if shut else "a chat answer is awaited")
+                     if shut == exclusions.REFUSAL else "a folder the owner closed" if shut == folder_lock.REFUSAL
+                     else "isolated mode is on" if shut == isolation.ADMIN_REFUSAL
+                     else "it is the app's own folder") if shut else "a chat answer is awaited")
             result = error(shut or _INPUT_WAITS)
             if self.activity is not None:
                 self.activity.record(name, params, Decision.PROTECTED if shut else Decision.ASKED_CHAT, result,
@@ -552,7 +554,11 @@ class WindowsService(Service):
         # Y lo de las apps que el dueño excluyó: tampoco por archivos, comandos ni MCP (``exclusions``).
         shut = shut or exclusions.refusal(name, params, desktop_input.blocked_apps(), text_files.where)
         # Y las carpetas que el dueño le cerró: las personales, las del sistema o las que excluyó (``folder_lock``).
-        return shut or folder_lock.refusal(name, params, text_files.where)
+        shut = shut or folder_lock.refusal(name, params, text_files.where)
+        # Con el modo aislado, un comando de administrador se saldría de él: no se ejecuta (``isolation``).
+        if not shut and name == "system.admin" and isolation.enabled():
+            shut = isolation.ADMIN_REFUSAL
+        return shut
 
     def _reads_freely(self, params: dict) -> bool:
         """Si Muse leería ese archivo sin preguntar: solo entonces el chat puede llevar líneas que ya tiene."""
@@ -578,6 +584,8 @@ class WindowsService(Service):
             app_version=self.app_update.installed if self.app_update is not None else "",
             app_update=self.app_update.available if self.app_update is not None else "",
             projects=self.projects,
+            isolated=(isolation.topic(self.projects.listing() if self.projects is not None else [])
+                      if isolation.enabled() else ""),
             paused=self.pause is not None and self.pause.active,
             done=self.activity,
             commands=self.commands(),
@@ -1094,6 +1102,9 @@ def run(app: bool = False) -> int:
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
     vaults.on = lambda: permissions.mode(vaults.SWITCH) != modes.DENY
     folder_lock.current = permissions.as_dict       # las carpetas que el dueño le cerró a Muse
+    isolation.current = permissions.as_dict         # y si sus comandos van aislados
+    mcp_servers.launch = lambda argv, env: ((isolation.wrap(argv), isolation.environment(env))
+                                            if isolation.enabled() else (argv, env))
     desktop_input.vault_page = screen_text.vault_page       # las páginas de contraseñas de los navegadores
     desktop_input.forget_pages = screen_text.forget_pages
     desktop_input.blocked_apps = lambda: frozenset(
@@ -1183,7 +1194,13 @@ def run(app: bool = False) -> int:
 
     def scope(name: str, params: dict, general: str) -> project_access.Verdict:
         """Lo que el dueño eligió para el proyecto en el que cae la petición."""
-        return project_access.judge(name, params, general, listed.rules(), executor.account.home)
+        verdict = project_access.judge(name, params, general, listed.rules(), executor.account.home)
+        # Con el modo aislado, lo que Muse escriba fuera de las carpetas que tiene abiertas se pregunta siempre: un
+        # archivo dejado donde Windows o el dueño lo ejecuten después saldría del aislamiento.
+        if (verdict.mode != modes.DENY and modes.SAME_AS.get(name, name) == "file.write" and isolation.enabled()
+                and isolation.outside(text_files.where(name, params), listed.listing())):
+            return replace(verdict, mode=modes.ASK, asks=True, isolated=True)
+        return verdict
 
     text_files.closed = lambda: project_access.closed_folders(listed.rules())
 
@@ -1234,6 +1251,23 @@ def run(app: bool = False) -> int:
 
                 threading.Thread(target=work, name="musewin-pause-terminals", daemon=True).start()
 
+            def seal(switched: bool = False) -> None:
+                """Deja las marcas de Windows como piden los permisos y los proyectos de ahora (``isolation``)."""
+                def work() -> None:
+                    saved = permissions.as_dict()
+                    if switched:
+                        # Lo que ya estaba en marcha nació con las reglas de antes: se cierra y se vuelve a lanzar.
+                        if isolation.enabled(saved):
+                            sessions.stop_open(sessions_dir())
+                            link.send({"event": "sessions", "sessions": sessions.listing(sessions_dir())})
+                        for item in hub.servers.items():
+                            if "url" not in item:
+                                hub.refresh_soon(item["id"])
+                    link.send({**isolation.status(saved), "busy": True})
+                    link.send(isolation.sync(saved, listed.listing(), own_files.data_folder()))
+
+                threading.Thread(target=work, name="musewin-isolation", daemon=True).start()
+
             def on_op(message: dict) -> None:
                 if message.get("op") == "forget_rule":
                     rules.remove(message.get("rule"))
@@ -1256,6 +1290,9 @@ def run(app: bool = False) -> int:
                         keeper.refresh()        # apagarlo suelta el PC al momento
                     if message.get("command") == pause.TERMINALS:
                         close_terminals()       # encenderlo ya en pausa las cierra ahora
+                    if saved and isinstance(wanted, str) and (
+                            wanted in (isolation.KEY, folder_lock.PERSONAL) or wanted.startswith(folder_lock.PREFIX)):
+                        seal(switched=wanted == isolation.KEY)
                 elif message.get("op") == "set_profile":
                     chosen = presets.modes(message.get("profile"))
                     saved = chosen is not None and permissions.set_many(chosen)
@@ -1336,16 +1373,19 @@ def run(app: bool = False) -> int:
                                          message.get("access"))
                     forget("the owner changed the projects")
                     link.send({"event": "projects", "projects": listed.listing(), "problem": problem})
+                    seal()
                 elif message.get("op") == "project_update":
                     problem = listed.update(message.get("id"), message.get("name"), message.get("note"),
                                             message.get("access"))
                     # lo que esperaba un «sí» se pidió con otros permisos
                     forget("the owner changed the projects")
                     link.send({"event": "projects", "projects": listed.listing(), "problem": problem})
+                    seal()
                 elif message.get("op") == "project_remove":
                     listed.remove(message.get("id"))
                     forget("the owner changed the projects")
                     link.send({"event": "projects", "projects": listed.listing()})
+                    seal()
                 elif message.get("op") == "mcp_list":
                     link.send({"event": "mcp", "servers": hub.status()})
                 elif message.get("op") in ("mcp_find", "mcp_parse"):
@@ -1423,6 +1463,7 @@ def run(app: bool = False) -> int:
             link.send({"event": "rules", "rules": rules.list()})
             link.send({"event": "watches", "watches": watcher.listing()})
             link.send({"event": "projects", "projects": listed.listing()})
+            seal()      # las marcas del modo aislado, repasadas al arrancar (o quitadas, si se apagó)
             hub.on_status = lambda servers: link.send({"event": "mcp", "servers": servers})
             link.send({"event": "mcp", "servers": hub.status()})
             link.send({"event": "awake", "holding": keeper.holding, "reason": keeper.reason})

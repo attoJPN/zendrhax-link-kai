@@ -144,6 +144,7 @@ _SCREEN_HINT = ("Verá todo lo que haya a la vista en ese momento, también lo p
 _OWN_HINT = "Nombra la carpeta de la propia app, donde están tus permisos y claves: por eso se pregunta siempre aquí"
 _ASK_HERE_HINT = "Es en un proyecto tuyo en el que pediste que esto se pregunte"
 _OUTSIDE_HINT = "Es en un proyecto que trabaja sin preguntar, pero este comando puede tocar cosas de fuera: por eso se pregunta"
+_ISOLATED_HINT = "El modo aislado está encendido y esto escribe fuera de tus proyectos: por eso se pregunta siempre"
 _GLOB_HINT = "Verá los nombres de los archivos de esa carpeta y de las que tiene dentro, no su contenido"
 _GREP_HINT = "Verá las líneas donde aparezca ese texto, en cualquier archivo de esa carpeta"
 _READ_HINT = "Verá los textos que haya en esa ventana, también los privados. Las contraseñas no se leen"
@@ -725,6 +726,8 @@ class Approver:
             shown["hints"] = (*shown["hints"], _INPUT_READ_HINT)
         if verdict.outside:
             shown["hints"] = (_OUTSIDE_HINT, *shown["hints"])
+        elif verdict.isolated:
+            shown["hints"] = (_ISOLATED_HINT, *shown["hints"])
         elif verdict.asks:
             shown["hints"] = (_ASK_HERE_HINT, *shown["hints"])
         if first_use:

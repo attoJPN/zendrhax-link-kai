@@ -104,7 +104,13 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:OpenNow}"; Flags: nowait postinst
 ; Cuando la app se actualiza sola lanza el instalador en silencio con /RELAUNCH=1.
 Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WantsRelaunch
 
+[UninstallRun]
+; El modo aislado deja marcas de Windows en las carpetas cerradas del dueño: se quitan antes de borrar el motor.
+Filename: "{app}\python\python.exe"; Parameters: "-s -E -B -X utf8 -m musewin unseal"; WorkingDir: "{app}\engine"; Flags: runhidden; RunOnceId: "ZendrhaxUnseal"
+
 [UninstallDelete]
+; Lo temporal y las cachés de los comandos del modo aislado.
+Type: filesandordirs; Name: "{%USERPROFILE}\AppData\LocalLow\ZendrhaxLink"
 ; Inno elimina solo los archivos del inventario. Se conservan los archivos ajenos.
 Type: dirifempty; Name: "{app}"
 

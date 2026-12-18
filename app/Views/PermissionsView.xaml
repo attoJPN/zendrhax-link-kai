@@ -80,6 +80,7 @@
                     <SelectorBarItem x:Name="ChatTab" />
                     <SelectorBarItem x:Name="McpTab" />
                     <SelectorBarItem x:Name="ExcludedTab" />
+                    <SelectorBarItem x:Name="FoldersTab" />
                     <SelectorBarItem x:Name="SessionsTab" />
                     <SelectorBarItem x:Name="RulesTab" />
                 </SelectorBar>
@@ -250,9 +251,9 @@
                            Style="{StaticResource CaptionTextBlockStyle}"
                            Text="Cubre la pantalla, los archivos, los comandos y los servidores MCP: tampoco puede abrir, cerrar ni leer los archivos o carpetas de esas apps. En archivos y comandos se reconocen por el nombre del programa y sus carpetas: frena, no es una garantía."
                            TextWrapping="Wrap" />
-                <TextBlock Margin="0,14,0,0"
-                           Style="{StaticResource BodyStrongTextBlockStyle}"
-                           Text="Carpetas cerradas a Muse" />
+            </StackPanel>
+
+            <StackPanel x:Name="FoldersPanel" Spacing="8" Visibility="Collapsed">
                 <TextBlock Margin="0,0,0,4"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Text="Muse no podrá leer, buscar ni cambiar nada en estas carpetas, ni ejecutar comandos o herramientas MCP que las nombren, aunque tenga permiso sin preguntar. Viene apagado."
@@ -271,16 +272,28 @@
                                          Header="Cerrar las carpetas del sistema" />
                 <Button x:Name="ExcludeFolderButton"
                         Click="OnExcludeFolder"
-                        Content="Excluir una carpeta" />
+                        Content="Excluir una carpeta"
+                        Style="{StaticResource AccentButtonStyle}" />
                 <InfoBar x:Name="FolderBar"
                          IsClosable="True"
                          IsOpen="False"
                          Severity="Warning" />
                 <StackPanel x:Name="FolderExclusions" Spacing="8" />
-                <TextBlock Margin="0,6,0,0"
+                <controls:PermissionCard x:Name="IsolatedCard"
+                                         Margin="0,10,0,0"
+                                         CanAsk="False"
+                                         Command="lock.isolated"
+                                         Description="Los comandos y las terminales de Muse se ejecutan aislados, y es Windows quien les niega estas carpetas, lleguen como lleguen. A cambio solo pueden escribir en tus Proyectos: no podrán instalar programas ni cambiar ajustes de Windows. No hace falta otra cuenta. Viene apagado."
+                                         Glyph="&#xE72E;"
+                                         Header="Modo aislado: que Windows haga cumplir el cierre" />
+                <InfoBar x:Name="IsolationBar"
+                         IsClosable="False"
+                         IsOpen="False"
+                         Severity="Informational" />
+                <TextBlock x:Name="FolderLimits"
+                           Margin="0,6,0,0"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Style="{StaticResource CaptionTextBlockStyle}"
-                           Text="En los archivos y las búsquedas el cierre es exacto. En los comandos y en MCP se reconoce la carpeta por su ruta o su nombre: frena, pero no es una garantía total, porque un comando rebuscado podría llegar sin nombrarla. Con «Usar el ratón y el teclado» encendido, Muse podría abrir un archivo de esas carpetas desde otro programa. Si necesitas la máxima seguridad, deja los comandos y el ratón en «Preguntar»."
                            TextWrapping="Wrap" />
             </StackPanel>
 

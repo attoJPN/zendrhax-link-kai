@@ -15,8 +15,8 @@ que se escribe con el teclado:
    (``%USERPROFILE%``, ``$env:windir``, ``$HOME``, ``~``) o, desde una carpeta de más arriba, con su nombre a secas.
 
 Lo tercero mira el texto: frena, no es una garantía. Un comando que llegue a la carpeta sin nombrarla (un comodín, un
-programa que la busque por su cuenta) no se ve. Con la misma cuenta de Windows no hay forma de cerrarlo del todo: se
-probó un candado del propio Windows y un comando se lo salta pidiéndoselo a otro programa del dueño.
+programa que la busque por su cuenta) no se ve. Lo que sí lo cierra es el modo aislado (``isolation``), que el dueño
+enciende aparte: ahí es Windows quien niega la carpeta a los comandos.
 """
 
 from __future__ import annotations

@@ -423,6 +423,10 @@ public sealed class PairAgain
 }
 
 /// <summary>Un servidor MCP que el dueño añadió: sus herramientas son comandos de Muse, con su interruptor.</summary>
+/// <summary>El modo aislado: encendido, poniendo marcas, y las carpetas que Windows cerró, abrió o no aceptó.</summary>
+public sealed record IsolationState(bool On, bool Busy, IReadOnlyList<string> Closed, IReadOnlyList<string> Open,
+    IReadOnlyList<string> Failed);
+
 public sealed class McpServer
 {
     public string Id { get; init; } = "";
@@ -642,6 +646,10 @@ public sealed class EngineClient
 
     /// <summary>El motor no pudo añadir una carpeta: "already_listed", "too_many" o "not_a_folder".</summary>
     public event Action<string>? ProjectProblem;
+
+    /// <summary>El modo aislado, como lo tiene el motor: si está puesto y qué carpetas marcó Windows.</summary>
+    public IsolationState Isolation { get; private set; } = new(false, false, [], [], []);
+    public event Action? IsolationChanged;
 
     /// <summary>Los servidores MCP del dueño, como los tiene el motor, con su estado.</summary>
     public ObservableCollection<McpServer> McpServers { get; } = new();
@@ -1329,6 +1337,11 @@ public sealed class EngineClient
                     {
                         ClipArrived?.Invoke(ActivityEntry.Text(message, "name"), video);
                     }
+                    break;
+                case "isolation":
+                    Isolation = new IsolationState(Flag(message, "on"), Flag(message, "busy"), TextList(message, "closed"),
+                        TextList(message, "open"), TextList(message, "failed"));
+                    IsolationChanged?.Invoke();
                     break;
                 case "awake":
                     KeepingAwake = Flag(message, "holding");

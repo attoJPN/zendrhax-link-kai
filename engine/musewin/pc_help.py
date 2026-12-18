@@ -48,6 +48,7 @@ class State:
     app_version: str = ""               # la versión instalada de la app, si la app la dijo
     app_update: str = ""                # una versión más nueva ya publicada, si la hay
     projects: object = None             # los proyectos del dueño (``projects.Projects``), si hay lista
+    isolated: str = ""                  # lo que cambia con el modo aislado encendido (``isolation.topic``); vacío si no
     paused: bool = False                # el dueño tiene la app en pausa: no se ejecuta nada
     done: object = None                 # el registro de actividad (``approvals.ActivityLog``), para el tema ``done``
     commands: tuple = ()                # los comandos registrados con Muse en este PC, sacados del motor
@@ -499,6 +500,8 @@ def _overview(state: State) -> str:
         # En pausa, nada de cómo está el PC: ni permisos, ni proyectos, ni lo último que hizo.
         return "\n".join([*lines, WORKING]).strip()
     lines += [WORKING, ""]
+    if state.isolated:      # cambia lo que sus comandos pueden hacer: lo primero que tiene que saber
+        lines += [state.isolated, ""]
     if state.commands:
         lines += [
             f"The commands this PC offers you, exactly ({len(state.commands)}, read from the app now): "

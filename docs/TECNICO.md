@@ -957,7 +957,7 @@ hora «HH:mm» opcional.
 
 ### Carpetas cerradas a Muse (`folder_lock.py`)
 
-En Permisos → Apps excluidas. Tres cosas, todas apagadas de fábrica y que solo
+En Permisos → Carpetas cerradas. Tres cosas, todas apagadas de fábrica y que solo
 cambia el dueño desde la app:
 
 - `lock.personal`: Escritorio, Documentos, Descargas, Imágenes, Vídeos, Música y
@@ -979,13 +979,74 @@ Qué cubre:
 | Pantalla | Una ventana del Explorador que enseña una carpeta cerrada cuenta como app excluida: no se lee, no se fotografía y no se usa |
 | `clipboard.write`, texto que Muse teclea | Se rechaza si nombra la carpeta |
 
-**Lo que no es.** No es una barrera de Windows. Se probó ponerla (un token
-restringido con una marca propia y una regla de denegación en la carpeta) y no
-aguanta mientras los comandos corran con la cuenta del dueño: el propio comando
-puede quitar la regla, o pedirle el archivo al Explorador, a una tarea
-programada o a WMI. Un cierre sin huecos pide que los comandos de Muse corran
-con otra cuenta de Windows; no está hecho. Hoy, en comandos, MCP y pantalla el
-cierre frena, no garantiza, y así lo dice la app.
+**Lo que no es.** Por sí solo no es una barrera de Windows: en comandos, MCP y
+pantalla frena, no garantiza, y así lo dice la app. La barrera es el modo
+aislado, que el dueño enciende aparte.
+
+### El modo aislado (`isolation.py`, `isolated_launch.py`)
+
+Interruptor `lock.isolated` (Permisos → Carpetas cerradas), apagado de fábrica y
+solo del dueño. No usa otra cuenta de Windows ni pide administrador.
+
+**Dos intentos, uno descartado.** Un token restringido con una regla de
+denegación en la carpeta no aguanta: el propio comando quita la regla, o le pide
+el archivo al Explorador, a una tarea programada o a WMI. Lo que sí aguanta son
+los niveles de integridad: un proceso de nivel Bajo no puede subirse el nivel,
+ni cambiar la marca de un objeto de nivel Medio, ni pedirle nada a los servicios
+del dueño. Por debajo del nivel Bajo (se probó) PowerShell, Python y git no
+arrancan.
+
+**Cómo se lanza.** `system.run` pasa por `isolation.wrap`: el motor lanza
+`python -I -S isolated_launch.py <programa…>`, que copia su token, lo baja a
+`S-1-16-4096`, crea el proceso suspendido con `CreateProcessAsUserW`, lo mete en
+un trabajo (job) con `JOB_OBJECT_UILIMIT_READCLIPBOARD | HANDLES` y lo reanuda.
+Si un paso falla, el programa no se ejecuta (sale con 125). Los hijos heredan
+nivel y trabajo: las terminales de `muse-session` nacen aisladas porque las abre
+un comando aislado. Los servidores MCP de programa pasan por el mismo sitio
+(`mcp_servers.launch`). Lo interno del motor (leer una página, el OCR) no.
+
+**Las marcas.** `isolation.sync` las deja como piden los permisos y los
+proyectos, y guarda en `isolation.json` cuáles puso y qué había antes:
+
+| Carpeta | Marca | Efecto para un proceso aislado |
+|---|---|---|
+| Las personales (`lock.personal`), las elegidas (`folder.*`), los proyectos cerrados | `S:(ML;OICI;NRNWNX;;;ME)` | Ni leer, ni escribir, ni ejecutar |
+| La carpeta de datos de la app | La misma | El token, los permisos y la actividad, cerrados |
+| Proyectos en general, preguntar, editar o libre; `sessions\` y `watches\` de los datos | `S:(ML;OICI;NW;;;LW)` | Puede escribir |
+| `WebView2\` de los datos | `S:(ML;OICI;NW;;;ME)` | Como sin marca: el navegador del chat usa procesos de nivel Bajo |
+
+Windows hereda la marca hacia dentro. Un archivo *movido* dentro desde la misma
+unidad conserva la suya: un vigilante por carpeta (`ReadDirectoryChangesW`) se la
+pone al llegar. Repasar una carpeta la recorre entera, así que se hace una vez
+por arranque del motor y al cerrarla; `sync` se llama al arrancar, al cambiar
+`lock.isolated`, `lock.personal` o una carpeta, y al cambiar los proyectos. Al encender se cierran las terminales abiertas y se
+relanzan los servidores MCP de programa: nacieron sin aislar. Al apagar o al
+desinstalar (`python -m musewin unseal`) se quitan y vuelve la marca que hubiera.
+
+**Además.** `system.admin` se rechaza (saldría del aislamiento). Lo que Muse
+escriba con `file.*` fuera de las carpetas abiertas se pregunta siempre, aunque
+los archivos estén en «sin preguntar» (`Verdict.isolated`): un archivo dejado
+donde Windows o el dueño lo ejecuten después saldría del aislamiento. `TEMP`,
+`TMP` y las cachés de npm, pip y uv apuntan a `LocalLow\ZendrhaxLink`, que
+Windows ya abre al nivel Bajo. `device.help` le cuenta
+a Muse dónde puede escribir.
+
+**Probado contra una carpeta cerrada, todo negado:** PowerShell, cmd, Python,
+robocopy, la ruta `\\?\`, un enlace duro, quitar la marca (icacls, Set-Acl,
+takeown), el Explorador por COM, `schtasks`, WMI, BITS, `\\localhost\C$`, WSL
+y leer el portapapeles. `tests/test_isolation.py` repite lo esencial con Windows
+de verdad en carpetas temporales.
+
+**Lo que no cierra.** El ratón y el teclado (`screen.input`) actúan en la sesión
+del dueño. Un comando aislado puede fotografiar la pantalla: se probó darle una
+estación de ventanas propia y vuelve a la del dueño con `OpenWindowStation`. Un
+servidor MCP por dirección no va aislado, ni el programa del dueño que maneje
+uno de programa (Blender, Unity): solo se aísla el puente. Las carpetas del sistema no llevan
+marca (no son del dueño y Windows las necesita), ni las de las apps excluidas
+(sus propios procesos de nivel Bajo dejarían de funcionar). Las apps de la
+Tienda son de nivel Bajo: tampoco leen por su cuenta una carpeta cerrada. En
+FAT, exFAT y muchas unidades de red no hay marcas: la app lista dónde falló.
+`ping` y las herramientas de msys (si hay otra abierta sin aislar) fallan.
 
 ### La salida larga de un comando (`long_output.py`)
 
@@ -1404,7 +1465,8 @@ se busque en su sitio y no en una lista larga:
 | Qué puede hacer | «Bloquear», «Preguntar» o «Permitir» por tipo de acción: comandos, administrador, ver la pantalla, ratón y teclado, leer y escribir archivos, estado del PC |
 | Desde el chat | Responder a los permisos desde el chat, y si eso vale también para administrador |
 | Servidores MCP | Los servidores MCP del dueño, cada uno con su interruptor |
-| Apps excluidas | Las apps que Muse no puede tocar, los gestores de contraseñas y las carpetas cerradas (`folder_lock.py`) |
+| Apps excluidas | Las apps que Muse no puede tocar y los gestores de contraseñas |
+| Carpetas cerradas (n) | Las carpetas personales, las del sistema, las que elija el dueño (`folder_lock.py`) y el modo aislado (`isolation.py`) |
 | Terminales (n) | Las terminales que Muse dejó abiertas: verlas, escribir en ellas o cerrarlas. También tiene su entrada en el menú |
 | Ya aceptado (n) | Lo que se marcó con «No volver a preguntarme por esto mismo», para quitarlo |
 
