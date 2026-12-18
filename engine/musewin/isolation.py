@@ -461,15 +461,28 @@ def outside(path: object, projects: list[dict], saved: dict | None = None) -> bo
     carpeta de arriba esté abierta."""
     if not isinstance(path, str) or not path.strip():
         return False
-    from musewin import local_paths
-    try:
-        real = local_paths.real(path)
-    except (OSError, ValueError):
-        real = path
     saved = current() if saved is None else saved
-    zones, plain = _zones(saved, projects), _key(real)
+    # Las dos puntas por su ruta de verdad: una carpeta dada con su nombre corto (PROGRA~1) o a través de un
+    # enlace es la misma carpeta, y comparar lo escrito con lo resuelto la daba por ajena.
+    zones: dict[str, str] = {}
+    for base, kind in _zones(saved, projects).items():
+        real = _real(base)
+        if _STRICT.index(kind) >= _STRICT.index(zones.get(real, "open")):
+            zones[real] = kind
+    plain = _real(path)
     nearest = max((base for base in zones if plain == base or plain.startswith(base + "\\")), key=len, default=None)
     return nearest is None or zones[nearest] != "open"
+
+
+_STRICT = ("open", "plain", "barred", "closed")     # de menos a más estricta: si dos rutas son la misma carpeta
+
+
+def _real(path: str) -> str:
+    from musewin import local_paths
+    try:
+        return _key(local_paths.real(path))
+    except (OSError, ValueError):
+        return _key(path)
 
 
 # --- ponerlas y quitarlas ---

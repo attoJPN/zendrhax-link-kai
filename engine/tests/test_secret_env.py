@@ -9,6 +9,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))     # también lanzadas desde la raíz del repo
+
 from musewin import approvals, elevated, mcp_servers, pc_help, permissions, secret_env
 from musewin.approvals import Approver, Decision, Rules
 from musewin.executor_win import WindowsExecutor

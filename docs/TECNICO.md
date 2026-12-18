@@ -5,7 +5,9 @@
 
 Esto es la referencia completa: cómo está hecha la app, cada comando que
 recibe Muse y lo que se ha probado. Para instalarla y usarla basta la portada:
-[en español](../README.es.md) o [en inglés](../README.md).
+[en español](../README.es.md) o [en inglés](../README.md). Qué garantiza cada
+protección, qué no, y lo que encontró la revisión de seguridad de diciembre de
+2026 están en [SECURITY.md](../SECURITY.md).
 
 App de escritorio que convierte este PC en un dispositivo de Muse. Le hablas a
 Muse como siempre, desde el móvil o desde la propia app, y Muse trabaja en el
@@ -2430,6 +2432,9 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
    vigila por su cuenta) y leer y buscar en
    archivos (`file.text`, `file.glob`, `file.grep`) y cambiar un trozo de uno
    (`file.edit`). Hecho.
+9. Portapapeles, mandos del PC, ventanas, atajos, rutinas, carpetas cerradas,
+   modo aislado y ocultar las claves a los comandos. Hecho, y poco probado en
+   uso real: ver «Qué está probado y qué no», al final.
 
 ## Requisitos
 
@@ -2493,6 +2498,18 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 - El chat rápido no visita los enlaces que manda Muse. Con «Ver vista previa», tu
   PC abre esa página una vez, sin cookies, y ella ve tu dirección IP. Las imágenes
   del chat y las que adjuntas no se guardan en el disco.
+- Lo que Muse lee del portapapeles le llega a Muse. El texto no se guarda ni se
+  apunta: Actividad y `engine.log` llevan cuántos caracteres eran, no cuáles.
+- El dictado es el de Windows (Win + H): el audio lo reconoce Windows con el
+  servicio de Microsoft, según la configuración del usuario. La app no abre el
+  micrófono, no graba y no envía audio.
+- Las rutinas (`routines.json`) y su sello (`routines.seal`) se quedan en la
+  carpeta de datos. Una rutina sale como un mensaje del dueño a Muse.
+- «Informar de un problema» abre en el navegador el formulario del repositorio.
+  La dirección no lleva nada del usuario; el informe va en el portapapeles y lo
+  pega él.
+- Con «Ocultar mis claves a los comandos», el registro dice cuántas variables
+  parecen una clave, nunca sus nombres ni sus valores.
 
 ## Límites
 
@@ -2578,8 +2595,16 @@ y en cada pull request, en un Windows de GitHub recién creado:
 - Corre en una máquina que no es la del desarrollo, y eso encuentra cosas: la
   primera ejecución destapó que la carpeta de copias se podía alcanzar con una
   ruta en nombre corto de Windows (`RUNNER~1`), cosa que en el PC de
-  desarrollo no ocurría. Lo que no puede probar es lo que necesita hardware o
-  una cuenta: Bluetooth, WSL, la vinculación y Muse de verdad.
+  desarrollo no ocurría. Volvió a pasar con el modo aislado: `isolation.outside`
+  comparaba la ruta resuelta del archivo con la carpeta del proyecto tal como
+  estaba escrita, y ahí daba por ajena una carpeta que era la misma; ahora
+  resuelve las dos, y una prueba lo repite con un enlace a la carpeta. Lo que
+  no puede probar es lo que necesita hardware o una cuenta: Bluetooth, WSL, la
+  vinculación y Muse de verdad.
+- Las pruebas se lanzan desde la raíz del repositorio (`discover -s
+  engine/tests`), así que cada archivo de pruebas pone `engine/` en la ruta de
+  Python por su cuenta: no puede depender de que otro archivo lo haya hecho
+  antes.
 
 ## Verificación local de fiabilidad
 
@@ -2596,5 +2621,26 @@ dotnet build app/ZendrhaxLink.csproj -c Release -p:Platform=x64
 Las pruebas C# enlazan el actualizador y el cliente del motor. Usan una respuesta
 HTTP en memoria, una carpeta temporal y sustitutos de WinUI. En la versión
 0.1.35 se probaron con WSL y usbipd simulados los cambios en la recuperación
-del adaptador y la identificación de la distribución. Para esta versión no se
-repitieron la vinculación física ni la actualización desde una versión anterior.
+del adaptador y la identificación de la distribución.
+
+## Qué está probado y qué no
+
+Dicho tal cual, para la versión que incluye el modo aislado y lo que vino con él:
+
+| Qué | Cómo se ha probado |
+|---|---|
+| Motor y app | Pruebas automáticas en cada cambio, en el PC del autor y en GitHub. Cubren la lógica, no un Muse de verdad. |
+| Uso diario | Un solo PC: Windows 11, x64, adaptador Bluetooth Realtek. |
+| Actualizar desde la versión anterior | En ese PC, en cada versión, con la app en uso. Desde versiones antiguas, no. |
+| Vinculación | A mano en ese PC, varias veces, hasta la serie 0.1.8x. No se repite en cada versión, ni se ha hecho en un PC limpio o con otros adaptadores. |
+| Modo aislado | Con Windows de verdad, pero en carpetas temporales y con carpetas de apps de mentira: un comando aislado recibe «Access is denied» y no puede quitar la marca. No con carpetas personales, apps excluidas ni servidores MCP reales. |
+| Ocultar las claves | Un comando y un comando de administrador reales no ven una clave de prueba. No con herramientas reales que usen las suyas. |
+| Sello de las rutinas | En una copia de la app con el cifrado real de Windows: una rutina metida por fuera no salió a su hora. |
+| El motor que no arranca | Con tres motores de mentira (uno que falla, uno que dice que hay otra copia, uno que se cierra sin decir nada). No con un fallo real en otro PC. |
+| Portapapeles | Con Windows de verdad en una estación de ventanas aparte, no con el portapapeles del usuario. |
+| Volumen, brillo, bloquear, suspender, apagar | Solo simulado. |
+| Dictado | Sin probar: enciende el micrófono. |
+| Recorte de pantalla | Abrirlo y cancelarlo. Un recorte completo, no. |
+| Elegir una carpeta para cerrarla | La lista y «Quitar exclusión», sí. El cuadro de Windows para elegirla, no. |
+| «Informar de un problema» | Que el botón existe y qué dirección abre. Pulsarlo, no. |
+| Windows 10 y ARM | Sin probar. |

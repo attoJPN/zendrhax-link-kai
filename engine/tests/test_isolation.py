@@ -14,6 +14,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))     # también lanzadas desde la raíz del repo
+
 from musewin import exclusions, folder_lock, isolated_launch, isolation, vaults
 
 _READ = "import sys; sys.stdout.write(open(sys.argv[1], encoding='utf-8').read())"
@@ -296,6 +301,22 @@ class IsolatedMode(unittest.TestCase):
             self.assertIsNone(WindowsService._shut("system.admin", {"command": "whoami"}, None))
 
     # --- un proyecto y una exclusión en la misma carpeta ---
+
+    def test_a_folder_reached_by_another_name_is_the_same_folder(self) -> None:
+        # Un enlace a la carpeta hace de «otro nombre», como el nombre corto de Windows (RUNNER~1).
+        link = self.root / "enlace"
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(self.project)], capture_output=True)
+        self.assertEqual(0, made.returncode, made.stderr)
+        self.addCleanup(lambda: os.path.lexists(link) and os.rmdir(link))
+        by_link = [{"path": str(link), "access": "free"}]
+        self.assertFalse(isolation.outside(str(link / "a.txt"), self.projects, self.saved))
+        self.assertFalse(isolation.outside(str(self.project / "a.txt"), by_link, self.saved))
+        self.assertTrue(isolation.outside(str(self.normal / "a.txt"), by_link, self.saved))
+        # Si la misma carpeta está dos veces, manda lo más estricto.
+        both = [{"path": str(link), "access": "free"}, {"path": str(self.project), "access": "read"}]
+        with mock.patch.object(isolation, "_zones", lambda saved, projects: {
+                isolation._key(str(link)): "open", isolation._key(str(self.project)): "plain"}):
+            self.assertTrue(isolation.outside(str(self.project / "a.txt"), both, self.saved))
 
     def test_an_exclusion_wins_over_a_project_in_the_same_folder_or_inside_it(self) -> None:
         inner = self.app / "perfil"

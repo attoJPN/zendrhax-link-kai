@@ -9,6 +9,11 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))     # también lanzadas desde la raíz del repo
+
 from musewin import approvals, clipboard, desktop_input, pc_controls, permissions as modes, screen_use, window_arrange
 from musewin.desktop_input import WindowInfo
 from musewin.executor_win import COMMAND_SPECS, WindowsExecutor

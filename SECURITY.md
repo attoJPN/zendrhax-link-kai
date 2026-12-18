@@ -1,0 +1,202 @@
+# Security · Seguridad
+
+[English](#english) · [Español](#español)
+
+## English
+
+Zendrhax Link lets an AI agent (Muse) use your PC. This page says, without
+decoration, what each protection really does, what it does not do, and what a
+security review found. It is a personal project: there is no security team, no
+response-time promise and no bug bounty. Only the latest version gets fixes.
+
+### Reporting a security problem
+
+- **Something that fails, with nothing sensitive in it:** use the
+  [bug form](https://github.com/rody8708/zendrhax-link/issues/new?template=bug.yml),
+  or the **Report a problem** button in the app's Diagnostics page.
+- **A vulnerability whose details should not be public yet:** open an
+  [issue](https://github.com/rody8708/zendrhax-link/issues/new) that says only
+  that you found a security problem, without the details. The author will
+  answer there to agree on a private way to send them. There is no private
+  reporting channel set up yet.
+
+Please do not paste tokens, pairing files, conversations or anything personal
+in an issue: issues are public.
+
+### What each protection guarantees
+
+Muse acts with your Windows user. The app decides what it hands to Muse; it
+is not a sandbox around Muse, except where "isolated mode" says so below.
+
+| Protection | Who enforces it | What it does not stop |
+|---|---|---|
+| A permission per action (off, ask, allow) | The app. Every request from Muse passes through it. | A command you allow can do anything your Windows user can. "Always allow" remembers the text of a command, not what a script does inside. |
+| Pause | The app. The PC refuses everything until you resume. | Nothing known. |
+| Excluded apps and password managers | Exact for the app's own screen, mouse, keyboard and file tools. For commands and MCP calls, by reading their text. | A command that hides the name, a copy of the program under another name, or a screenshot taken by a command. |
+| Closed folders | Exact for the file tools. For commands and MCP calls, by reading their text. | A command that builds the path in pieces or asks another program to open the file. |
+| Isolated mode (off by default) | Windows. What the app launches for Muse (commands, terminals, MCP servers) runs at low integrity with a restricted token, and Windows denies it the closed folders, the app's own data and the data folders of excluded apps. | The mouse and keyboard; a screenshot taken by a command; programs that were already running (an editor with its own MCP server reads what that editor can read); system folders and the folder where a program is installed. |
+| The brake for what cannot be undone | The app, by reading the text of the command. | A script that hides what it does. |
+| The button brake | The app, by reading the name of the button. | A button with only an icon, a keyboard shortcut, or an Enter that sends a message. |
+| Hide my keys from commands (off by default) | The app. What it launches starts without the environment variables named or shaped like a key. | The Windows registry, where those variables also live (reading them from there is always asked, unless the command hides it); and, without isolated mode, the environment of your other programs. |
+| Token and pairing keys encrypted | Windows (DPAPI), for your account. | A program running as you can ask Windows to decrypt them. |
+| The seal on settings and routines | The app notices a change made outside it and asks you. | A program running as you can forge the seal. |
+| Signed updates | The app checks an ECDSA signature made with the author's key before installing an update. | The first download: the installer has no Windows (Authenticode) signature, so SmartScreen warns. `installer/verify.ps1` checks the same signature by hand. |
+| Secrets hidden in the Activity history | A text filter. | A secret in a shape it does not recognize. |
+| The green border while Muse uses the screen | The app's own screen tools. | A script Muse starts with a command could use the screen without it. |
+
+Nothing here defends against a malicious program that already runs under your
+Windows account: it can press "Allow" in the permission window, read the same
+files and forge the seals.
+
+### The December 2026 review
+
+An internal review of the code at version 0.1.109. It was not an independent
+professional audit. It found twelve problems, all in features that had not
+been published yet. Ten were fixed before publishing:
+
+1. If saving failed while a protection was being turned off, it could end up
+   off. Now the previous state is kept.
+2. A project could override an excluded app in the same folder, and a
+   read-only project inside an editable one could be written. Now the
+   exclusion wins and the nearest rule decides.
+3. Windows could refuse to protect a folder and the app did not say so. Now
+   the app names the folder and does not count it as closed.
+4. The list used to undo the Windows marks could be lost. Now nothing is
+   marked before it is written down, and nothing is removed from the list
+   before it is undone.
+5. A screen read in progress could be delivered after you withdrew the
+   permission. Now it is discarded.
+6. In isolated mode a command could start before the folders were closed.
+   Now it waits.
+7. A "closed" project could be as wide as your whole profile or a drive. Now
+   it is not closed by Windows, and the app warns.
+8. The paste preview showed text that the clipboard marked as private. Now it
+   follows the same rule as reading.
+9. A type mismatch could close the engine when reading the clipboard. Fixed.
+10. A routine could be sent twice. Now it goes out by itself at most once a
+    day, and when it is not known whether it arrived, the app says so and
+    does not repeat it.
+
+Two were only reduced:
+
+11. Commands inherit your environment variables, which may hold keys. There is
+    now a switch to hide the ones that look like keys, off by default. It is
+    a brake, with the limits in the table.
+12. The integrity of the settings depends on local files. Routines now carry a
+    seal and a routine that appears from outside is not sent until you review
+    it, but a program running as you can still forge it.
+
+After that review, the tests on GitHub's machine found one more: the check
+that tells Muse whether a file is outside its writable folders compared a
+resolved path with an unresolved one, so a folder reached through a Windows
+short name was treated as foreign. Fixed.
+
+### What has not been tested
+
+- Isolated mode and "Hide my keys" with real personal folders, real excluded
+  apps and real MCP servers. They were tested with test folders, test apps and
+  a test key.
+- Dictation, a complete screen snip, and the volume, brightness, sleep and
+  shut-down controls on a real PC (simulated tests only).
+- Pairing on a clean PC and with Bluetooth adapters other than the author's.
+- Windows 10 and ARM PCs.
+
+## Español
+
+Zendrhax Link deja que un agente de IA (Muse) use tu PC. Esta página dice, sin
+adornos, qué hace de verdad cada protección, qué no hace y qué encontró una
+revisión de seguridad. Es un proyecto personal: no hay equipo de seguridad, ni
+plazo de respuesta prometido, ni recompensas. Solo se arregla la última versión.
+
+### Avisar de un problema de seguridad
+
+- **Algo que falla, sin nada delicado:** usa el
+  [formulario de problemas](https://github.com/rody8708/zendrhax-link/issues/new?template=bug.yml)
+  o el botón **Informar de un problema** de la página Diagnóstico de la app.
+- **Una vulnerabilidad cuyos detalles no deberían ser públicos todavía:** abre
+  una [incidencia](https://github.com/rody8708/zendrhax-link/issues/new) que
+  diga solo que has encontrado un problema de seguridad, sin los detalles. El
+  autor contestará ahí para acordar una vía privada. Aún no hay un canal
+  privado preparado.
+
+No pegues en una incidencia tokens, archivos de vinculación, conversaciones ni
+nada personal: las incidencias son públicas.
+
+### Qué garantiza cada protección
+
+Muse actúa con tu usuario de Windows. La app decide qué le da a Muse; no es
+una caja cerrada alrededor de Muse, salvo donde lo dice el «modo aislado».
+
+| Protección | Quién la hace cumplir | Qué no impide |
+|---|---|---|
+| Un permiso por acción (apagado, preguntar, permitir) | La app. Toda petición de Muse pasa por ella. | Un comando que permites puede hacer lo mismo que tu usuario de Windows. «Permitir siempre» recuerda el texto del comando, no lo que un script hace por dentro. |
+| Pausa | La app. El PC rechaza todo hasta que reanudes. | Nada conocido. |
+| Apps excluidas y gestores de contraseñas | Exacta en las herramientas de pantalla, ratón, teclado y archivos de la app. En comandos y llamadas MCP, leyendo su texto. | Un comando que esconda el nombre, una copia del programa con otro nombre o una foto de pantalla hecha por un comando. |
+| Carpetas cerradas | Exacta en las herramientas de archivos. En comandos y llamadas MCP, leyendo su texto. | Un comando que arme la ruta a trozos o le pida a otro programa que abra el archivo. |
+| Modo aislado (apagado de fábrica) | Windows. Lo que la app lanza para Muse (comandos, terminales, servidores MCP) corre con integridad baja y un token restringido, y Windows le niega las carpetas cerradas, los datos de la app y las carpetas de datos de las apps excluidas. | El ratón y el teclado; una foto de pantalla hecha por un comando; los programas que ya estaban abiertos (un editor con su propio servidor MCP lee lo que ese editor pueda leer); las carpetas del sistema y la carpeta donde está instalado un programa. |
+| El freno de lo que no tiene vuelta atrás | La app, leyendo el texto del comando. | Un script que esconda lo que hace. |
+| El freno de los botones | La app, leyendo el nombre del botón. | Un botón con solo un icono, un atajo de teclado o un Intro que envía un mensaje. |
+| Ocultar mis claves a los comandos (apagado de fábrica) | La app. Lo que lanza nace sin las variables de entorno con nombre o forma de clave. | El registro de Windows, donde esas variables también están (leerlas de ahí se pregunta siempre, salvo que el comando lo esconda); y, sin modo aislado, el entorno de tus otros programas. |
+| Token y claves de vinculación cifrados | Windows (DPAPI), para tu cuenta. | Un programa que corra como tú puede pedirle a Windows que los descifre. |
+| El sello de los ajustes y las rutinas | La app nota un cambio hecho por fuera y te pregunta. | Un programa que corra como tú puede falsificar el sello. |
+| Actualizaciones firmadas | La app comprueba una firma ECDSA hecha con la clave del autor antes de instalar una actualización. | La primera descarga: el instalador no lleva firma de Windows (Authenticode), así que SmartScreen avisa. `installer/verify.ps1` comprueba la misma firma a mano. |
+| Secretos ocultos en el historial de Actividad | Un filtro de texto. | Un secreto con una forma que no reconoce. |
+| El borde verde mientras Muse usa la pantalla | Las herramientas de pantalla de la app. | Un script que Muse lance con un comando podría usar la pantalla sin él. |
+
+Nada de esto defiende de un programa malicioso que ya corra con tu cuenta de
+Windows: puede pulsar «Permitir» en la ventana de permiso, leer los mismos
+archivos y falsificar los sellos.
+
+### La revisión de diciembre de 2026
+
+Una revisión interna del código en la versión 0.1.109. No fue una auditoría
+profesional independiente. Encontró doce problemas, todos en funciones que aún
+no se habían publicado. Diez se arreglaron antes de publicar:
+
+1. Si fallaba el guardado al apagar una protección, podía quedar apagada.
+   Ahora se conserva el estado anterior.
+2. Un proyecto podía ganar a una app excluida en la misma carpeta, y un
+   proyecto de solo lectura dentro de otro editable se podía escribir. Ahora
+   gana la exclusión y manda la regla más cercana.
+3. Windows podía negarse a proteger una carpeta sin que la app lo dijera.
+   Ahora la app la nombra y no la cuenta como cerrada.
+4. La lista para deshacer las marcas de Windows se podía perder. Ahora no se
+   marca nada sin apuntarlo antes, ni se borra de la lista sin haberlo
+   deshecho.
+5. Una lectura de pantalla en curso se podía entregar después de quitar el
+   permiso. Ahora se descarta.
+6. En modo aislado, un comando podía salir antes de que las carpetas
+   estuvieran cerradas. Ahora espera.
+7. Un proyecto «cerrado» podía ser tan amplio como todo tu perfil o un disco.
+   Ahora Windows no lo cierra, y la app avisa.
+8. La vista previa de pegar enseñaba texto que el portapapeles marcaba como
+   privado. Ahora sigue la misma regla que la lectura.
+9. Un fallo de tipos podía cerrar el motor al leer el portapapeles. Arreglado.
+10. Una rutina se podía mandar dos veces. Ahora sale sola como mucho una vez
+    al día y, si no se sabe si llegó, la app lo dice y no la repite.
+
+Dos solo se redujeron:
+
+11. Los comandos heredan tus variables de entorno, que pueden llevar claves.
+    Ahora hay un interruptor para ocultar las que parecen claves, apagado de
+    fábrica. Es un freno, con los límites de la tabla.
+12. La integridad de los ajustes depende de archivos locales. Las rutinas
+    llevan ahora un sello y la que aparece por fuera no se manda hasta que la
+    revises, pero un programa que corra como tú aún puede falsificarlo.
+
+Después de esa revisión, las pruebas en la máquina de GitHub encontraron uno
+más: la comprobación que le dice a Muse si un archivo queda fuera de sus
+carpetas de escritura comparaba una ruta resuelta con otra sin resolver, así
+que una carpeta alcanzada por su nombre corto de Windows se daba por ajena.
+Arreglado.
+
+### Lo que no está probado
+
+- El modo aislado y «Ocultar mis claves» con carpetas personales reales, apps
+  excluidas reales y servidores MCP reales. Se probaron con carpetas, apps y
+  una clave de prueba.
+- El dictado, un recorte de pantalla completo y los mandos de volumen, brillo,
+  suspender y apagar en un PC de verdad (solo pruebas simuladas).
+- La vinculación en un PC limpio y con adaptadores Bluetooth distintos del del
+  autor.
+- Windows 10 y los PC con ARM.

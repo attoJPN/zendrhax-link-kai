@@ -289,6 +289,33 @@ first.
   no warranty (see [LICENSE](LICENSE)).
 - Use your own token and do not share it: it is a credential of your account.
 
+## Project status
+
+So you know what you are installing:
+
+- **It is a personal project**, by one person in their spare time. It is at
+  0.1.x: it changes often and it can fail.
+- **It is written with the help of AI assistants**; the repository history
+  shows it. Every change passes hundreds of automated tests, on the author's
+  PC and on GitHub, before it is published.
+- **It is used daily on a single PC**, with Windows 11 and an x64 processor.
+  It has had little testing on other machines, and none on Windows 10 or ARM.
+- **What the automated tests do not cover:** Bluetooth, WSL, pairing and a
+  real Muse. Those are tested by hand, and not for every version.
+- **Lightly tested in real use:** isolated mode (with test folders and test
+  apps, not real ones), "Hide my keys from commands", timed routines,
+  dictation, the screen snip and the PC controls (volume, brightness, sleep,
+  shut down).
+- **It has no professional security audit.** An internal review was done in
+  December 2026. What it found, what was done about each finding, and which
+  protections are firm and which only slow things down is in
+  [SECURITY.md](SECURITY.md).
+- **Known problems:** on some PC the engine does not start after updating,
+  and the cause has not been found; Diagnostics says the reason it sees.
+  RivaTuner (the FPS counter of MSI Afterburner) can close the chat's built-in
+  browser; the app reopens it by itself. The rest is in the
+  [issues](https://github.com/rody8708/zendrhax-link/issues).
+
 ## Requirements
 
 - Windows 11, 64-bit. The installer also accepts Windows 10 version 2004 or
@@ -420,6 +447,15 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
   and the page sees your IP address. If you do not ask, it is not visited.
 - Once a day the app asks GitHub whether there is a newer version. You can
   turn that off in Settings.
+- What Muse reads from your clipboard reaches Muse, like a file it reads. The
+  app does not store that text or write it to its logs.
+- Dictation is the Windows one: the audio is recognized by Windows with
+  Microsoft's service, according to your settings. The app does not record or
+  send audio.
+- Routines are stored on your PC and go out as your own messages to Muse.
+- "Report a problem" opens GitHub in your browser. The report goes to your
+  clipboard and you paste it: it carries no names, paths or conversations, and
+  the app shows the exact text before copying it.
 
 ## Limits
 
@@ -433,6 +469,13 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
 - Meta may suspend your Muse's server, and the PC then shows as not connected
   until you open Muse.
 - Muse acts with the permissions of your Windows user.
+- The protections against commands (excluded apps, closed folders, the brake,
+  hiding keys) read the text of the command: they stop a mistake, not a
+  command that hides what it does. Only with isolated mode is it Windows that
+  denies access, and that does not cover everything either. The full table is
+  in [SECURITY.md](SECURITY.md).
+- None of this defends against a malicious program already running under your
+  Windows account.
 
 ## For developers
 

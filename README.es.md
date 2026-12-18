@@ -289,6 +289,33 @@ es cuánto puede hacer sin que lo veas antes.
   cual, sin garantía (ver [LICENSE](LICENSE)).
 - Usa tu propio token y no lo compartas: es una credencial de tu cuenta.
 
+## Estado del proyecto
+
+Para que sepas qué estás instalando:
+
+- **Es un proyecto personal**, de una sola persona y en su tiempo libre. Va por
+  la 0.1.x: cambia a menudo y puede fallar.
+- **Está escrito con ayuda de asistentes de IA**; el historial del repositorio
+  lo muestra. Cada cambio pasa cientos de pruebas automáticas, en el PC del
+  autor y en GitHub, antes de publicarse.
+- **Se usa a diario en un solo PC**, con Windows 11 y procesador x64. En otros
+  equipos se ha probado poco, y en Windows 10 y en ARM, nada.
+- **Lo que las pruebas automáticas no cubren:** el Bluetooth, WSL, la
+  vinculación y un Muse de verdad. Eso se prueba a mano, y no en cada versión.
+- **Poco probado en uso real:** el modo aislado (con carpetas y apps de
+  prueba, no con las de verdad), «Ocultar mis claves a los comandos», las
+  rutinas con hora, el dictado, el recorte de pantalla y los mandos del PC
+  (volumen, brillo, suspender, apagar).
+- **No tiene una auditoría de seguridad profesional.** En diciembre de 2026 se
+  hizo una revisión interna. Lo que encontró, lo que se hizo con cada cosa y
+  qué protecciones son firmes y cuáles solo frenan está en
+  [SECURITY.md](SECURITY.md).
+- **Problemas conocidos:** en algún PC el motor no arranca después de
+  actualizar, y la causa no está encontrada; Diagnóstico dice el motivo que ve.
+  RivaTuner (el contador de FPS de MSI Afterburner) puede cerrar el navegador
+  interno del chat; la app lo vuelve a abrir sola. El resto, en las
+  [incidencias](https://github.com/rody8708/zendrhax-link/issues).
+
 ## Qué necesitas
 
 - Windows 11 de 64 bits. El instalador también acepta Windows 10 versión
@@ -419,6 +446,14 @@ inventados. Hay más en [`media/`](media).
   y ella ve tu dirección IP. Si no la pides, no la visita.
 - Una vez al día la app pregunta a GitHub si hay una versión nueva. Se apaga
   en Configuración.
+- Lo que Muse lee de tu portapapeles le llega a Muse, como un archivo que lee.
+  La app no guarda ese texto ni lo apunta en sus registros.
+- El dictado es el de Windows: el audio lo reconoce Windows con el servicio de
+  Microsoft, según tu configuración. La app no graba ni envía audio.
+- Las rutinas se guardan en tu PC y salen como mensajes tuyos a Muse.
+- «Informar de un problema» abre GitHub en tu navegador. El informe va en tu
+  portapapeles y lo pegas tú: no lleva nombres, rutas ni conversaciones, y la
+  app enseña el texto exacto antes de copiarlo.
 
 ## Límites
 
@@ -433,6 +468,13 @@ inventados. Hay más en [`media/`](media).
 - Meta puede suspender el servidor de tu Muse, y entonces el PC sale sin conexión
   hasta que abras Muse.
 - Muse actúa con los permisos de tu usuario de Windows.
+- Las protecciones frente a los comandos (apps excluidas, carpetas cerradas, el
+  freno, ocultar las claves) leen el texto del comando: frenan un error, no a
+  un comando que esconda lo que hace. Solo con el modo aislado es Windows quien
+  niega el acceso, y tampoco lo cubre todo. La tabla completa está en
+  [SECURITY.md](SECURITY.md).
+- Nada de esto defiende de un programa malicioso que ya corra con tu cuenta de
+  Windows.
 
 ## Para desarrolladores
 
