@@ -178,8 +178,12 @@ public sealed partial class PermissionsView : UserControl
         var state = _engine.Isolation;
         var on = _engine.Permissions.TryGetValue("lock.isolated", out var mode) && mode == "allow";
         FolderLimits.Text = on
-            ? Loc.T("Con el modo aislado, Windows cierra estas carpetas a los comandos, las terminales y los servidores MCP que arranca la app. No marca las carpetas del sistema ni las de las apps excluidas: muchas dejarían de funcionar. Mientras una carpeta esté cerrada así, tampoco la leen por su cuenta las apps de la Tienda (Fotos, Reproductor multimedia). Algunas herramientas no funcionan aisladas (ping, instaladores).")
+            ? Loc.T("El modo aislado está encendido: Windows niega estas carpetas a los comandos, las terminales y los servidores MCP que arranca la app, lleguen como lleguen. Las carpetas del sistema no llevan esa marca: para ellas sigue solo el freno. Con «Usar el ratón y el teclado» encendido, Muse podría abrir un archivo de esas carpetas desde otro programa.")
             : Loc.T("En los archivos y las búsquedas el cierre es exacto. En los comandos y en MCP se reconoce la carpeta por su ruta o su nombre: frena, pero no es una garantía total, porque un comando rebuscado podría llegar sin nombrarla. El modo aislado lo cierra de verdad. Con «Usar el ratón y el teclado» encendido, Muse podría abrir un archivo de esas carpetas desde otro programa.");
+        IsolatedTab.Text = on ? Loc.T("Modo aislado (encendido)") : Loc.T("Modo aislado");
+        AppLimits.Text = on
+            ? Loc.T("El modo aislado está encendido: Windows niega a los comandos, las terminales y los servidores MCP que arranca la app las carpetas de datos de estas apps y de los gestores de contraseñas, lleguen como lleguen, y las apps siguen funcionando. Carpetas cerradas así: {0}. Las carpetas donde están instaladas no se pueden cerrar así (no guardan tus datos). Un comando sí puede hacer una foto de la pantalla con su ventana a la vista.", state.Barred.Count)
+            : Loc.T("Cubre la pantalla, los archivos, los comandos y los servidores MCP: tampoco puede abrir, cerrar ni leer los archivos o carpetas de esas apps. En archivos y comandos se reconocen por el nombre del programa y sus carpetas: frena, no es una garantía. El modo aislado lo cierra de verdad.");
         IsolationBar.IsOpen = on;
         if (!on)
         {
@@ -191,8 +195,9 @@ public sealed partial class PermissionsView : UserControl
             lines.Add(Loc.T("Windows no aceptó el cierre en: {0}. Pasa en unidades sin permisos de Windows (USB, red). Ahí sigue solo el freno.", string.Join(", ", state.Failed)));
         }
         lines.Add(state.Closed.Count == 0
-            ? Loc.T("Aún no hay ninguna carpeta cerrada: enciende un interruptor de arriba o excluye una carpeta.")
+            ? Loc.T("Aún no hay ninguna carpeta cerrada: se eligen en la pestaña «Carpetas cerradas».")
             : Loc.T("Carpetas cerradas por Windows: {0}.", state.Closed.Count));
+        lines.Add(Loc.T("Carpetas de apps excluidas y gestores de contraseñas cerradas por Windows: {0}.", state.Barred.Count));
         lines.Add(state.Open.Count == 0
             ? Loc.T("Los comandos de Muse no pueden escribir en ninguna carpeta: añade una en la página Proyectos.")
             : Loc.T("Los comandos de Muse solo escriben en: {0}.", string.Join(", ", state.Open)));
@@ -245,7 +250,7 @@ public sealed partial class PermissionsView : UserControl
         if (closed.Count == 0)
             FolderExclusions.Children.Add(new TextBlock { Text = Loc.T("Ninguna carpeta excluida"), Opacity = .72 });
         // La pestaña dice cuántas cosas hay cerradas: las carpetas elegidas y cada interruptor encendido.
-        var shut = closed.Count + new[] { "lock.personal", "lock.system", "lock.isolated" }.Count(name => _engine.Permissions.TryGetValue(name, out var mode) && mode == "allow");
+        var shut = closed.Count + new[] { "lock.personal", "lock.system" }.Count(name => _engine.Permissions.TryGetValue(name, out var mode) && mode == "allow");
         FoldersTab.Text = shut > 0 ? Loc.T("Carpetas cerradas ({0})", shut) : Loc.T("Carpetas cerradas");
     }
 
@@ -398,6 +403,8 @@ public sealed partial class PermissionsView : UserControl
         Scroller.ChangeView(null, 0, null, true);
     }
 
+    private void OnOpenIsolated(object sender, RoutedEventArgs args) => Sections.SelectedItem = IsolatedTab;
+
     private void OnSectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         var chosen = sender.SelectedItem;
@@ -406,6 +413,7 @@ public sealed partial class PermissionsView : UserControl
         McpPanel.Visibility = chosen == McpTab ? Visibility.Visible : Visibility.Collapsed;
         ExcludedPanel.Visibility = chosen == ExcludedTab ? Visibility.Visible : Visibility.Collapsed;
         FoldersPanel.Visibility = chosen == FoldersTab ? Visibility.Visible : Visibility.Collapsed;
+        IsolatedPanel.Visibility = chosen == IsolatedTab ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = chosen == SessionsTab ? Visibility.Visible : Visibility.Collapsed;
         RulesPanel.Visibility = chosen == RulesTab ? Visibility.Visible : Visibility.Collapsed;
         // En una ventana estrecha la pestaña elegida puede quedar a medias: se trae entera a la vista.

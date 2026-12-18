@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from musewin import folder_lock, isolation
+from musewin import exclusions, folder_lock, isolated_launch, isolation, vaults
 
 _READ = "import sys; sys.stdout.write(open(sys.argv[1], encoding='utf-8').read())"
 _WRITE = "import sys; open(sys.argv[1], 'w', encoding='utf-8').write('x')"
@@ -40,6 +40,15 @@ class IsolatedMode(unittest.TestCase):
         patched = mock.patch.object(isolation, "work_folder", lambda: self.work)
         patched.start()
         self.addCleanup(patched.stop)
+        # Las apps excluidas de la prueba: nunca las de verdad de este PC.
+        self.app = self.root / "app-excluida"
+        (self.app / "perfil").mkdir(parents=True)
+        (self.app / "perfil" / "chats.db").write_text("CHATS", encoding="utf-8")
+        self.apps: list[str] = [str(self.app)]
+        self.real_app_folders = isolation._app_folders
+        apps = mock.patch.object(isolation, "_app_folders", lambda saved: list(self.apps))
+        apps.start()
+        self.addCleanup(apps.stop)
 
     def tearDown(self) -> None:
         isolation.clear(self.data)
@@ -48,6 +57,14 @@ class IsolatedMode(unittest.TestCase):
     def sync(self, saved: dict | None = None, projects: list | None = None) -> dict:
         return isolation.sync(self.saved if saved is None else saved,
                               self.projects if projects is None else projects, self.data)
+
+    def other_low(self, path: Path) -> subprocess.CompletedProcess:
+        """Lee ``path`` desde un proceso de nivel Bajo sin la barrera: como los procesos propios de otra app."""
+        launch = ("import sys; sys.path.insert(0, sys.argv[1]); import isolated_launch as launcher; "
+                  "launcher.RESTRICT = False; launcher.main(sys.argv[2:])")
+        return subprocess.run([sys.executable, "-I", "-S", "-c", launch, str(Path(isolated_launch.__file__).parent),
+                               sys.executable, "-I", "-c", _READ, str(path)], capture_output=True, text=True,
+                              timeout=120, creationflags=subprocess.CREATE_NO_WINDOW)
 
     def low(self, code: str, path: Path) -> subprocess.CompletedProcess:
         """Ejecuta ``code`` en un Python aislado, como un comando de Muse."""
@@ -175,6 +192,84 @@ class IsolatedMode(unittest.TestCase):
         self.assertTrue(isolation.sealed(self.closed))
         isolation.clear(self.data)
         self.assertIn(";LW)", isolation.label(self.closed) or "")
+
+    # --- la barrera de las apps excluidas ---
+
+    def test_the_folders_of_excluded_apps_get_the_barrier_not_the_mark(self) -> None:
+        wanted = isolation.plan(self.saved, self.projects, self.data)
+        self.assertEqual("barred", wanted[isolation._key(str(self.app))])
+        self.apps = [str(self.closed), str(self.project)]       # lo que ya lleva otra marca del dueño se queda con ella
+        wanted = isolation.plan(self.saved, self.projects, self.data)
+        self.assertEqual("closed", wanted[isolation._key(str(self.closed))])
+        self.assertEqual("open", wanted[isolation._key(str(self.project))])
+
+    def test_which_folders_are_those(self) -> None:
+        with mock.patch.object(exclusions, "folders", lambda names: (Path("C:/a/whatsapp"),) if names else ()), \
+                mock.patch.object(vaults, "folders", lambda: [Path("C:/a/Bitwarden")]):
+            found = self.real_app_folders({"block.whatsapp.exe": "deny", "block.otra.exe": "allow"})
+            self.assertEqual([str(Path("C:/a/whatsapp")), str(Path("C:/a/Bitwarden"))], found)
+            self.assertEqual([], self.real_app_folders({vaults.SWITCH: "deny"}))    # sin apps y con el bloqueo quitado
+
+    def test_an_isolated_command_cannot_read_an_excluded_apps_folder_and_the_app_still_can(self) -> None:
+        state = self.sync()
+        self.assertEqual([isolation._key(str(self.app))], state["barred"])
+        secret = self.app / "perfil" / "chats.db"
+        self.assertTrue(isolation.barred(secret))
+        self.assertFalse(isolation.sealed(secret))              # sin la marca que dejaría fuera a la propia app
+        denied = self.low(_READ, secret)
+        self.assertNotEqual(0, denied.returncode)
+        self.assertNotIn("CHATS", denied.stdout)
+        self.assertEqual("CHATS", secret.read_text(encoding="utf-8"))       # el dueño
+        self.assertEqual("CHATS", self.other_low(secret).stdout)            # los procesos de nivel Bajo de la app
+
+    def test_an_isolated_command_cannot_remove_the_barrier(self) -> None:
+        self.sync()
+        secret = self.app / "perfil" / "chats.db"
+        for attempt in (["icacls", str(secret), "/reset"], ["icacls", str(self.app), "/inheritance:r"],
+                        ["takeown", "/f", str(secret)]):
+            subprocess.run(isolation.wrap(attempt), capture_output=True, timeout=120,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertTrue(isolation.barred(secret))
+        self.assertNotEqual(0, self.low(_READ, secret).returncode)
+
+    def test_a_file_with_permissions_of_its_own_gets_the_barrier_too(self) -> None:
+        own = self.app / "perfil" / "propio.db"
+        own.write_text("PROPIO", encoding="utf-8")
+        user = os.environ.get("USERDOMAIN", "") + "\\" + os.environ["USERNAME"]
+        subprocess.run(["icacls", str(own), "/inheritance:r", "/grant", f"{user}:F"], capture_output=True, check=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+        self.sync()
+        self.assertTrue(isolation.barred(own))
+        self.assertNotEqual(0, self.low(_READ, own).returncode)
+        self.sync({**self.saved, isolation.KEY: "deny"})
+        self.assertFalse(isolation.barred(own))
+        self.assertEqual("PROPIO", own.read_text(encoding="utf-8"))
+
+    def test_the_barrier_goes_when_the_app_is_no_longer_excluded_or_the_mode_is_off(self) -> None:
+        self.sync()
+        secret = self.app / "perfil" / "chats.db"
+        self.apps = []
+        self.assertEqual([], self.sync()["barred"])
+        self.assertFalse(isolation.barred(secret))
+        self.assertEqual("CHATS", self.low(_READ, secret).stdout)
+        self.apps = [str(self.app)]
+        self.sync()
+        self.assertTrue(isolation.barred(secret))
+        isolation.clear(self.data)
+        self.assertFalse(isolation.barred(secret))
+
+    def test_a_folder_windows_does_not_let_change_is_not_an_error(self) -> None:
+        self.apps = [os.environ.get("SystemRoot", r"C:\Windows") + r"\System32\drivers"]
+        state = self.sync()
+        self.assertEqual([], state["barred"])
+        self.assertEqual([], state["failed"])
+
+    def test_git_is_told_to_use_its_own_tls(self) -> None:
+        env = isolation.environment({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "a.b", "GIT_CONFIG_VALUE_0": "c"})
+        self.assertEqual(("2", "a.b", "http.sslBackend", "openssl"),
+                         (env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_KEY_1"],
+                          env["GIT_CONFIG_VALUE_1"]))
+        self.assertEqual("1", isolation.environment({})["GIT_CONFIG_COUNT"])
 
     def test_the_exit_code_and_the_output_come_through(self) -> None:
         answer = self.low("import sys; print('hola'); sys.stderr.write('aviso'); sys.exit(7)", self.normal)

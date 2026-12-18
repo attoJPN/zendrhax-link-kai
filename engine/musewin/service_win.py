@@ -1291,7 +1291,8 @@ def run(app: bool = False) -> int:
                     if message.get("command") == pause.TERMINALS:
                         close_terminals()       # encenderlo ya en pausa las cierra ahora
                     if saved and isinstance(wanted, str) and (
-                            wanted in (isolation.KEY, folder_lock.PERSONAL) or wanted.startswith(folder_lock.PREFIX)):
+                            wanted in (isolation.KEY, folder_lock.PERSONAL, vaults.SWITCH)
+                            or wanted.startswith((folder_lock.PREFIX, modes.BLOCK_PREFIX))):
                         seal(switched=wanted == isolation.KEY)
                 elif message.get("op") == "set_profile":
                     chosen = presets.modes(message.get("profile"))

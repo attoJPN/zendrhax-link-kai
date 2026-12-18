@@ -81,6 +81,7 @@
                     <SelectorBarItem x:Name="McpTab" />
                     <SelectorBarItem x:Name="ExcludedTab" />
                     <SelectorBarItem x:Name="FoldersTab" />
+                    <SelectorBarItem x:Name="IsolatedTab" />
                     <SelectorBarItem x:Name="SessionsTab" />
                     <SelectorBarItem x:Name="RulesTab" />
                 </SelectorBar>
@@ -246,11 +247,14 @@
                         Content="Excluir una aplicación"
                         Style="{StaticResource AccentButtonStyle}" />
                 <StackPanel x:Name="Exclusions" Spacing="8" />
-                <TextBlock Margin="0,6,0,0"
+                <TextBlock x:Name="AppLimits"
+                           Margin="0,6,0,0"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Style="{StaticResource CaptionTextBlockStyle}"
-                           Text="Cubre la pantalla, los archivos, los comandos y los servidores MCP: tampoco puede abrir, cerrar ni leer los archivos o carpetas de esas apps. En archivos y comandos se reconocen por el nombre del programa y sus carpetas: frena, no es una garantía."
                            TextWrapping="Wrap" />
+                <HyperlinkButton Padding="0"
+                                 Click="OnOpenIsolated"
+                                 Content="Ver el modo aislado" />
             </StackPanel>
 
             <StackPanel x:Name="FoldersPanel" Spacing="8" Visibility="Collapsed">
@@ -279,21 +283,48 @@
                          IsOpen="False"
                          Severity="Warning" />
                 <StackPanel x:Name="FolderExclusions" Spacing="8" />
-                <controls:PermissionCard x:Name="IsolatedCard"
-                                         Margin="0,10,0,0"
-                                         CanAsk="False"
-                                         Command="lock.isolated"
-                                         Description="Los comandos y las terminales de Muse se ejecutan aislados, y es Windows quien les niega estas carpetas, lleguen como lleguen. A cambio solo pueden escribir en tus Proyectos: no podrán instalar programas ni cambiar ajustes de Windows. No hace falta otra cuenta. Viene apagado."
-                                         Glyph="&#xE72E;"
-                                         Header="Modo aislado: que Windows haga cumplir el cierre" />
-                <InfoBar x:Name="IsolationBar"
-                         IsClosable="False"
-                         IsOpen="False"
-                         Severity="Informational" />
                 <TextBlock x:Name="FolderLimits"
                            Margin="0,6,0,0"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Style="{StaticResource CaptionTextBlockStyle}"
+                           TextWrapping="Wrap" />
+                <HyperlinkButton Padding="0"
+                                 Click="OnOpenIsolated"
+                                 Content="Ver el modo aislado" />
+            </StackPanel>
+
+            <StackPanel x:Name="IsolatedPanel" Spacing="8" Visibility="Collapsed">
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="Un espacio aislado (sandbox) dentro de tu misma cuenta de Windows: los comandos, las terminales y los servidores MCP que arranca la app se ejecutan con menos confianza, como las pestañas de un navegador. No hace falta otra cuenta. Viene apagado."
+                           TextWrapping="Wrap" />
+                <StackPanel Margin="0,0,0,4" Spacing="2">
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="• Solo escriben en tus Proyectos y en una carpeta temporal propia: no instalan programas ni cambian ajustes de Windows."
+                               TextWrapping="Wrap" />
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="• Windows les niega, lleguen como lleguen, tus carpetas cerradas, los datos de esta app y las carpetas de datos de las apps excluidas y de los gestores de contraseñas."
+                               TextWrapping="Wrap" />
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="• No leen el portapapeles ni los títulos de tus ventanas."
+                               TextWrapping="Wrap" />
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="• Los comandos de administrador quedan apagados."
+                               TextWrapping="Wrap" />
+                </StackPanel>
+                <controls:PermissionCard x:Name="IsolatedCard"
+                                         CanAsk="False"
+                                         Command="lock.isolated"
+                                         Description="Ejecutar aislado todo lo que Muse lanza en este PC. Al encenderlo se cierran las terminales que Muse tuviera abiertas y sus servidores MCP arrancan de nuevo."
+                                         Glyph="&#xE72E;"
+                                         Header="Modo aislado" />
+                <InfoBar x:Name="IsolationBar"
+                         IsClosable="False"
+                         IsOpen="False"
+                         Severity="Informational" />
+                <TextBlock Margin="0,6,0,0"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Text="Lo que no aísla: el ratón y el teclado de Muse, que actúan en tu sesión; una foto de pantalla hecha por un comando; y los programas tuyos que maneje un servidor MCP (Blender, Unity). No cierra las carpetas del sistema ni las de instalación de los programas: no son tuyas y Windows no deja. Mientras una de tus carpetas esté cerrada, tampoco la leen por su cuenta las apps de la Tienda (Fotos, Reproductor multimedia). No funcionan aislados: los instaladores, ping, curl y las descargas de PowerShell y .NET; git, npm, node y Python sí descargan."
                            TextWrapping="Wrap" />
             </StackPanel>
 

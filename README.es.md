@@ -103,7 +103,9 @@ fotografiar ni controlar: de las abiertas ahora, las instaladas o eligiendo su
 `.exe`. Cubre todo: sus ventanas, sus archivos y carpetas, y los comandos o
 llamadas MCP que los nombren. Con alguna exclusión activa solo se pueden capturar
 ventanas permitidas. En archivos y comandos se reconocen por el nombre del
-programa y sus carpetas: frena, no es una garantía.
+programa y sus carpetas: frena, no es una garantía. Con el modo aislado
+(más abajo) es Windows quien niega a los comandos de Muse las carpetas de
+datos de esas apps.
 
 Los gestores de contraseñas y autenticadores (1Password, Bitwarden, KeePass,
 LastPass, Authy y otros), las páginas de contraseñas de cualquier navegador
@@ -127,21 +129,27 @@ comando rebuscado podría llegar sin nombrarla; y con el ratón y el teclado
 encendidos, Muse podría abrir un archivo de ahí desde otro programa. Para que
 el cierre no dependa de leer el comando está el modo aislado.
 
-**Modo aislado** (misma pestaña, apagado de fábrica): los comandos de Muse, las
+**Modo aislado** (**Permisos → Modo aislado**, apagado de fábrica): un espacio
+aislado (sandbox) dentro de tu misma cuenta. Los comandos de Muse, las
 terminales que abre y los servidores MCP que arranca la app se ejecutan con el
-nivel de integridad Bajo de Windows, y cada carpeta cerrada lleva una marca que
-Windows comprueba al abrir cada archivo. Es tu misma cuenta: no hace falta otro
-usuario ni ser administrador. Con él:
+nivel de integridad Bajo de Windows y con una barrera que solo llevan ellos.
+Cada carpeta cerrada lleva una marca que Windows comprueba al abrir cada
+archivo. No hace falta otro usuario ni ser administrador. Con él:
 
 - Un comando no puede leer una carpeta cerrada, llegue como llegue: otra ruta,
   un enlace, otro programa, el Explorador, una tarea programada, WMI o WSL. Se
   probó todo eso y Windows lo negó. Tampoco puede quitar la marca.
 - La carpeta de datos de la app (el token, los permisos, la actividad) queda
   cerrada igual.
+- Las carpetas de datos de las apps excluidas y de los gestores de contraseñas
+  quedan cerradas solo para lo que lanza Muse: esas apps siguen funcionando.
 - Los comandos solo pueden **escribir** en tus Proyectos (los que no estén en
   solo lectura o cerrados) y en una carpeta temporal propia. No pueden instalar
   programas ni cambiar ajustes de Windows, y algunas herramientas no funcionan
   (`ping`, instaladores, las que guardan caché en tu perfil).
+- `curl` y las descargas de PowerShell y .NET no funcionan aisladas: Windows no
+  presta su conexión segura a un programa aislado. git, npm, node y Python sí
+  descargan.
 - Un comando no lee el portapapeles ni los títulos de otras ventanas.
 - Los comandos de administrador quedan apagados, y lo que Muse escriba con las
   herramientas de archivos fuera de tus Proyectos se pregunta siempre.
@@ -153,8 +161,10 @@ Lo que el modo aislado **no** cierra, y la app te lo dice según tus ajustes:
 - Un comando puede hacer una foto de lo que haya en pantalla.
 - Un programa tuyo que maneje un servidor MCP (Blender, Unity, o uno por
   dirección) no va aislado: su herramienta lee lo que ese programa pueda.
-- Las carpetas del sistema y las de las apps excluidas no llevan marca: muchas
-  dejarían de funcionar. Para ellas sigue valiendo el freno.
+- Las carpetas del sistema y las de instalación de los programas (Archivos de
+  programa) no se pueden cerrar así: no son tuyas. Para ellas sigue el freno.
+- Los archivos donde un navegador guarda las contraseñas solo quedan cerrados
+  por Windows si excluyes ese navegador; si no, sigue el freno.
 - Mientras una carpeta esté cerrada así, tampoco la leen por su cuenta las apps
   de la Tienda (Fotos, Reproductor multimedia).
 - En una unidad sin permisos de Windows (USB en FAT o exFAT, muchas de red) la

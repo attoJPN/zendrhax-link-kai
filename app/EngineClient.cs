@@ -425,7 +425,7 @@ public sealed class PairAgain
 /// <summary>Un servidor MCP que el dueño añadió: sus herramientas son comandos de Muse, con su interruptor.</summary>
 /// <summary>El modo aislado: encendido, poniendo marcas, y las carpetas que Windows cerró, abrió o no aceptó.</summary>
 public sealed record IsolationState(bool On, bool Busy, IReadOnlyList<string> Closed, IReadOnlyList<string> Open,
-    IReadOnlyList<string> Failed);
+    IReadOnlyList<string> Failed, IReadOnlyList<string> Barred);
 
 public sealed class McpServer
 {
@@ -648,7 +648,7 @@ public sealed class EngineClient
     public event Action<string>? ProjectProblem;
 
     /// <summary>El modo aislado, como lo tiene el motor: si está puesto y qué carpetas marcó Windows.</summary>
-    public IsolationState Isolation { get; private set; } = new(false, false, [], [], []);
+    public IsolationState Isolation { get; private set; } = new(false, false, [], [], [], []);
     public event Action? IsolationChanged;
 
     /// <summary>Los servidores MCP del dueño, como los tiene el motor, con su estado.</summary>
@@ -1340,7 +1340,7 @@ public sealed class EngineClient
                     break;
                 case "isolation":
                     Isolation = new IsolationState(Flag(message, "on"), Flag(message, "busy"), TextList(message, "closed"),
-                        TextList(message, "open"), TextList(message, "failed"));
+                        TextList(message, "open"), TextList(message, "failed"), TextList(message, "barred"));
                     IsolationChanged?.Invoke();
                     break;
                 case "awake":

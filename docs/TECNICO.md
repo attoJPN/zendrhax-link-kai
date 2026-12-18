@@ -985,19 +985,22 @@ aislado, que el dueño enciende aparte.
 
 ### El modo aislado (`isolation.py`, `isolated_launch.py`)
 
-Interruptor `lock.isolated` (Permisos → Carpetas cerradas), apagado de fábrica y
-solo del dueño. No usa otra cuenta de Windows ni pide administrador.
+Interruptor `lock.isolated` (Permisos → Modo aislado, pestaña propia), apagado
+de fábrica y solo del dueño. No usa otra cuenta de Windows ni pide
+administrador.
 
-**Dos intentos, uno descartado.** Un token restringido con una regla de
-denegación en la carpeta no aguanta: el propio comando quita la regla, o le pide
-el archivo al Explorador, a una tarea programada o a WMI. Lo que sí aguanta son
-los niveles de integridad: un proceso de nivel Bajo no puede subirse el nivel,
-ni cambiar la marca de un objeto de nivel Medio, ni pedirle nada a los servicios
-del dueño. Por debajo del nivel Bajo (se probó) PowerShell, Python y git no
-arrancan.
+**Dos piezas que solo aguantan juntas.** Un token restringido con una regla de
+denegación en la carpeta, solo, no aguanta: con el nivel Medio el propio comando
+quita la regla, o le pide el archivo al Explorador, a una tarea programada o a
+WMI. Los niveles de integridad sí: un proceso de nivel Bajo no puede subirse el
+nivel, ni cambiar los permisos o la marca de un objeto de nivel Medio, ni pedirle
+nada a los servicios del dueño. Por debajo del nivel Bajo (se probó) PowerShell,
+Python y git no arrancan. El modo aislado usa el nivel Bajo para todo y, encima,
+el token restringido para lo que la marca no puede cerrar: las apps excluidas.
 
 **Cómo se lanza.** `system.run` pasa por `isolation.wrap`: el motor lanza
-`python -I -S isolated_launch.py <programa…>`, que copia su token, lo baja a
+`python -I -S isolated_launch.py <programa…>`, que restringe su token a sus
+mismos grupos más uno propio (`BARRIER`), lo baja a
 `S-1-16-4096`, crea el proceso suspendido con `CreateProcessAsUserW`, lo mete en
 un trabajo (job) con `JOB_OBJECT_UILIMIT_READCLIPBOARD | HANDLES` y lo reanuda.
 Si un paso falla, el programa no se ejecuta (sale con 125). Los hijos heredan
@@ -1015,11 +1018,31 @@ proyectos, y guarda en `isolation.json` cuáles puso y qué había antes:
 | Proyectos en general, preguntar, editar o libre; `sessions\` y `watches\` de los datos | `S:(ML;OICI;NW;;;LW)` | Puede escribir |
 | `WebView2\` de los datos | `S:(ML;OICI;NW;;;ME)` | Como sin marca: el navegador del chat usa procesos de nivel Bajo |
 
+**La barrera de las apps excluidas.** Sus carpetas no pueden llevar la marca
+de cerrado: Chromium, WebView2 y las apps de la Tienda tienen procesos propios
+de nivel Bajo y dejarían de funcionar. Llevan un permiso que niega todo a
+`BARRIER`, el SID de servicio de un servicio que no existe
+(`S-1-5-80-425295839-…`). `CreateRestrictedToken` pone ese SID en la lista de
+«SID restringidos» del token de lo que lanza Muse, junto a todos los grupos que
+el token ya tenía: Windows comprueba cada acceso otra vez contra esa lista, y lo
+único que cambia es lo que niegue algo a `BARRIER`. Ni el dueño ni los procesos
+de nivel Bajo de otras apps lo llevan. `isolation.bar` lo pone
+(`SetEntriesInAclW` + `SetNamedSecurityInfoW`, que lo reparte hacia dentro) en
+las carpetas de `exclusions.folders` (las apps de `block.*`) y de
+`vaults.folders` (los gestores, mientras `system.vaults` no esté quitado), y
+recorre la carpeta para ponérselo también a lo que tenga permisos propios y no
+herede: sin eso, ese archivo se abría por su ruta. Donde Windows no deja
+(Archivos de programa, que no es del dueño) no se pone y no cuenta como fallo.
+`unbar` lo quita reescribiendo los permisos sin esa regla. Precio del token
+restringido: `schannel` no le da credenciales (`SEC_E_NO_CREDENTIALS`), así que
+`curl.exe`, `Invoke-WebRequest` y `HttpClient` fallan; a git se le pone
+`http.sslBackend=openssl` por el entorno, y node, npm y Python traen su TLS.
+
 Windows hereda la marca hacia dentro. Un archivo *movido* dentro desde la misma
 unidad conserva la suya: un vigilante por carpeta (`ReadDirectoryChangesW`) se la
 pone al llegar. Repasar una carpeta la recorre entera, así que se hace una vez
 por arranque del motor y al cerrarla; `sync` se llama al arrancar, al cambiar
-`lock.isolated`, `lock.personal` o una carpeta, y al cambiar los proyectos. Al encender se cierran las terminales abiertas y se
+`lock.isolated`, `lock.personal`, `system.vaults`, una carpeta o una app excluida, y al cambiar los proyectos. Al encender se cierran las terminales abiertas y se
 relanzan los servidores MCP de programa: nacieron sin aislar. Al apagar o al
 desinstalar (`python -m musewin unseal`) se quitan y vuelve la marca que hubiera.
 
@@ -1034,7 +1057,10 @@ a Muse dónde puede escribir.
 **Probado contra una carpeta cerrada, todo negado:** PowerShell, cmd, Python,
 robocopy, la ruta `\\?\`, un enlace duro, quitar la marca (icacls, Set-Acl,
 takeown), el Explorador por COM, `schtasks`, WMI, BITS, `\\localhost\C$`, WSL
-y leer el portapapeles. `tests/test_isolation.py` repite lo esencial con Windows
+y leer el portapapeles. Contra una carpeta con la barrera, negado también:
+leerla y listarla con cmd, PowerShell, Python y robocopy, la ruta `\\?\`,
+quitar la regla (icacls, Set-Acl, takeown), el Explorador por COM y WMI; y un
+proceso de nivel Bajo sin la barrera (como los de la propia app) la lee. `tests/test_isolation.py` repite lo esencial con Windows
 de verdad en carpetas temporales.
 
 **Lo que no cierra.** El ratón y el teclado (`screen.input`) actúan en la sesión
@@ -1042,8 +1068,11 @@ del dueño. Un comando aislado puede fotografiar la pantalla: se probó darle un
 estación de ventanas propia y vuelve a la del dueño con `OpenWindowStation`. Un
 servidor MCP por dirección no va aislado, ni el programa del dueño que maneje
 uno de programa (Blender, Unity): solo se aísla el puente. Las carpetas del sistema no llevan
-marca (no son del dueño y Windows las necesita), ni las de las apps excluidas
-(sus propios procesos de nivel Bajo dejarían de funcionar). Las apps de la
+marca (no son del dueño y Windows las necesita), ni se puede poner la barrera en
+la carpeta de instalación de una app excluida. Un archivo movido dentro de la
+carpeta de una app después recibe la barrera en el repaso siguiente (no hay
+vigilante ahí). Los archivos de contraseñas de un navegador solo quedan tras la
+barrera si el dueño excluye el navegador. Las apps de la
 Tienda son de nivel Bajo: tampoco leen por su cuenta una carpeta cerrada. En
 FAT, exFAT y muchas unidades de red no hay marcas: la app lista dónde falló.
 `ping` y las herramientas de msys (si hay otra abierta sin aislar) fallan.
@@ -1466,7 +1495,8 @@ se busque en su sitio y no en una lista larga:
 | Desde el chat | Responder a los permisos desde el chat, y si eso vale también para administrador |
 | Servidores MCP | Los servidores MCP del dueño, cada uno con su interruptor |
 | Apps excluidas | Las apps que Muse no puede tocar y los gestores de contraseñas |
-| Carpetas cerradas (n) | Las carpetas personales, las del sistema, las que elija el dueño (`folder_lock.py`) y el modo aislado (`isolation.py`) |
+| Carpetas cerradas (n) | Las carpetas personales, las del sistema y las que elija el dueño (`folder_lock.py`) |
+| Modo aislado | El interruptor `lock.isolated`, lo que cierra y lo que no (`isolation.py`) |
 | Terminales (n) | Las terminales que Muse dejó abiertas: verlas, escribir en ellas o cerrarlas. También tiene su entrada en el menú |
 | Ya aceptado (n) | Lo que se marcó con «No volver a preguntarme por esto mismo», para quitarlo |
 

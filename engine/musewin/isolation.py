@@ -1,6 +1,6 @@
-"""El modo aislado: los comandos de Muse se ejecutan con el nivel de integridad Bajo de Windows.
+"""El modo aislado: los comandos de Muse se ejecutan con el nivel de integridad Bajo de Windows y una barrera propia.
 
-El dueño lo enciende en la app (Permisos > Carpetas cerradas, ``lock.isolated``); viene apagado. Con él:
+El dueño lo enciende en la app (Permisos > Modo aislado, ``lock.isolated``); viene apagado. Con él:
 
 - Los comandos (``system.run``), las terminales que abren y los servidores MCP que arranca la app nacen con el nivel
   Bajo (``isolated_launch``). Es la misma cuenta de Windows: no hace falta otro usuario ni ser administrador.
@@ -10,6 +10,11 @@ El dueño lo enciende en la app (Permisos > Carpetas cerradas, ``lock.isolated``
 - Un proceso de nivel Bajo no escribe en casi ningún sitio. Se le abren (``OPEN``) los proyectos del dueño que no
   estén en solo lectura ni cerrados. Lo temporal y las cachés van a ``LocalLow\\ZendrhaxLink``, que Windows ya
   tiene para los procesos de nivel Bajo (``work_folder``).
+- Las carpetas de datos de las apps excluidas y de los gestores de contraseñas llevan otra cosa (``bar``): un
+  permiso que niega todo al grupo ``BARRIER``, que solo llevan los programas aislados (``isolated_launch``). La
+  marca de «cerrado» no sirve ahí: esas apps tienen procesos propios de nivel Bajo y dejarían de funcionar. La
+  barrera solo la ve lo que lanza Muse. Las carpetas donde están instaladas (Archivos de programa) no son del
+  dueño y no se pueden tocar: no la llevan, y tampoco guardan sus datos.
 - ``system.admin`` se rechaza: un comando de administrador no pasa por nada de esto.
 
 Lo que se probó desde un proceso aislado contra una carpeta cerrada, todo negado: leerla con PowerShell, cmd, Python y
@@ -25,8 +30,12 @@ Lo que no cierra, y la app lo dice:
 - Un programa del dueño que atienda por la red del propio PC no está aislado: un servidor MCP por dirección, o
   Blender y Unity detrás de su servidor MCP. Lo que ese programa pueda leer, lo puede leer su herramienta.
 - Las carpetas del sistema (``lock.system``) no llevan marca: Windows las necesita y no son del dueño.
-- Las apps excluidas no llevan marca en sus carpetas: muchas usan procesos propios de nivel Bajo y dejarían de
-  funcionar. Para ellas sigue valiendo el freno de ``exclusions``.
+- Un archivo de una app excluida que tenga permisos propios (herencia cortada) no hereda la barrera: se le pone a
+  él al repasar la carpeta, una vez por arranque. Uno movido dentro después la recibe en el repaso siguiente.
+- Los archivos sueltos de contraseñas de los navegadores (``Login Data``) solo quedan cerrados si el dueño excluye
+  el navegador: sin eso sigue el freno de ``vaults``.
+- Con el token restringido Windows no presta su TLS: ``curl.exe`` y las descargas de PowerShell y .NET fallan. A
+  git se le pide OpenSSL (``environment``); node, npm y Python traen el suyo.
 - Mientras una carpeta esté cerrada, tampoco la leen por su cuenta las apps de la Tienda, que son de nivel Bajo.
 - En una unidad sin permisos de Windows (FAT, exFAT, muchas de red) la marca no se puede poner: se avisa (``failed``).
 """
@@ -34,6 +43,7 @@ Lo que no cierra, y la app lo dice:
 from __future__ import annotations
 
 import ctypes
+import functools
 import json
 import logging
 import os
@@ -44,7 +54,8 @@ from ctypes import byref, wintypes
 from pathlib import Path
 from typing import Callable
 
-from musewin import folder_lock
+from musewin import exclusions, folder_lock, vaults
+from musewin.isolated_launch import BARRIER
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +74,7 @@ _OPEN_LEVELS = ("general", "ask", "edit", "free")
 
 ADMIN_REFUSAL = ("isolated mode is on: administrator commands are off, because they would run outside the "
                  "isolation. Tell the owner; only they can turn isolated mode off in the app (Permissions > "
-                 "Closed folders).")
+                 "Isolated mode).")
 TOPIC = """\
 Isolated mode is ON. The owner turned it on in the app; only they can turn it off.
 
@@ -76,6 +87,9 @@ Isolated mode is ON. The owner turned it on in the app; only they can turn it of
   npm, pip and uv are there too: the first run of a tool may download again.
 - Programs that install things or save settings for the whole PC (installers, `winget`, `npm -g`, the registry)
   will fail. Tell the owner what to run themselves.
+- Windows also refuses your commands the data folders of the apps the owner excluded and of password managers.
+- `curl.exe`, `Invoke-WebRequest` and .NET downloads fail (Windows' own TLS is not lent to isolated programs).
+  Download with git, node, npm or python instead.
 - A command cannot read the clipboard: use `clipboard.read`.
 - `system.admin` is off while isolated mode is on.
 - `file.write` and the other file tools still work anywhere your permissions allow; outside the folders above
@@ -86,9 +100,11 @@ current: Callable[[], dict] = lambda: {}
 
 _SE_FILE_OBJECT = 1
 _LABEL_INFORMATION = 0x10
+_DACL_INFORMATION = 0x4
+_PROTECTED = 0x1000             # SE_DACL_PROTECTED: no hereda los permisos de su carpeta
 _lock = threading.Lock()
 _busy = threading.Lock()
-_status: dict = {"busy": False, "closed": [], "open": [], "failed": []}
+_status: dict = {"busy": False, "closed": [], "open": [], "failed": [], "barred": []}
 _passed: set[str] = set()       # las carpetas ya repasadas desde que arrancó este motor
 
 
@@ -99,10 +115,13 @@ def enabled(saved: dict | None = None) -> bool:
 
 # --- las marcas de Windows ---
 
+@functools.lru_cache(maxsize=1)
 def _advapi():
     advapi = ctypes.WinDLL("advapi32", use_last_error=True)
     advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
         wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    advapi.GetSecurityDescriptorDacl.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(wintypes.BOOL), ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.BOOL)]
     advapi.GetSecurityDescriptorSacl.argtypes = [
         ctypes.c_void_p, ctypes.POINTER(wintypes.BOOL), ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.BOOL)]
     advapi.SetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, ctypes.c_void_p,
@@ -114,6 +133,12 @@ def _advapi():
     advapi.GetNamedSecurityInfoW.restype = wintypes.DWORD
     advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [
         ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(wintypes.LPWSTR), ctypes.c_void_p]
+    advapi.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    advapi.GetSecurityDescriptorControl.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.WORD),
+                                                    ctypes.POINTER(wintypes.DWORD)]
+    advapi.SetEntriesInAclW.argtypes = [wintypes.ULONG, ctypes.c_void_p, ctypes.c_void_p,
+                                        ctypes.POINTER(ctypes.c_void_p)]
+    advapi.SetEntriesInAclW.restype = wintypes.DWORD
     return advapi
 
 
@@ -182,6 +207,120 @@ def sealed(path: str | os.PathLike) -> bool:
     return any("NR" in match.group(2) and match.group(3) in ("ME", "S-1-16-8192") for match in _ACE.finditer(found))
 
 
+# --- la barrera: lo que se niega solo a los programas aislados ---
+
+class _Trustee(ctypes.Structure):
+    _fields_ = [("multiple", ctypes.c_void_p), ("operation", ctypes.c_int), ("form", ctypes.c_int),
+                ("type", ctypes.c_int), ("name", ctypes.c_void_p)]
+
+
+class _Entry(ctypes.Structure):
+    _fields_ = [("rights", wintypes.DWORD), ("mode", ctypes.c_int), ("inheritance", wintypes.DWORD),
+                ("trustee", _Trustee)]
+
+
+_DENY = 3
+_EVERYTHING = 0x10000000        # GENERIC_ALL
+_BARRED = re.compile(r"\(D;[A-Z]*;[^;]*;;;" + re.escape(BARRIER) + r"\)")
+
+
+def _dacl_text(path: str) -> tuple[str, bool] | None:
+    """Los permisos de ``path`` como texto y si los tiene propios (no hereda). None si no se pudieron leer."""
+    advapi = _advapi()
+    dacl, descriptor, text = ctypes.c_void_p(), ctypes.c_void_p(), wintypes.LPWSTR()
+    if advapi.GetNamedSecurityInfoW(path, _SE_FILE_OBJECT, _DACL_INFORMATION, None, None, byref(dacl), None,
+                                    byref(descriptor)):
+        return None
+    try:
+        control, revision = wintypes.WORD(), wintypes.DWORD()
+        advapi.GetSecurityDescriptorControl(descriptor, byref(control), byref(revision))
+        if not advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, _DACL_INFORMATION,
+                                                                           byref(text), None):
+            return None
+        found = text.value or ""
+        _free(ctypes.cast(text, ctypes.c_void_p))
+        return found, bool(control.value & _PROTECTED)
+    finally:
+        _free(descriptor)
+
+
+def barred(path: str | os.PathLike) -> bool:
+    """Si ``path`` lleva la barrera, propia o heredada: Windows se lo niega a los programas aislados."""
+    found = _dacl_text(str(path))
+    return bool(found and _BARRED.search(found[0]))
+
+
+def _drop_barrier(path: str) -> int:
+    """Quita de ``path`` la barrera propia (la heredada se va al quitarla de su carpeta)."""
+    found = _dacl_text(path)
+    if found is None:
+        return 5
+    kept = _BARRED.sub(lambda ace: ace.group(0) if "ID" in ace.group(0).split(";")[1] else "", found[0])
+    if kept == found[0]:
+        return 0
+    advapi = _advapi()
+    descriptor = ctypes.c_void_p()
+    if not advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW(kept, 1, byref(descriptor), None):
+        return ctypes.get_last_error() or 87
+    try:
+        present, dacl, defaulted = wintypes.BOOL(), ctypes.c_void_p(), wintypes.BOOL()
+        advapi.GetSecurityDescriptorDacl(descriptor, byref(present), byref(dacl), byref(defaulted))
+        # Solo los permisos: si hereda o no se queda como estaba, y Windows vuelve a repartir hacia dentro.
+        return int(advapi.SetNamedSecurityInfoW(path, _SE_FILE_OBJECT, _DACL_INFORMATION, None, None, dacl, None))
+    finally:
+        _free(descriptor)
+
+
+def _set_barrier(path: str, mode: int = _DENY) -> int:
+    advapi = _advapi()
+    sid, dacl, descriptor, fresh = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    if not advapi.ConvertStringSidToSidW(BARRIER, byref(sid)):
+        return ctypes.get_last_error() or 87
+    try:
+        code = advapi.GetNamedSecurityInfoW(path, _SE_FILE_OBJECT, _DACL_INFORMATION, None, None, byref(dacl), None,
+                                            byref(descriptor))
+        if code:
+            return int(code)
+        entry = _Entry(_EVERYTHING, mode, 3 if os.path.isdir(path) else 0, _Trustee(None, 0, 0, 0, sid))
+        code = advapi.SetEntriesInAclW(1, byref(entry), dacl, byref(fresh))
+        if code:
+            return int(code)
+        # Sin tocar si hereda o no: Windows la reparte a lo de dentro que herede.
+        return int(advapi.SetNamedSecurityInfoW(path, _SE_FILE_OBJECT, _DACL_INFORMATION, None, None, fresh, None))
+    finally:
+        _free(descriptor)
+        _free(fresh)
+        _free(sid)
+
+
+def _own_rules(root: str):
+    """Lo de dentro de ``root`` que tiene permisos propios: no hereda lo que se ponga en ``root``."""
+    for folder, names, files in os.walk(root, onerror=lambda error: None):
+        for name in (*names, *files):
+            path = os.path.join(folder, name)
+            found = _dacl_text(path)
+            if found and found[1]:
+                yield path
+
+
+def bar(path: str | os.PathLike) -> int:
+    """Niega ``path`` y todo lo de dentro a los programas aislados. 0 si salió bien; si no, el error de Windows."""
+    code = _set_barrier(str(path))
+    if not code and os.path.isdir(path):
+        for inner in _own_rules(str(path)):
+            if not barred(inner):
+                _set_barrier(inner)
+    return code
+
+
+def unbar(path: str | os.PathLike) -> int:
+    """Quita la barrera de ``path`` y de lo de dentro."""
+    if os.path.isdir(path):
+        for inner in list(_own_rules(str(path))):
+            _drop_barrier(inner)
+    return _drop_barrier(str(path))
+
+
 # --- qué se marca ---
 
 def _key(path: str) -> str:
@@ -211,11 +350,25 @@ def _owner_folders(saved: dict, projects: list[dict]) -> dict[str, str]:
     return wanted
 
 
+def _app_folders(saved: dict) -> list[str]:
+    """Las carpetas de las apps excluidas y de los gestores de contraseñas que hay en este PC."""
+    names = frozenset(key[len("block."):] for key, value in saved.items()
+                      if key.startswith("block.") and value == "deny")
+    found = [str(folder) for folder in exclusions.folders(names)]
+    if saved.get(vaults.SWITCH) != "deny":          # el bloqueo de los gestores, puesto de fábrica
+        found += [str(folder) for folder in vaults.folders()]
+    return found
+
+
 def plan(saved: dict, projects: list[dict], data: Path) -> dict[str, str]:
-    """Qué carpeta lleva qué marca con estos permisos: ``{ruta: "closed" | "open" | "plain"}``."""
+    """Qué carpeta lleva qué con estos permisos: ``{ruta: "closed" | "open" | "plain" | "barred"}``."""
     if not enabled(saved):
         return {}
     wanted = _owner_folders(saved, projects)
+    for folder in _app_folders(saved):
+        # No se le pone a lo que Muse o la app necesitan, ni a lo que ya lleva otra marca del dueño.
+        if not folder_lock.too_wide(folder) and not _inside(str(work_folder()), [folder]):
+            wanted.setdefault(_key(folder), "barred")
     # La carpeta de datos de la app: cerrada (el token, los permisos, la actividad), salvo lo que los comandos de
     # Muse necesitan escribir y el navegador del chat.
     wanted[_key(str(data))] = "closed"
@@ -268,7 +421,13 @@ def _save(data: Path, marks: dict[str, dict]) -> None:
         log.warning("isolation: the list of marks could not be saved (%s)", type(exc).__name__)
 
 
-def _restore(path: str, before: str) -> None:
+def _restore(path: str, before: str, kind: str = "") -> None:
+    if kind == "barred":
+        if os.path.isdir(path):
+            code = unbar(path)
+            if code:
+                log.warning("isolation: a barrier could not be removed (Windows error %d)", code)
+        return
     if os.path.isdir(path):
         code = set_label(path, before or "S:")
         if code:
@@ -289,13 +448,30 @@ def sync(saved: dict, projects: list[dict], data: Path) -> dict:
             marks = _load(data)
             for path in sorted(marks, key=len, reverse=True):       # lo de más adentro primero
                 if wanted.get(path) != marks[path].get("kind"):
-                    _restore(path, str(marks[path].get("before") or ""))
+                    _restore(path, str(marks[path].get("before") or ""), str(marks[path].get("kind") or ""))
                     del marks[path]
                     _passed.discard(path)
             _save(data, marks)
-            closed, opened, failed = [], [], []
+            closed, opened, failed, shut = [], [], [], []
             for path in sorted(wanted, key=len):                    # lo de más afuera primero
                 kind = wanted[path]
+                if kind == "barred":
+                    # La carpeta de una app: si no es del dueño (Archivos de programa) Windows no deja, y no es un
+                    # fallo: ahí está el programa, no sus datos.
+                    if not os.path.isdir(path):
+                        continue
+                    if path in _passed and barred(path):
+                        shut.append(path)
+                        continue
+                    if path not in marks:
+                        marks[path] = {"kind": kind}
+                        _save(data, marks)
+                    if bar(path):
+                        del marks[path]
+                    else:
+                        _passed.add(path)
+                        shut.append(path)
+                    continue
                 if kind != "closed":
                     try:        # lo que se abre dentro de la carpeta de datos tiene que existir antes de cerrarla
                         if _inside(path, [str(data)]):
@@ -320,12 +496,13 @@ def sync(saved: dict, projects: list[dict], data: Path) -> dict:
                     opened.append(path)
             _save(data, marks)
             _watch(closed, set(wanted), data)
-            log.info("isolation: %s; %d closed, %d open, %d refused by Windows",
-                     "on" if enabled(saved) else "off", len(closed), len(opened), len(failed))
+            log.info("isolation: %s; %d closed, %d open, %d refused by Windows, %d app folders barred",
+                     "on" if enabled(saved) else "off", len(closed), len(opened), len(failed), len(shut))
             inner = [str(data)]         # a la app se le cuentan las carpetas del dueño, no las internas
             with _lock:
                 _status.update(closed=[path for path in closed if not _inside(path, inner)],
-                               open=[path for path in opened if not _inside(path, inner)], failed=failed)
+                               open=[path for path in opened if not _inside(path, inner)], failed=failed,
+                               barred=shut)
         finally:
             with _lock:
                 _status["busy"] = False
@@ -337,7 +514,7 @@ def clear(data: Path) -> int:
     with _busy:
         marks = _load(data)
         for path in sorted(marks, key=len, reverse=True):
-            _restore(path, str(marks[path].get("before") or ""))
+            _restore(path, str(marks[path].get("before") or ""), str(marks[path].get("kind") or ""))
         _save(data, {})
         _passed.clear()
         _watch([], set(), data)
@@ -347,7 +524,8 @@ def clear(data: Path) -> int:
 def status(saved: dict | None = None) -> dict:
     with _lock:
         return {"event": "isolation", "on": enabled(saved), "busy": _status["busy"],
-                "closed": list(_status["closed"]), "open": list(_status["open"]), "failed": list(_status["failed"])}
+                "closed": list(_status["closed"]), "open": list(_status["open"]), "failed": list(_status["failed"]),
+                "barred": list(_status["barred"])}
 
 
 # --- lo que llega después a una carpeta cerrada ---
@@ -465,6 +643,13 @@ def environment(env: dict) -> dict:
         except OSError:
             continue
         changed[name] = str(target)
+    # A un token restringido Windows no le presta su TLS: a git se le pide el suyo.
+    try:
+        count = int(changed.get("GIT_CONFIG_COUNT") or 0)
+    except ValueError:
+        count = 0
+    changed[f"GIT_CONFIG_KEY_{count}"], changed[f"GIT_CONFIG_VALUE_{count}"] = "http.sslBackend", "openssl"
+    changed["GIT_CONFIG_COUNT"] = str(count + 1)
     changed["MUSEWIN_ISOLATED"] = "1"
     return changed
 

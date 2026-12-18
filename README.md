@@ -104,7 +104,9 @@ or control: from the ones open now, the installed ones, or by choosing their
 `.exe`. It covers everything: their windows, their files and folders, and
 commands or MCP calls that name them. With any exclusions active, only allowed
 windows can be captured. In files and commands they are recognized by the
-program's name and folders: it is a brake, not a guarantee.
+program's name and folders: it is a brake, not a guarantee. With isolated
+mode (below) it is Windows that denies Muse's commands the data folders of
+those apps.
 
 Password managers and authenticators (1Password, Bitwarden, KeePass, LastPass,
 Authy and others), any browser's password pages (Edge, Chrome, Firefox and
@@ -127,10 +129,11 @@ reach it without naming it; and with mouse and keyboard on, Muse could open a
 file from there in another program. Isolated mode exists so the lock does not
 depend on reading the command.
 
-**Isolated mode** (same tab, off by default): Muse's commands, the terminals it
-opens and the MCP servers the app starts run at Windows' Low integrity level,
-and every closed folder carries a mark that Windows checks whenever a file is
-opened. It is your own account: no other user and no administrator rights are
+**Isolated mode** (**Permissions → Isolated mode**, off by default): a sandbox
+inside your own account. Muse's commands, the terminals it opens and the MCP
+servers the app starts run at Windows' Low integrity level and with a barrier
+only they carry. Every closed folder carries a mark that Windows checks
+whenever a file is opened. No other user and no administrator rights are
 needed. With it:
 
 - A command cannot read a closed folder, however it gets there: another path,
@@ -138,10 +141,15 @@ needed. With it:
   was tried and Windows refused it. It cannot remove the mark either.
 - The app's own data folder (the token, the permissions, the activity) is
   closed the same way.
+- The data folders of excluded apps and of password managers are closed only
+  to what Muse launches: those apps keep working.
 - Commands can only **write** in your Projects (those not set to read only or
   closed) and in a temporary folder of their own. They cannot install programs
   or change Windows settings, and some tools do not work (`ping`, installers,
   tools that keep a cache in your profile).
+- `curl` and PowerShell and .NET downloads do not work isolated: Windows does
+  not lend its secure connection to an isolated program. git, npm, node and
+  Python do download.
 - A command cannot read the clipboard or the titles of other windows.
 - Administrator commands are off, and whatever Muse writes with the file tools
   outside your Projects is always asked.
@@ -154,8 +162,11 @@ settings:
 - A command can take a picture of whatever is on screen.
 - A program of yours that an MCP server drives (Blender, Unity, or one reached
   by address) is not isolated: its tool reads whatever that program can.
-- System folders and the folders of excluded apps carry no mark: many would
-  stop working. The brake still applies to them.
+- System folders and the folders where programs are installed (Program
+  Files) cannot be closed this way: they are not yours. The brake still
+  applies to them.
+- The files where a browser keeps its passwords are only closed by Windows if
+  you exclude that browser; otherwise the brake applies.
 - While a folder is closed this way, Store apps (Photos, Media Player) cannot
   read it on their own either.
 - On a drive without Windows permissions (FAT or exFAT USB, many network
