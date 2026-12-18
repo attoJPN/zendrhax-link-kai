@@ -53,9 +53,16 @@ class ClipboardTest(unittest.TestCase):
         self.assertNotIn("text", said)
 
     def test_what_an_excluded_app_copied_is_not_read(self) -> None:
+        # Quién lo puso se mira con el portapapeles ya abierto (nadie lo cambia entre mirar y leer), y vale igual
+        # para leerlo que para enseñar qué se pegaría. Los datos ni se piden.
+        user32 = mock.Mock()
+        user32.OpenClipboard.return_value = 1
         with mock.patch.object(clipboard, "_owner_program", return_value="keepassxc.exe"), \
-                mock.patch.object(clipboard, "_api", side_effect=AssertionError("no debe abrirse")):
+                mock.patch.object(clipboard, "_api", return_value=(user32, mock.Mock(), mock.Mock())):
             self.assertEqual(clipboard.read(lambda program: program == "keepassxc.exe"), {"kind": "private"})
+            self.assertEqual(clipboard.peek(lambda program: program == "keepassxc.exe"), ("private", ""))
+        user32.GetClipboardData.assert_not_called()
+        self.assertEqual(2, user32.CloseClipboard.call_count)
 
     def test_writing_needs_a_text_that_fits(self) -> None:
         self.assertIn("non-empty", clipboard.objection(clipboard.WRITE, {}))

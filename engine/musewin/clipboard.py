@@ -5,6 +5,7 @@ Solo va a la ventana de permiso del PC. A Muse no se le da, ni se apunta en Acti
 from __future__ import annotations
 
 import ctypes
+import time
 from ctypes import wintypes
 
 MAX_SHOWN = 300
@@ -19,8 +20,26 @@ def pastes(keys) -> bool:
 
 
 def _api():
+    """Windows, con los tipos puestos: sin ellos un puntero de 64 bits vuelve cortado a 32, y leer ahí tumba el
+    motor. Todo lo que toque el portapapeles pasa por aquí."""
     user32, kernel32, shell32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32"), ctypes.WinDLL("shell32")
     user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.GetClipboardOwner.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+    user32.RegisterClipboardFormatW.restype = wintypes.UINT
+    user32.SetClipboardData.argtypes, user32.SetClipboardData.restype = [wintypes.UINT, ctypes.c_void_p], ctypes.c_void_p
+    user32.CreateWindowExW.restype = wintypes.HWND
+    user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                       ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND,
+                                       ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    user32.DestroyWindow.argtypes = [wintypes.HWND]
+    kernel32.GlobalAlloc.argtypes, kernel32.GlobalAlloc.restype = [wintypes.UINT, ctypes.c_size_t], ctypes.c_void_p
+    kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+    kernel32.OpenProcess.argtypes, kernel32.OpenProcess.restype = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE
+    kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p,
+                                                    ctypes.POINTER(wintypes.DWORD)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     user32.GetClipboardData.argtypes, user32.GetClipboardData.restype = [wintypes.UINT], ctypes.c_void_p
     user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
     kernel32.GlobalLock.argtypes, kernel32.GlobalLock.restype = [ctypes.c_void_p], ctypes.c_void_p
@@ -38,9 +57,9 @@ def sequence() -> int:
         return 0
 
 
-def peek() -> tuple[str, str]:
+def peek(blocked=None) -> tuple[str, str]:
     """Qué se pegaría: la clase (``text``, ``files``, ``image``, ``empty``, ``private``, ``other``, ``unknown``)
-    y, si es texto o archivos, cómo empieza."""
+    y, si es texto o archivos, cómo empieza. Lo privado se decide igual que al leerlo (``_private``)."""
     try:
         user32, kernel32, shell32 = _api()
         if not user32.OpenClipboard(None):
@@ -48,9 +67,8 @@ def peek() -> tuple[str, str]:
     except (AttributeError, OSError):
         return "unknown", ""
     try:
-        # Los gestores de contraseñas marcan así lo que copian: se dice que es privado, no qué es.
-        mark = user32.RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing")
-        if mark and user32.IsClipboardFormatAvailable(mark):
+        # Lo que copia un gestor de contraseñas o una app excluida: se dice que es privado, no qué es.
+        if _private(user32, kernel32, blocked):
             return "private", ""
         if user32.IsClipboardFormatAvailable(_TEXT):
             data = user32.GetClipboardData(_TEXT)
@@ -107,59 +125,66 @@ SPECS = {
 }
 
 
-def _owner_program() -> str:
+def _owner_program(api=None) -> str:
     """El programa que puso lo que hay en el portapapeles (su .exe, en minúsculas); vacío si no se sabe."""
     try:
-        user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
-        user32.GetClipboardOwner.restype = wintypes.HWND
+        user32, kernel32, _ = api or _api()
         window = user32.GetClipboardOwner()
         if not window:
             return ""
         pid = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(pid))
-        kernel32.OpenProcess.restype = wintypes.HANDLE
+        user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
         process = kernel32.OpenProcess(0x1000, False, pid.value)
         if not process:
             return ""
         try:
             path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
-            kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p,
-                                                            ctypes.POINTER(wintypes.DWORD)]
             if kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
                 return path.value.replace("/", "\\").rpartition("\\")[2].lower()
             return ""
         finally:
-            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
             kernel32.CloseHandle(process)
     except (AttributeError, OSError):
         return ""
 
 
-def _private(user32) -> bool:
-    """Lo que un gestor de contraseñas marca al copiar: fuera del historial y de la nube."""
-    for name in ("ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"):
+_HIDES = ("ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore")
+_SAYS_NO = ("CanIncludeInClipboardHistory", "CanUploadToCloudClipboard")
+
+
+def _private(user32, kernel32, blocked=None) -> bool:
+    """Con el portapapeles ya abierto (nadie lo cambia mientras): si lo que hay no se debe leer ni enseñar. Lo
+    puso un programa excluido o un gestor de contraseñas (``blocked(programa)``), o lleva una de las marcas con
+    las que se pide dejarlo fuera del historial y de la nube. Una marca que no se deja leer cuenta como privada."""
+    if blocked is not None and (program := _owner_program((user32, kernel32, None))) and blocked(program):
+        return True
+    for name in _HIDES:
         mark = user32.RegisterClipboardFormatW(name)
         if mark and user32.IsClipboardFormatAvailable(mark):
             return True
-    for name in ("CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"):
+    for name in _SAYS_NO:
         mark = user32.RegisterClipboardFormatW(name)
         if mark and user32.IsClipboardFormatAvailable(mark):
             data = user32.GetClipboardData(mark)
-            spot = ctypes.WinDLL("kernel32").GlobalLock(data) if data else None
-            if spot:
-                try:
-                    if ctypes.c_uint32.from_address(spot).value == 0:
-                        return True
-                finally:
-                    ctypes.WinDLL("kernel32").GlobalUnlock(data)
+            if not data or kernel32.GlobalSize(data) < 4:
+                return True
+            spot = kernel32.GlobalLock(data)
+            if not spot:
+                return True
+            try:
+                if ctypes.c_uint32.from_address(spot).value == 0:
+                    return True
+            finally:
+                kernel32.GlobalUnlock(data)
     return False
 
 
 def read(blocked=None) -> dict:
     """Lo que hay en el portapapeles, para Muse. ``blocked(programa)``: si ese programa está excluido o es un gestor
-    de contraseñas. Devuelve ``{"kind": ...}`` con ``text`` o ``files``; ``private`` si no se debe leer."""
-    if blocked is not None and (program := _owner_program()) and blocked(program):
-        return {"kind": "private"}
+    de contraseñas. Devuelve ``{"kind": ...}`` con ``text`` o ``files``; ``private`` si no se debe leer.
+
+    Quién lo puso y qué marcas lleva se miran con el portapapeles ya abierto, junto con el contenido: entre mirar
+    y leer nadie lo cambia."""
     try:
         user32, kernel32, shell32 = _api()
         if not user32.OpenClipboard(None):
@@ -167,7 +192,7 @@ def read(blocked=None) -> dict:
     except (AttributeError, OSError):
         return {"kind": "unknown"}
     try:
-        if _private(user32):
+        if _private(user32, kernel32, blocked):
             return {"kind": "private"}
         if user32.IsClipboardFormatAvailable(_TEXT):
             data = user32.GetClipboardData(_TEXT)
@@ -196,11 +221,9 @@ def read(blocked=None) -> dict:
 
 
 def write(text: str) -> bool:
-    """Deja ese texto en el portapapeles, en lugar de lo que hubiera."""
+    """Deja ese texto en el portapapeles, en lugar de lo que hubiera. False si algo no salió: entonces lo que
+    había puede seguir ahí, pero nunca se dice «listo» sin estarlo."""
     user32, kernel32, _ = _api()
-    kernel32.GlobalAlloc.argtypes, kernel32.GlobalAlloc.restype = [wintypes.UINT, ctypes.c_size_t], ctypes.c_void_p
-    kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
-    user32.SetClipboardData.argtypes, user32.SetClipboardData.restype = [wintypes.UINT, ctypes.c_void_p], ctypes.c_void_p
     raw = (text + "\0").encode("utf-16-le")
     block = kernel32.GlobalAlloc(0x0002, len(raw))        # GMEM_MOVEABLE
     if not block:
@@ -211,22 +234,29 @@ def write(text: str) -> bool:
         return False
     ctypes.memmove(spot, raw, len(raw))
     kernel32.GlobalUnlock(block)
-    for _ in range(5):                  # otro programa puede tenerlo abierto un instante
-        if user32.OpenClipboard(None):
-            break
-        import time
-        time.sleep(0.05)
-    else:
+    # Hace falta una ventana dueña: abierto sin ella, vaciarlo deja el portapapeles sin dueño y Windows puede
+    # rechazar lo que se ponga después. Una de solo mensajes, que no se ve.
+    owner = user32.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, wintypes.HWND(-3), None, None, None)
+    if not owner:
         kernel32.GlobalFree(block)
         return False
     try:
-        user32.EmptyClipboard()
-        if not user32.SetClipboardData(_TEXT, block):
+        for _ in range(5):                  # otro programa puede tenerlo abierto un instante
+            if user32.OpenClipboard(owner):
+                break
+            time.sleep(0.05)
+        else:
             kernel32.GlobalFree(block)
             return False
-        return True
+        try:
+            if not user32.EmptyClipboard() or not user32.SetClipboardData(_TEXT, block):
+                kernel32.GlobalFree(block)  # si Windows no se lo quedó, sigue siendo nuestro
+                return False
+            return True
+        finally:
+            user32.CloseClipboard()
     finally:
-        user32.CloseClipboard()
+        user32.DestroyWindow(owner)
 
 
 def objection(command: str, params: dict) -> str | None:

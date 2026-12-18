@@ -433,7 +433,7 @@ def plan(params: dict, desktop: "Desktop | None" = None) -> list[dict]:
             line["where"] = " — ".join(part for part in (risky[1], destination) if part) if (
                 risky and len(step.keys) == 1) else destination
             if clipboard.pastes(step.keys):
-                line["paste"], line["text"] = clipboard.peek()
+                line["paste"], line["text"] = clipboard.peek(blocked_name)
         else:
             line["seconds"] = step.seconds
         lines.append(line)

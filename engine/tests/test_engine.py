@@ -2080,6 +2080,27 @@ class ReadTest(unittest.TestCase):
         self.assertIn(("move", 320, 490), self.desktop.did)
         self.assertIn("no element 9", self.executor.run("screen.input", {"steps": [{"do": "click", "element": 9}]})["error"])
 
+    def test_what_was_read_is_not_returned_if_the_owner_withdrew_the_view_meanwhile(self) -> None:
+        allowed = [True]
+        self.executor.may_read_screen = lambda: allowed[0]
+        self.executor._read_window = lambda window: self.reading(window)
+        self.executor.run("screen.read", {})
+
+        def reads(window):
+            allowed[0] = False          # el dueño apaga el permiso, o pausa, mientras la ventana se lee
+            return self.reading(window)
+
+        self.executor._read_window = reads
+        with mock.patch("musewin.executor_win.READ_AFTER_INPUT_S", 0):
+            late = self.executor.run("screen.input", {"steps": [{"do": "key", "keys": "tab"}]})
+        self.assertTrue(late["ok"], late)
+        self.assertEqual(1, late["payload"]["done"])                # lo hecho se cuenta; lo visto, no
+        self.assertIn("does not let you see", late["payload"]["note"])
+        self.assertNotIn("screen", late["payload"])
+        self.assertNotIn("observation", late["payload"])
+        self.assertNotIn("Guardar", str(late))
+        self.assertIsNone(desktop_input.current_view())             # y sus números no sirven para apuntar después
+
     def test_after_acting_muse_gets_a_new_reading_instead_of_a_picture(self) -> None:
         self.executor._read_window = lambda window: self.reading(window)
         self.executor.run("screen.read", {})
@@ -7782,6 +7803,35 @@ class PauseTest(unittest.TestCase):
         lines = (self.folder / "activity.jsonl").read_text(encoding="utf-8").splitlines()
         return [(entry["command"], entry["decision"]) for entry in map(json.loads, lines)]
 
+    def test_a_screen_read_that_ends_after_the_owner_said_no_is_not_returned(self) -> None:
+        self.chosen.set("screen.capture", "allow")
+        seen = {"ok": True, "payload": {"window": "Banco", "text": 'Saldo "1234"'}}
+
+        def turned_off(name, params, timeout_ms):
+            self.chosen.set("screen.capture", "deny")
+            return dict(seen)
+
+        def paused(name, params, timeout_ms):
+            self.brake.set(True)
+            return dict(seen)
+
+        with mock.patch.object(self.executor, "run", turned_off):
+            late = self.service.run_command("screen.read", {})
+        self.assertFalse(late["ok"])
+        self.assertNotIn("Saldo", str(late))
+        self.assertIn("turned off", late["error"])
+        self.chosen.set("screen.capture", "allow")
+        with mock.patch.object(self.executor, "run", paused):
+            late = self.service.run_command("screen.read", {})
+        self.assertFalse(late["ok"])
+        self.assertNotIn("Saldo", str(late))
+        self.assertIn("paused Zendrhax Link", late["error"])
+        self.brake.set(False)
+        with mock.patch.object(self.executor, "run", lambda name, params, timeout_ms: dict(seen)):
+            self.assertIn("Saldo", str(self.service.run_command("screen.read", {})))      # sin cambios, se entrega
+        self.assertEqual(["off", "paused", "auto"], [decision for name, decision in self.decisions()
+                                                     if name == "screen.read"])
+
     def test_nothing_runs_while_paused_and_nobody_is_asked(self) -> None:
         target = self.folder / "nota.txt"
         self.chosen.set("system.run", "allow")
@@ -7954,7 +8004,7 @@ class PauseTest(unittest.TestCase):
         # Dos sitios las cierran en bloque, y los dos por decisión del dueño: la pausa con su interruptor, y encender
         # el modo aislado (las que había nacieron sin aislar).
         self.assertEqual(service.count("sessions.stop_open("), 2)
-        self.assertIn("if isolation.enabled(saved):\n                            sessions.stop_open(sessions_dir())", service)
+        self.assertIn("if switched and isolation.enabled(saved):\n                        sessions.stop_open(sessions_dir())", service)
         self.assertIn("if not brake.active or permissions.mode(pause.TERMINALS) != \"allow\":", service)
 
     def test_help_tells_muse_when_a_pause_closed_its_terminals(self) -> None:

@@ -50,6 +50,7 @@ import os
 import re
 import sys
 import threading
+import time
 from ctypes import byref, wintypes
 from pathlib import Path
 from typing import Callable
@@ -104,13 +105,49 @@ _DACL_INFORMATION = 0x4
 _PROTECTED = 0x1000             # SE_DACL_PROTECTED: no hereda los permisos de su carpeta
 _lock = threading.Lock()
 _busy = threading.Lock()
-_status: dict = {"busy": False, "closed": [], "open": [], "failed": [], "barred": []}
+_status: dict = {"busy": False, "closed": [], "open": [], "failed": [], "barred": [], "left": [], "wide": []}
 _passed: set[str] = set()       # las carpetas ya repasadas desde que arrancó este motor
+# Lo que se lanza aislado espera a que las marcas sean las de los permisos de ahora: cada cambio pide turno
+# (``asked``) y un repaso que termina dice hasta cuál llegó. Al arrancar hay uno pedido: el primero.
+_settled = threading.Condition(_lock)
+_asked = 1
+_done = 0
+READY_WAIT_S = 20.0
+NOT_READY = ("isolated mode is still closing the owner's folders, so nothing is run yet. Try again in a moment; "
+             "if it goes on, tell the owner to look at Permissions > Isolated mode in the app.")
+_FILE_GONE = (2, 3)             # ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND: lo quitaron mientras se repasaba
 
 
 def enabled(saved: dict | None = None) -> bool:
     saved = current() if saved is None else saved
     return saved.get(KEY) == ON
+
+
+def asked() -> None:
+    """Los permisos o los proyectos cambiaron: hasta que un repaso los recoja no se lanza nada aislado."""
+    global _asked
+    with _settled:
+        _asked += 1
+
+
+def ready() -> bool:
+    """Si las marcas son ya las de los permisos y proyectos de ahora."""
+    with _settled:
+        return _done >= _asked
+
+
+def wait_ready(seconds: float = READY_WAIT_S) -> bool:
+    """Espera a que el repaso pendiente termine. True si se puede lanzar: el modo está apagado o las marcas están."""
+    limit = time.monotonic() + seconds
+    while enabled():
+        with _settled:
+            if _done >= _asked:
+                return True
+            left = limit - time.monotonic()
+            if left <= 0:
+                return False
+            _settled.wait(min(left, 0.25))
+    return True
 
 
 # --- las marcas de Windows ---
@@ -294,31 +331,38 @@ def _set_barrier(path: str, mode: int = _DENY) -> int:
 
 
 def _own_rules(root: str):
-    """Lo de dentro de ``root`` que tiene permisos propios: no hereda lo que se ponga en ``root``."""
+    """Lo de dentro de ``root`` que tiene permisos propios (no hereda lo que se ponga en ``root``), y lo que ni
+    deja leer los suyos: a eso tampoco le llega la barrera sola."""
     for folder, names, files in os.walk(root, onerror=lambda error: None):
         for name in (*names, *files):
             path = os.path.join(folder, name)
             found = _dacl_text(path)
-            if found and found[1]:
+            if (found and found[1]) or (found is None and os.path.lexists(path)):
                 yield path
 
 
 def bar(path: str | os.PathLike) -> int:
-    """Niega ``path`` y todo lo de dentro a los programas aislados. 0 si salió bien; si no, el error de Windows."""
+    """Niega ``path`` y todo lo de dentro a los programas aislados. 0 solo si quedó entero; si no, el primer error
+    de Windows, sea de la carpeta o de algo de dentro con permisos propios."""
     code = _set_barrier(str(path))
     if not code and os.path.isdir(path):
         for inner in _own_rules(str(path)):
             if not barred(inner):
-                _set_barrier(inner)
+                failed = _set_barrier(inner)
+                if failed and failed not in _FILE_GONE:
+                    code = code or failed
     return code
 
 
 def unbar(path: str | os.PathLike) -> int:
-    """Quita la barrera de ``path`` y de lo de dentro."""
+    """Quita la barrera de ``path`` y de lo de dentro. 0 solo si no quedó ninguna."""
+    code = 0
     if os.path.isdir(path):
         for inner in list(_own_rules(str(path))):
-            _drop_barrier(inner)
-    return _drop_barrier(str(path))
+            failed = _drop_barrier(inner)
+            if failed and failed not in _FILE_GONE:
+                code = code or failed
+    return _drop_barrier(str(path)) or code
 
 
 # --- qué se marca ---
@@ -332,22 +376,40 @@ def _inside(path: str, folders) -> bool:
     return any(plain == base or plain.startswith(base + "\\") for base in map(_key, folders))
 
 
-def _owner_folders(saved: dict, projects: list[dict]) -> dict[str, str]:
-    """Las carpetas del dueño que llevan marca: las cerradas y los proyectos donde Muse puede escribir."""
+def _owner_folders(saved: dict, projects: list[dict], apps=()) -> dict[str, str]:
+    """Las carpetas del dueño que llevan marca: las cerradas, los proyectos donde Muse puede escribir y los de solo
+    lectura que queden dentro de uno de esos. ``apps``: las carpetas de las apps excluidas, que mandan."""
     wanted: dict[str, str] = {}
     closed = list(folder_lock.personal()) if saved.get(folder_lock.PERSONAL) == folder_lock.ON else []
-    closed += [folder for folder in folder_lock.chosen(saved) if not folder_lock.too_wide(folder)]
+    closed += folder_lock.chosen(saved)
     closed += [item["path"] for item in projects if item.get("access") == "closed" and item.get("path")]
+    # Una que lleve dentro lo que la app o Windows necesitan no se cierra con Windows: ``wide`` lo cuenta.
+    closed = [folder for folder in closed if not folder_lock.too_wide(folder)]
     for folder in closed:
         wanted[_key(folder)] = "closed"
+    opened = []
     for item in projects:
         path = item.get("path") or ""
-        # Un proyecto dentro de una carpeta cerrada sigue cerrado; uno que contenga lo que la app o Windows
-        # necesitan (el perfil entero, un disco) no se abre.
+        # Un proyecto dentro de una carpeta cerrada sigue cerrado, y uno que sea la carpeta de una app excluida (o
+        # esté dentro) no se abre; tampoco uno que contenga lo que la app o Windows necesitan (el perfil, un disco).
         if (item.get("access", "general") in _OPEN_LEVELS and path and not _inside(path, closed)
-                and not folder_lock.too_wide(path)):
+                and not _inside(path, apps) and not folder_lock.too_wide(path)):
             wanted.setdefault(_key(path), "open")
+            opened.append(path)
+    for item in projects:
+        path = item.get("path") or ""
+        # Un proyecto de solo lectura dentro de uno abierto heredaría el «se puede escribir»: lleva su marca.
+        if item.get("access") == "read" and path and _inside(path, opened):
+            wanted.setdefault(_key(path), "plain")
     return wanted
+
+
+def wide(saved: dict, projects: list[dict]) -> list[str]:
+    """Los proyectos cerrados que Windows no cierra por ser demasiado amplios: ahí sigue solo el freno."""
+    if not enabled(saved):
+        return []
+    return sorted(_key(item["path"]) for item in projects
+                  if item.get("access") == "closed" and item.get("path") and folder_lock.too_wide(item["path"]))
 
 
 def _app_folders(saved: dict) -> list[str]:
@@ -360,15 +422,23 @@ def _app_folders(saved: dict) -> list[str]:
     return found
 
 
+def _zones(saved: dict, projects: list[dict]) -> dict[str, str]:
+    """Las carpetas del dueño y las de las apps excluidas, cada una con lo que lleva. Una exclusión gana a un
+    proyecto abierto en la misma carpeta; una carpeta cerrada por el dueño es todavía más estricta y se queda."""
+    # No se le pone a lo que Muse o la app necesitan.
+    apps = [folder for folder in _app_folders(saved)
+            if not folder_lock.too_wide(folder) and not _inside(str(work_folder()), [folder])]
+    wanted = _owner_folders(saved, projects, apps)
+    for folder in apps:
+        wanted.setdefault(_key(folder), "barred")
+    return wanted
+
+
 def plan(saved: dict, projects: list[dict], data: Path) -> dict[str, str]:
     """Qué carpeta lleva qué con estos permisos: ``{ruta: "closed" | "open" | "plain" | "barred"}``."""
     if not enabled(saved):
         return {}
-    wanted = _owner_folders(saved, projects)
-    for folder in _app_folders(saved):
-        # No se le pone a lo que Muse o la app necesitan, ni a lo que ya lleva otra marca del dueño.
-        if not folder_lock.too_wide(folder) and not _inside(str(work_folder()), [folder]):
-            wanted.setdefault(_key(folder), "barred")
+    wanted = _zones(saved, projects)
     # La carpeta de datos de la app: cerrada (el token, los permisos, la actividad), salvo lo que los comandos de
     # Muse necesitan escribir y el navegador del chat.
     wanted[_key(str(data))] = "closed"
@@ -382,11 +452,13 @@ def plan(saved: dict, projects: list[dict], data: Path) -> dict[str, str]:
 def writable(projects: list[dict], saved: dict | None = None) -> list[str]:
     """Las carpetas del dueño donde un comando aislado puede escribir (sin las internas de la app)."""
     saved = current() if saved is None else saved
-    return sorted(path for path, kind in _owner_folders(saved, projects).items() if kind == "open")
+    return sorted(path for path, kind in _zones(saved, projects).items() if kind == "open")
 
 
 def outside(path: object, projects: list[dict], saved: dict | None = None) -> bool:
-    """Si ``path`` queda fuera de lo que el modo aislado deja escribir a los comandos."""
+    """Si ``path`` queda fuera de lo que el modo aislado deja escribir a los comandos: manda la carpeta marcada
+    más cercana, así que lo que hay dentro de una de solo lectura o de una app excluida queda fuera aunque su
+    carpeta de arriba esté abierta."""
     if not isinstance(path, str) or not path.strip():
         return False
     from musewin import local_paths
@@ -394,85 +466,131 @@ def outside(path: object, projects: list[dict], saved: dict | None = None) -> bo
         real = local_paths.real(path)
     except (OSError, ValueError):
         real = path
-    return not _inside(real, writable(projects, saved))
+    saved = current() if saved is None else saved
+    zones, plain = _zones(saved, projects), _key(real)
+    nearest = max((base for base in zones if plain == base or plain.startswith(base + "\\")), key=len, default=None)
+    return nearest is None or zones[nearest] != "open"
 
 
 # --- ponerlas y quitarlas ---
 
-def _load(data: Path) -> dict[str, dict]:
+class _Unreadable(Exception):
+    """La lista de marcas está pero no se deja leer: sin saber qué hay puesto no se toca nada."""
+
+
+def _load(data: Path) -> tuple[dict[str, dict], bool]:
+    """La lista de lo que la app marcó, y si el archivo estaba dañado (entonces vacía, y se guarda aparte)."""
+    target = data / STATE_FILE
     try:
-        saved = json.loads((data / STATE_FILE).read_text(encoding="utf-8"))
-        marks = saved.get("marks") if isinstance(saved, dict) else None
-        return {str(k): v for k, v in marks.items() if isinstance(v, dict)} if isinstance(marks, dict) else {}
-    except (OSError, ValueError):
-        return {}
+        raw = target.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}, False
+    except OSError as exc:
+        raise _Unreadable(type(exc).__name__) from exc
+    try:
+        saved = json.loads(raw)
+        marks = saved["marks"]
+        return {str(k): v for k, v in marks.items() if isinstance(v, dict)}, False
+    except (ValueError, KeyError, TypeError, AttributeError):
+        log.warning("isolation: the list of marks is damaged; kept aside and rebuilt from what the folders carry")
+        try:
+            os.replace(target, target.with_suffix(".damaged"))
+        except OSError:
+            pass
+        return {}, True
 
 
-def _save(data: Path, marks: dict[str, dict]) -> None:
+def _save(data: Path, marks: dict[str, dict]) -> bool:
+    """Guarda la lista. False si no se pudo: entonces no se toca lo que dependía de ella."""
     target = data / STATE_FILE
     try:
         if not marks:
             target.unlink(missing_ok=True)
-            return
+            return True
         fresh = target.with_suffix(".tmp")
         fresh.write_text(json.dumps({"marks": marks}, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(fresh, target)
+        return True
     except OSError as exc:
         log.warning("isolation: the list of marks could not be saved (%s)", type(exc).__name__)
+        return False
 
 
-def _restore(path: str, before: str, kind: str = "") -> None:
-    if kind == "barred":
-        if os.path.isdir(path):
-            code = unbar(path)
-            if code:
-                log.warning("isolation: a barrier could not be removed (Windows error %d)", code)
-        return
-    if os.path.isdir(path):
-        code = set_label(path, before or "S:")
-        if code:
-            log.warning("isolation: a mark could not be removed (Windows error %d)", code)
+def _carries(path: str, kind: str) -> bool:
+    """Si ``path`` lleva puesta, propia, la marca de ese tipo."""
+    return barred(path) if kind == "barred" else _holds(path, kind)
+
+
+def _before(path: str, kind: str) -> str:
+    """La marca propia que la carpeta tenía antes de que la app pusiera la suya. Si es justo la que se va a poner,
+    no cuenta: es lo que queda de una lista perdida, y devolverla dejaría la carpeta marcada para siempre."""
+    own = _own(label(path))
+    return "" if own == _LABELS.get(kind) else own
+
+
+def _restore(path: str, before: str, kind: str = "") -> bool:
+    """Deja ``path`` como estaba. True si quedó (o ya no existe); False si Windows no dejó: se guarda para luego."""
+    if not os.path.isdir(path):
+        drive = os.path.splitdrive(path)[0]
+        return not drive or os.path.isdir(drive + "\\")      # una unidad sin conectar: se reintenta al volver
+    code = unbar(path) if kind == "barred" else set_label(path, before or "S:")
+    if code:
+        log.warning("isolation: a %s could not be removed (Windows error %d); it stays on the list",
+                    "barrier" if kind == "barred" else "mark", code)
+    return not code
+
+
+def _system_place(path: str) -> bool:
+    """Donde está instalado un programa (Archivos de programa, Windows): no es del dueño, Windows no deja ponerle
+    la barrera y ahí no están sus datos."""
+    places = [os.environ.get(name) for name in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemRoot")]
+    return _inside(path, [place for place in places if place])
 
 
 def sync(saved: dict, projects: list[dict], data: Path) -> dict:
-    """Deja las marcas como piden estos permisos: quita las que sobran y pone (o repasa) las demás.
+    """Deja las marcas como piden estos permisos y proyectos, ya leídos. Ver ``settle``."""
+    return settle(lambda: (saved, projects), data)
+
+
+def settle(read: Callable[[], tuple[dict, list[dict]]], data: Path) -> dict:
+    """Deja las marcas como piden los permisos y proyectos que ``read`` dé: quita las que sobran y pone (o repasa)
+    las demás. Los lee ya dentro de su turno, así que dos cambios seguidos nunca dejan puesto lo del primero.
 
     Repasar una carpeta cerrada vuelve a heredar la marca en todo lo que tenga dentro: así la recibe también lo que
     se movió dentro con el motor apagado. Recorre la carpeta entera, así que se hace una vez por arranque; después,
-    mientras la marca siga puesta, de lo que llega se ocupa el vigilante. Devuelve el estado (``status``)."""
+    mientras la marca siga puesta, de lo que llega se ocupa el vigilante. Devuelve el estado (``status``).
+
+    Nada se marca sin estar antes en la lista guardada, y nada sale de la lista sin haberse desmarcado."""
+    global _done
     with _busy:
-        with _lock:
+        with _settled:
+            turn = _asked
             _status["busy"] = True
+        saved: dict = {}
         try:
+            saved, projects = read()
             wanted = plan(saved, projects, data)
-            marks = _load(data)
+            marks, damaged = _load(data)
+            if damaged:
+                # Lo que con estos ajustes llevaría marca y la lleva: vuelve a la lista, para poder quitarla.
+                for path, kind in plan({**saved, KEY: ON}, projects, data).items():
+                    if os.path.isdir(path) and _carries(path, kind):
+                        marks[path] = {"kind": kind, "before": ""}
+            left = []
             for path in sorted(marks, key=len, reverse=True):       # lo de más adentro primero
                 if wanted.get(path) != marks[path].get("kind"):
-                    _restore(path, str(marks[path].get("before") or ""), str(marks[path].get("kind") or ""))
-                    del marks[path]
+                    if _restore(path, str(marks[path].get("before") or ""), str(marks[path].get("kind") or "")):
+                        del marks[path]
+                    else:
+                        left.append(path)
                     _passed.discard(path)
             _save(data, marks)
             closed, opened, failed, shut = [], [], [], []
             for path in sorted(wanted, key=len):                    # lo de más afuera primero
                 kind = wanted[path]
-                if kind == "barred":
-                    # La carpeta de una app: si no es del dueño (Archivos de programa) Windows no deja, y no es un
-                    # fallo: ahí está el programa, no sus datos.
-                    if not os.path.isdir(path):
-                        continue
-                    if path in _passed and barred(path):
-                        shut.append(path)
-                        continue
-                    if path not in marks:
-                        marks[path] = {"kind": kind}
-                        _save(data, marks)
-                    if bar(path):
-                        del marks[path]
-                    else:
-                        _passed.add(path)
-                        shut.append(path)
+                if path in left:        # lleva todavía lo de antes: no se le pone otra cosa encima
                     continue
-                if kind != "closed":
+                if kind not in ("closed", "barred"):
                     try:        # lo que se abre dentro de la carpeta de datos tiene que existir antes de cerrarla
                         if _inside(path, [str(data)]):
                             os.makedirs(path, exist_ok=True)
@@ -480,52 +598,82 @@ def sync(saved: dict, projects: list[dict], data: Path) -> dict:
                         pass
                 if not os.path.isdir(path):
                     continue
+                if path in _passed and _carries(path, kind):
+                    (shut if kind == "barred" else closed if kind == "closed" else opened if kind == "open" else []
+                     ).append(path)
+                    continue
                 if path not in marks:
-                    marks[path] = {"kind": kind, "before": _own(label(path))}
-                    _save(data, marks)      # antes de tocar nada: si esto se corta, se sabe qué deshacer
-                code = 0 if path in _passed and _holds(path, kind) else set_label(path, _LABELS[kind])
+                    marks[path] = {"kind": kind} if kind == "barred" else {"kind": kind, "before": _before(path, kind)}
+                    if not _save(data, marks):      # antes de tocar nada: si esto se corta, se sabe qué deshacer
+                        del marks[path]
+                        failed.append(path)
+                        continue
+                code = bar(path) if kind == "barred" else set_label(path, _LABELS[kind])
                 if not code:
                     _passed.add(path)
-                if code:
+                    (shut if kind == "barred" else closed if kind == "closed" else opened if kind == "open" else []
+                     ).append(path)
+                    continue
+                if kind == "barred":
+                    # Si la carpeta la recibió y falló algo de dentro, lo puesto se queda (y en la lista, para
+                    # quitarlo después), pero no cuenta como cerrada: se avisa.
+                    partial = barred(path)
+                    if not partial and not unbar(path):
+                        del marks[path]
+                    if not partial and _system_place(path):
+                        continue        # el programa instalado, no sus datos: que Windows no deje no es un fallo
+                    log.warning("isolation: Windows did not accept the barrier on an app folder (error %d)", code)
+                else:
                     log.warning("isolation: Windows did not accept the mark on a %s folder (error %d)", kind, code)
-                    failed.append(path)
-                    del marks[path]
-                elif kind == "closed":
-                    closed.append(path)
-                elif kind == "open":
-                    opened.append(path)
+                    if not _carries(path, kind):
+                        del marks[path]
+                failed.append(path)
             _save(data, marks)
             _watch(closed, set(wanted), data)
-            log.info("isolation: %s; %d closed, %d open, %d refused by Windows, %d app folders barred",
-                     "on" if enabled(saved) else "off", len(closed), len(opened), len(failed), len(shut))
+            log.info("isolation: %s; %d closed, %d open, %d refused by Windows, %d app folders barred, %d not undone",
+                     "on" if enabled(saved) else "off", len(closed), len(opened), len(failed), len(shut), len(left))
             inner = [str(data)]         # a la app se le cuentan las carpetas del dueño, no las internas
-            with _lock:
+            too_wide = wide(saved, projects)
+            with _settled:
                 _status.update(closed=[path for path in closed if not _inside(path, inner)],
                                open=[path for path in opened if not _inside(path, inner)], failed=failed,
-                               barred=shut)
+                               barred=shut, left=left, wide=too_wide)
+                _done = max(_done, turn)
+        except _Unreadable as exc:
+            # Sin la lista no se sabe qué hay puesto: no se toca nada, y nada se lanza aislado hasta poder leerla.
+            log.warning("isolation: the list of marks cannot be read (%s); nothing was changed", exc)
+            with _settled:
+                _status.update(failed=[str(data / STATE_FILE)])
         finally:
-            with _lock:
+            with _settled:
                 _status["busy"] = False
+                _settled.notify_all()
         return status(saved)
 
 
 def clear(data: Path) -> int:
-    """Quita todas las marcas que puso la app (al desinstalar). Devuelve cuántas eran."""
+    """Quita todas las marcas que puso la app (al desinstalar). Devuelve cuántas quitó; las que Windows no dejó
+    quitar siguen en la lista."""
     with _busy:
-        marks = _load(data)
+        try:
+            marks, _damaged = _load(data)
+        except _Unreadable:
+            return 0
+        kept = {}
         for path in sorted(marks, key=len, reverse=True):
-            _restore(path, str(marks[path].get("before") or ""), str(marks[path].get("kind") or ""))
-        _save(data, {})
+            if not _restore(path, str(marks[path].get("before") or ""), str(marks[path].get("kind") or "")):
+                kept[path] = marks[path]
+        _save(data, kept)
         _passed.clear()
         _watch([], set(), data)
-        return len(marks)
+        return len(marks) - len(kept)
 
 
 def status(saved: dict | None = None) -> dict:
     with _lock:
         return {"event": "isolation", "on": enabled(saved), "busy": _status["busy"],
                 "closed": list(_status["closed"]), "open": list(_status["open"]), "failed": list(_status["failed"]),
-                "barred": list(_status["barred"])}
+                "barred": list(_status["barred"]), "left": list(_status["left"]), "wide": list(_status["wide"])}
 
 
 # --- lo que llega después a una carpeta cerrada ---

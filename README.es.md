@@ -87,7 +87,9 @@ mandas con un clic, o solos a una hora cada día. La app escribe el encargo en
 el chat como si lo escribieras tú, así que los permisos son los de siempre.
 Una rutina con hora solo sale si la app está abierta (vale en la bandeja) y
 Muse está conectado a esa hora; si no, ese día se salta. Muse no puede crear
-ni cambiar rutinas.
+ni cambiar rutinas. Una rutina sale como mucho una vez al día por sí sola: se
+apunta antes de mandarla, y si no se puede apuntar no sale. Si la app no llega
+a saber si Muse la recibió, lo dice en la lista y no la repite sola.
 
 <p>
   <img src="media/capturas/13-mascota-globo.png" width="49%" alt="La mascota dice el mensaje de Muse en un globo con barra de tiempo">
@@ -153,6 +155,13 @@ archivo. No hace falta otro usuario ni ser administrador. Con él:
 - Un comando no lee el portapapeles ni los títulos de otras ventanas.
 - Los comandos de administrador quedan apagados, y lo que Muse escriba con las
   herramientas de archivos fuera de tus Proyectos se pregunta siempre.
+- Si una carpeta es a la vez un proyecto y la carpeta de una app excluida,
+  manda la exclusión. Un proyecto de solo lectura dentro de otro abierto sigue
+  sin poder escribirse.
+- Al encenderlo o cambiar una carpeta, ningún comando sale hasta que Windows
+  ha terminado de cerrar las carpetas.
+- Si Windows no deja cerrar una carpeta, la deja a medias o no deja quitarle la
+  marca después, la app lo dice con su nombre y lo vuelve a intentar.
 
 Lo que el modo aislado **no** cierra, y la app te lo dice según tus ajustes:
 
@@ -169,6 +178,11 @@ Lo que el modo aislado **no** cierra, y la app te lo dice según tus ajustes:
   de la Tienda (Fotos, Reproductor multimedia).
 - En una unidad sin permisos de Windows (USB en FAT o exFAT, muchas de red) la
   marca no se puede poner; la app avisa de cuáles.
+- Un proyecto cerrado que sea tu perfil entero o un disco no se cierra con
+  Windows (dejarían de funcionar otros programas): la app lo avisa y ahí sigue
+  solo el cierre de las herramientas de archivos.
+- Los comandos heredan las variables de entorno de tu sesión, con o sin modo
+  aislado. Si guardas claves en variables de entorno, un comando puede leerlas.
 
 Al apagarlo o desinstalar la app, las marcas se quitan.
 

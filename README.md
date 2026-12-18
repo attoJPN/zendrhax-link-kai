@@ -88,7 +88,10 @@ send them with one click, or by themselves at a set time every day. The app
 types the request in the chat as if you wrote it, so permissions are the usual
 ones. A routine with a time only goes out if the app is open (the tray counts)
 and Muse is connected at that time; otherwise that day is skipped. Muse cannot
-create or change routines.
+create or change routines. A routine goes out by itself at most once a day: it
+is noted before it is sent, and if it cannot be noted it is not sent. If the
+app never learns whether Muse received it, the list says so and it is not
+repeated by itself.
 
 <p>
   <img src="media/screenshots/13-mascot-bubble.png" width="49%" alt="The mascot says Muse's message in a bubble with a time bar">
@@ -153,6 +156,13 @@ needed. With it:
 - A command cannot read the clipboard or the titles of other windows.
 - Administrator commands are off, and whatever Muse writes with the file tools
   outside your Projects is always asked.
+- If a folder is both a project and the folder of an excluded app, the
+  exclusion wins. A read-only project inside an open one still cannot be
+  written.
+- When you turn it on or change a folder, no command starts until Windows has
+  finished closing the folders.
+- If Windows refuses to close a folder, leaves it half done or refuses to
+  remove the mark later, the app names it and tries again.
 
 What isolated mode does **not** close, and the app tells you according to your
 settings:
@@ -171,6 +181,12 @@ settings:
   read it on their own either.
 - On a drive without Windows permissions (FAT or exFAT USB, many network
   drives) the mark cannot be set; the app says which ones.
+- A closed project that is your whole profile or a whole drive is not closed
+  by Windows (other programs would stop working): the app says so, and only
+  the file tools' own closing applies there.
+- Commands inherit the environment variables of your session, with or without
+  isolated mode. If you keep keys in environment variables, a command can read
+  them.
 
 Turning it off, or uninstalling the app, removes the marks.
 

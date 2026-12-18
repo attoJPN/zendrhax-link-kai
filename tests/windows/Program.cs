@@ -601,6 +601,61 @@ var routinesBack = Routines.Parse(Routines.Write([morning, byHand]));
 Check(routinesBack.Count == 2 && routinesBack[0] == morning && routinesBack[1] == byHand && Routines.Parse("no es json").Count == 0
     && Routines.Parse("[{\"id\":\"a\",\"name\":\"\",\"text\":\"x\"},{\"id\":\"b\",\"name\":\"n\",\"text\":\"t\",\"at\":\"99:99\"},7]").Count == 0,
     "las rutinas se guardan y vuelven igual; lo que no se entiende se ignora");
+// Las rutinas, con el disco y el motor de mentira: qué se apunta, cuándo, y que nada sale dos veces.
+{
+    var (keptReader, keptWriter, keptRunner) = (Routines.Reader, Routines.Writer, Routines.Runner);
+    var disk = Routines.Write([morning, byHand]);
+    var (diskWorks, connected, sentTexts, nextNumber) = (true, true, new List<string>(), 40);
+    Routines.Reader = () => disk;
+    Routines.Writer = json => { if (diskWorks) disk = json; return diskWorks; };
+    Routines.Runner = (routine, _) => { if (!connected) return null; sentTexts.Add(routine.Text); return ++nextNumber; };
+    Routines.Forget();
+    var halfPast = new DateTime(2026, 12, 17, 8, 30, 5);
+    void Tick(int seconds) { foreach (var due in Routines.Due(Routines.Load(), halfPast.AddSeconds(seconds))) Routines.Run(due.Id, halfPast.AddSeconds(seconds), byHand: false); }
+
+    diskWorks = false;
+    Tick(0); Tick(30); Tick(60);
+    Check(sentTexts.Count == 0 && Routines.Load()[0].LastRun == "", "sola, una rutina que no se puede apuntar no sale: ni una vez, ni cada medio minuto");
+    diskWorks = true;
+    Tick(90);
+    Check(sentTexts.Count == 1 && Routines.Load()[0] is { LastRun: "2026-12-17", State: Routine.Pending }, "se apunta como pendiente antes de mandarla, y sale una vez");
+    diskWorks = false;
+    disk = Routines.Write([morning, byHand]);           // como si lo apuntado se hubiera perdido
+    Tick(120); Tick(150);
+    Check(sentTexts.Count == 1, "aunque el archivo diga que no salió, esta app ya la mandó hoy: no se repite");
+    diskWorks = true;
+    disk = Routines.Write([morning with { LastRun = "2026-12-17", State = Routine.Pending }, byHand]);
+    Routines.Confirm(41, arrived: true);
+    Check(Routines.Load()[0].State == Routine.Sent, "cuando el motor dice que llegó, queda como mandada");
+    Routines.Confirm(41, arrived: false);
+    Routines.Confirm(999, arrived: false);
+    Check(Routines.Load()[0].State == Routine.Sent && Routines.Load()[1].State == "", "una confirmación repetida o de otra cosa no cambia nada");
+
+    Routines.Forget();
+    disk = Routines.Write([morning, byHand]);
+    connected = false;
+    Tick(0);
+    Check(sentTexts.Count == 1 && Routines.Load()[0] is { LastRun: "", State: "" }, "sin conexión no sale y no queda apuntada: se intenta después");
+    connected = true;
+    Tick(30);
+    Routines.Confirm(42, arrived: false);
+    Tick(60);
+    Check(sentTexts.Count == 2 && Routines.Load()[0] is { LastRun: "2026-12-17", State: Routine.Failed }, "si no llegó se dice, y sola no se repite");
+    Routines.Forget();                                  // la app se cierra antes de saber si llegó, y se abre otra vez
+    disk = Routines.Write([morning with { LastRun = "2026-12-17", State = Routine.Pending }, byHand]);
+    Tick(90);
+    Check(sentTexts.Count == 2 && Routines.Load()[0].State == Routine.Pending, "una que quedó sin confirmar no se manda sola otra vez: se enseña como incierta");
+    diskWorks = false;
+    Check(Routines.Run("b", halfPast, byHand: true) && sentTexts.Count == 3, "a mano se manda aunque no se pueda apuntar: el dueño está delante");
+    diskWorks = true;
+    Check(Routines.Run("a", halfPast, byHand: true) && sentTexts.Count == 4 && Routines.Load()[0].State == Routine.Pending
+        && !Routines.Run("no-existe", halfPast, byHand: true), "a mano se puede repetir, y una que no existe no se manda");
+    var withState = Routines.Parse(Routines.Write([morning with { LastRun = "2026-12-17", State = Routine.Failed }]));
+    Check(withState[0].State == Routine.Failed && Routines.Parse("[{\"id\":\"a\",\"name\":\"n\",\"text\":\"t\",\"state\":\"raro\"}]")[0].State == "",
+        "el estado se guarda y vuelve; uno que no se entiende se ignora");
+    (Routines.Reader, Routines.Writer, Routines.Runner) = (keptReader, keptWriter, keptRunner);
+    Routines.Forget();
+}
 string[] needs = [@"C:\Users\yo\AppData\Local", @"C:\Windows"];
 Check(PcTools.TooWide(@"C:\", needs) && PcTools.TooWide(@"C:\Users\yo", needs) && PcTools.TooWide(@"c:\users\YO\appdata\local\", needs) && PcTools.TooWide("relativa", needs)
     && !PcTools.TooWide(@"C:\Users\yo\Documents", needs) && !PcTools.TooWide(@"D:\Fotos\2024", needs) && !PcTools.TooWide(@"C:\Windows.old\x", needs),

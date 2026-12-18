@@ -187,8 +187,20 @@ con copia muestran el identificador de recuperación.
 
 La aplicación espera la confirmación del motor al guardar permisos. Si falla el
 disco, las restricciones se aplican en la sesión y la app permite reintentar.
-Una ampliación de permisos solo entra en vigor tras guardar. Cada aprobación
+Una ampliación de permisos solo entra en vigor tras guardar. Qué restringe lo
+dice `permissions.restricts`: en casi todos es ir hacia «deny», pero en los
+interruptores de `PROTECTS` (`lock.*`, `system.vaults`, `system.brake`,
+`screen.brake`, `pause.terminals`) «allow» es la protección puesta, así que
+apagarlos es ampliar y no vale sin guardarse. Una restricción que solo rige en
+la sesión también llega a Windows: las marcas del modo aislado se repasan
+aunque el guardado fallara. Cada aprobación
 lleva un identificador único y al perder el motor se cierran las pendientes.
+
+Una lectura de pantalla tarda. Si mientras tanto el dueño apaga el permiso,
+pausa o excluye esa app, lo leído no se entrega: `screen.input` devuelve solo
+lo que hizo (`_view_withdrawn`, que además olvida la lectura), y `screen.read`,
+`screen.capture` y `screen.windows` devuelven el rechazo de siempre
+(`run_command` lo vuelve a mirar al terminar).
 
 Con `run` pregunta un cuadro Sí/No de Windows; con `serve` pregunta la app.
 
@@ -929,6 +941,15 @@ hora «HH:mm» opcional.
   no han pasado 10 minutos y hoy no se ha mandado (`last_run`). Sin conexión no
   cuenta como mandada y se reintenta dentro de esos 10 minutos. Con la app
   cerrada, ese día se salta.
+- **Una vez, y se sabe cómo acabó** (`Routines.Run`, `Confirm`). Antes de
+  mandarla se guarda `last_run` con `state: "pending"`; si el archivo no se deja
+  escribir, la que sale sola no sale (se mandaría cada 30 segundos) y a mano sí,
+  porque el dueño está delante. Además la app recuerda en memoria qué mandó hoy:
+  aunque el archivo diga otra cosa, no la repite sola. El motor contesta a cada
+  `chat_send` con `chat_sent`, y con eso queda `sent` o `failed`. Una que se
+  queda en `pending` (la app se cerró antes de saberlo) o en `failed` se enseña
+  así en la lista y no se repite sola: mandar dos veces lo mismo es peor que
+  decirle al dueño que mire el chat.
 
 ### El portapapeles, los mandos del PC y las ventanas (`clipboard.py`, `pc_controls.py`, `window_arrange.py`)
 
@@ -946,7 +967,21 @@ hora «HH:mm» opcional.
 - `pc.clipboard` y `pc.controls` vienen en «Preguntar». `pc.power` viene apagado y
   solo tiene «Bloquear» y «Preguntar»: nunca va sin preguntar.
 - **Lo que no se lee del portapapeles:** lo que copió un gestor de contraseñas o
-  una app excluida, y lo marcado como privado por quien lo copió.
+  una app excluida, y lo marcado como privado por quien lo copió
+  (`ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`, o
+  `CanIncludeInClipboardHistory` / `CanUploadToCloudClipboard` a cero). Una sola
+  regla, `clipboard._private`, para leerlo (`read`) y para enseñar en el permiso
+  qué se pegaría (`peek`). Se decide con el portapapeles ya abierto, junto con el
+  contenido: entre mirar quién lo puso y leerlo nadie lo cambia. Una marca que
+  no se deja leer, o más corta de lo debido, cuenta como privada.
+- **Las llamadas a Windows van tipadas y por un solo sitio** (`clipboard._api`):
+  sin tipos, `GlobalLock` devuelve el puntero cortado a 32 bits y leer ahí tumba
+  el motor. Para escribir se abre el portapapeles con una ventana dueña de solo
+  mensajes: abierto sin dueña, `EmptyClipboard` lo deja sin dueño y Windows
+  puede rechazar `SetClipboardData`. Si vaciar o poner falla, se dice que no.
+  `tests/test_clipboard_native.py` lo prueba con Windows de verdad en una
+  estación de ventanas aparte, que tiene su propio portapapeles: el del dueño
+  no se toca.
 - El texto del portapapeles no se escribe en el registro ni en Actividad: solo
   cuántos caracteres eran.
 - **Ventanas.** Se eligen por título o programa. Valen las mismas defensas que
@@ -1032,7 +1067,11 @@ las carpetas de `exclusions.folders` (las apps de `block.*`) y de
 `vaults.folders` (los gestores, mientras `system.vaults` no esté quitado), y
 recorre la carpeta para ponérselo también a lo que tenga permisos propios y no
 herede: sin eso, ese archivo se abría por su ruta. Donde Windows no deja
-(Archivos de programa, que no es del dueño) no se pone y no cuenta como fallo.
+porque es donde está instalado el programa (Archivos de programa, Windows: no
+es del dueño ni están ahí sus datos) no se pone y no cuenta como fallo. En una
+carpeta de datos sí cuenta: va a `failed` y la app la nombra. Si la carpeta la
+recibe y falla algo de dentro, lo puesto se queda (y apuntado, para quitarlo),
+pero no cuenta como cerrada ni se da por repasada.
 `unbar` lo quita reescribiendo los permisos sin esa regla. Precio del token
 restringido: `schannel` no le da credenciales (`SEC_E_NO_CREDENTIALS`), así que
 `curl.exe`, `Invoke-WebRequest` y `HttpClient` fallan; a git se le pone
@@ -1045,6 +1084,37 @@ por arranque del motor y al cerrarla; `sync` se llama al arrancar, al cambiar
 `lock.isolated`, `lock.personal`, `system.vaults`, una carpeta o una app excluida, y al cambiar los proyectos. Al encender se cierran las terminales abiertas y se
 relanzan los servidores MCP de programa: nacieron sin aislar. Al apagar o al
 desinstalar (`python -m musewin unseal`) se quitan y vuelve la marca que hubiera.
+
+**Cuando dos reglas caen en la misma carpeta** (`_zones`). Una exclusión gana a
+un proyecto abierto: un proyecto que sea la carpeta de una app excluida, o esté
+dentro, no se abre. Una app excluida dentro de un proyecto abierto lleva su
+barrera igual. Un proyecto de solo lectura dentro de uno abierto lleva la marca
+de «sin marca» para no heredar el «se puede escribir». `outside` decide por la
+carpeta marcada más cercana, así que nada de eso cuenta como zona de escritura.
+Un proyecto cerrado demasiado amplio (el perfil, un disco, lo que lleve dentro
+lo que la app o Windows necesitan: `folder_lock.too_wide`) no se cierra con
+Windows; va a `wide` y la app lo dice.
+
+**La lista de lo marcado** (`isolation.json`). Nada se marca sin estar antes en
+la lista guardada: si no se puede guardar, esa carpeta no se toca y va a
+`failed`. Nada sale de la lista sin haberse desmarcado: si Windows no deja
+quitar una marca (o la unidad no está conectada) se queda apuntada, va a `left`
+y se reintenta en cada repaso; `clear` tampoco la olvida. Una lista dañada se
+guarda aparte (`isolation.damaged`) y se rehace mirando qué carpetas, de las que
+llevarían marca con los ajustes de ahora, la llevan de verdad. Una que no se
+deja leer no se pisa: no se toca nada, y nada se lanza aislado hasta poder
+leerla. La marca que una carpeta tenía antes se guarda para devolverla, salvo
+que sea justo la que se va a poner: eso es lo que queda de una lista perdida.
+
+**Nada sale antes de que las marcas estén** (`asked`, `settle`, `wait_ready`).
+Cada cambio de permisos o de proyectos pide turno (`asked`) en el mismo momento,
+antes de lanzar el hilo que repasa. `settle` lee los permisos y los proyectos
+ya dentro de su turno, así que dos cambios seguidos nunca dejan puesto lo del
+primero, y al terminar dice hasta qué turno llegó. `system.run` y el arranque de
+un servidor MCP esperan con `wait_ready` (hasta 20 s) a que no quede ningún
+turno pendiente; si no, no se lanza y se le dice a Muse que lo intente después.
+Al arrancar el motor hay un turno pendiente: el primer repaso. Los servidores
+MCP se relanzan después del repaso, no antes.
 
 **Además.** `system.admin` se rechaza (saldría del aislamiento). Lo que Muse
 escriba con `file.*` fuera de las carpetas abiertas se pregunta siempre, aunque
@@ -1076,6 +1146,10 @@ barrera si el dueño excluye el navegador. Las apps de la
 Tienda son de nivel Bajo: tampoco leen por su cuenta una carpeta cerrada. En
 FAT, exFAT y muchas unidades de red no hay marcas: la app lista dónde falló.
 `ping` y las herramientas de msys (si hay otra abierta sin aislar) fallan.
+Los comandos heredan el entorno del dueño (sin `MUSEGADGET_*`, `MUSEWIN_*` ni
+`WEBVIEW2_*`), con o sin modo aislado: una clave guardada en una variable de
+entorno la puede leer un comando. Recortar el entorno rompería las
+herramientas del dueño; no se hace.
 
 ### La salida larga de un comando (`long_output.py`)
 

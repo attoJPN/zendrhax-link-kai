@@ -66,19 +66,21 @@ public partial class App : Application
         {
             if (_quitting || _engine.State != LinkState.Connected)
             {
-                return false;
+                return null;
             }
             _talk.Say(routine.Text, null, []);
-            _engine.Say(routine.Text, null, auto: !byHand);
-            return true;
+            return _engine.Say(routine.Text, null, auto: !byHand);
         };
+        // El motor dice después si llegó al chat de Muse: hasta entonces la rutina queda «sin confirmar».
+        _engine.SaySent += (which, arrived, _) => _ui.TryEnqueue(() => Routines.Confirm(which, arrived));
         _routineTimer = _ui.CreateTimer();
         _routineTimer.Interval = TimeSpan.FromSeconds(30);
         _routineTimer.Tick += (_, _) =>
         {
             foreach (var due in Routines.Due(Routines.Load(), DateTime.Now))
             {
-                Routines.Run(due.Id, DateTime.Now, byHand: false);     // sin conexión no cuenta: se intenta otra vez mientras siga en hora
+                // Sin conexión, o sin poder apuntarla, no cuenta: se intenta otra vez mientras siga en hora.
+                Routines.Run(due.Id, DateTime.Now, byHand: false);
             }
         };
         _routineTimer.Start();

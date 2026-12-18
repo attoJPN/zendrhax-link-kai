@@ -117,6 +117,9 @@ BLOCK_PREFIX = "block."
 _BLOCK_APP = re.compile(r'block\.[^\\/:*?"<>|\x00-\x1f]{1,240}\.exe')
 # Y las carpetas que el dueño le cierra a Muse (``folder.<ruta en minúsculas>``), igual.
 FOLDER_PREFIX = "folder."
+# Los interruptores en los que «allow» es la protección puesta: apagarlos («deny») le deja a Muse más, no menos.
+PROTECTS = frozenset({"lock.personal", "lock.system", "lock.isolated", "system.vaults", "system.brake", "screen.brake",
+                      "pause.terminals"})
 _FOLDER = re.compile(r'folder\.(?:[a-z]:|\\\\[^\\/:*?"<>|\x00-\x1f]+\\[^\\/:*?"<>|\x00-\x1f]+)(?:\\[^\\/:*?"<>|\x00-\x1f]+){1,40}')
 MCP_MODES = (ASK, ALLOW, DENY)
 
@@ -140,6 +143,14 @@ def modes_of(command: object) -> tuple:
     if len(command) <= 420 and _FOLDER.fullmatch(command) and command == command.lower():
         return (DENY, ALLOW)
     return MCP_MODES if _MCP_KIND.fullmatch(command) else ()
+
+
+def restricts(command: str, mode: str, before: str | None) -> bool:
+    """Si pasar de ``before`` a ``mode`` le deja a Muse menos que antes. Lo que no restringe no vale sin guardarse."""
+    if command.startswith((BLOCK_PREFIX, FOLDER_PREFIX)):
+        return mode == DENY and before != DENY          # excluir una app, cerrar una carpeta
+    order = (ALLOW, ASK, DENY) if command in PROTECTS else (DENY, ASK, ALLOW)
+    return order.index(mode) < order.index(before if before in order else order[0])
 
 
 def default_mode(command: str) -> str:
@@ -226,10 +237,9 @@ class Permissions:
             try:
                 self._save(current)
             except OSError:
-                # Una restricción sigue activa durante la sesión aunque falle el disco.
-                order = (DENY, ASK, ALLOW)
-                if ((command.startswith((BLOCK_PREFIX, FOLDER_PREFIX)) and mode == DENY)
-                        or order.index(mode) < order.index(self._modes.get(command, DENY))):
+                # Una restricción sigue activa durante la sesión aunque falle el disco. Lo que amplía (y apagar
+                # una protección amplía) se queda como estaba.
+                if restricts(command, mode, self._modes.get(command, self._absent(command))):
                     self._modes[command] = mode
                     self._unsaved = True
                 return False
@@ -237,6 +247,11 @@ class Permissions:
         if self._on_change is not None:
             self._on_change(current)
         return True
+
+    @staticmethod
+    def _absent(command: str) -> str:
+        """Lo que vale un permiso que no está guardado: una app sin excluir, una carpeta sin cerrar, un MCP apagado."""
+        return ALLOW if command.startswith((BLOCK_PREFIX, FOLDER_PREFIX)) else DENY
 
     def drop(self, command: str) -> None:
         """Olvida el interruptor de un servidor MCP que el dueño quitó."""
@@ -269,9 +284,8 @@ class Permissions:
             try:
                 self._save(current)
             except OSError:
-                order = (DENY, ASK, ALLOW)
                 for command, mode in modes.items():
-                    if order.index(mode) < order.index(self._modes[command]):
+                    if restricts(command, mode, self._modes[command]):
                         self._modes[command] = mode
                         self._unsaved = True
                 return False

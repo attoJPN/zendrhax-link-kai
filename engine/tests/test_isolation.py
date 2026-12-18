@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -198,10 +200,11 @@ class IsolatedMode(unittest.TestCase):
     def test_the_folders_of_excluded_apps_get_the_barrier_not_the_mark(self) -> None:
         wanted = isolation.plan(self.saved, self.projects, self.data)
         self.assertEqual("barred", wanted[isolation._key(str(self.app))])
-        self.apps = [str(self.closed), str(self.project)]       # lo que ya lleva otra marca del dueño se queda con ella
+        # Una carpeta que el dueño cerró es más estricta y se queda; un proyecto abierto no gana a una exclusión.
+        self.apps = [str(self.closed), str(self.project)]
         wanted = isolation.plan(self.saved, self.projects, self.data)
         self.assertEqual("closed", wanted[isolation._key(str(self.closed))])
-        self.assertEqual("open", wanted[isolation._key(str(self.project))])
+        self.assertEqual("barred", wanted[isolation._key(str(self.project))])
 
     def test_which_folders_are_those(self) -> None:
         with mock.patch.object(exclusions, "folders", lambda names: (Path("C:/a/whatsapp"),) if names else ()), \
@@ -291,6 +294,216 @@ class IsolatedMode(unittest.TestCase):
             self.assertIsNone(WindowsService._shut("system.run", {"command": "whoami"}, None))
         with mock.patch.object(isolation, "current", lambda: {}):
             self.assertIsNone(WindowsService._shut("system.admin", {"command": "whoami"}, None))
+
+    # --- un proyecto y una exclusión en la misma carpeta ---
+
+    def test_an_exclusion_wins_over_a_project_in_the_same_folder_or_inside_it(self) -> None:
+        inner = self.app / "perfil"
+        for projects in ([{"path": str(self.app), "access": "free"}], [{"path": str(inner), "access": "edit"}]):
+            with self.subTest(projects[0]["path"]):
+                wanted = isolation.plan(self.saved, projects, self.data)
+                self.assertEqual("barred", wanted[isolation._key(str(self.app))])
+                self.assertNotIn("open", {kind for path, kind in wanted.items()
+                                          if not isolation._inside(path, [str(self.data)])})
+                self.assertEqual([], isolation.writable(projects, self.saved))
+                self.assertTrue(isolation.outside(str(inner / "nuevo.txt"), projects, self.saved))
+        state = self.sync(projects=[{"path": str(self.app), "access": "free"}])
+        self.assertEqual([isolation._key(str(self.app))], state["barred"])
+        self.assertEqual(1, self.low(_READ, self.app / "perfil" / "chats.db").returncode)
+        self.assertEqual(1, self.low(_WRITE, self.app / "nuevo.txt").returncode)
+
+    def test_an_excluded_app_inside_an_open_project_stays_closed_whatever_the_order(self) -> None:
+        outer = {"path": str(self.root), "access": "free"}
+        for projects in ([outer, self.projects[0]], [self.projects[0], outer]):
+            wanted = isolation.plan(self.saved, projects, self.data)
+            self.assertEqual(("open", "barred"), (wanted[isolation._key(str(self.root))],
+                                                  wanted[isolation._key(str(self.app))]))
+            self.assertTrue(isolation.outside(str(self.app / "perfil" / "x.txt"), projects, self.saved))
+            self.assertFalse(isolation.outside(str(self.normal / "x.txt"), projects, self.saved))
+        self.sync(projects=[outer])
+        self.assertEqual(0, self.low(_WRITE, self.normal / "nuevo.txt").returncode)
+        self.assertEqual(1, self.low(_READ, self.app / "perfil" / "chats.db").returncode)
+
+    def test_a_read_only_project_inside_an_open_one_cannot_be_written(self) -> None:
+        inner = self.project / "solo-lectura"
+        inner.mkdir()
+        (inner / "nota.txt").write_text("NOTA", encoding="utf-8")
+        child = {"path": str(inner), "access": "read"}
+        for projects in ([self.projects[0], child], [child, self.projects[0]]):
+            wanted = isolation.plan(self.saved, projects, self.data)
+            self.assertEqual(("open", "plain"), (wanted[isolation._key(str(self.project))],
+                                                 wanted[isolation._key(str(inner))]))
+            self.assertEqual([isolation._key(str(self.project))], isolation.writable(projects, self.saved))
+            self.assertTrue(isolation.outside(str(inner / "nuevo.txt"), projects, self.saved))
+            self.assertFalse(isolation.outside(str(self.project / "nuevo.txt"), projects, self.saved))
+        self.sync(projects=[self.projects[0], child])
+        self.assertEqual(0, self.low(_WRITE, self.project / "nuevo.txt").returncode)
+        self.assertEqual(1, self.low(_WRITE, inner / "nuevo.txt").returncode)
+        self.assertEqual("NOTA", self.low(_READ, inner / "nota.txt").stdout)
+        self.assertFalse((inner / "nuevo.txt").exists())
+        self.sync({})
+        self.assertEqual("", isolation._own(isolation.label(inner)))
+
+    def test_a_closed_project_that_is_too_wide_is_not_closed_by_windows_and_it_is_said(self) -> None:
+        wide = [{"path": str(self.normal), "access": "closed"}]
+        really = folder_lock.too_wide
+        with mock.patch.object(folder_lock, "too_wide", lambda folder: Path(folder) == self.normal or really(folder)):
+            self.assertNotIn(isolation._key(str(self.normal)), isolation.plan(self.saved, wide, self.data))
+            state = self.sync(projects=wide)
+            self.assertEqual([isolation._key(str(self.normal))], state["wide"])
+            self.assertEqual("", isolation.label(self.normal))
+            self.assertEqual([], isolation.wide({}, wide))          # con el modo apagado no hay nada que decir
+        self.assertEqual("closed", isolation.plan(self.saved, wide, self.data)[isolation._key(str(self.normal))])
+
+    # --- cuando Windows o el disco no dejan ---
+
+    def test_a_data_folder_windows_refuses_is_reported_not_counted_as_closed(self) -> None:
+        with mock.patch.object(isolation, "_set_barrier", lambda path, mode=3: 5):
+            state = self.sync()
+        self.assertEqual([], state["barred"])
+        self.assertEqual([isolation._key(str(self.app))], state["failed"])
+        self.assertNotIn(isolation._key(str(self.app)), isolation._load(self.data)[0])
+        state = self.sync()                                        # no se dio por hecha: ahora sí
+        self.assertEqual(([isolation._key(str(self.app))], []), (state["barred"], state["failed"]))
+
+    def test_one_thing_inside_that_refuses_makes_the_folder_incomplete(self) -> None:
+        secret = self.app / "perfil" / "chats.db"
+        subprocess.run(["icacls", str(secret), "/inheritance:d"], capture_output=True, check=True)
+        really = isolation._set_barrier
+        with mock.patch.object(isolation, "_set_barrier", lambda path, mode=3: 5 if os.path.normcase(path) == os.path.normcase(str(secret)) else really(path)):
+            self.assertEqual(5, isolation.bar(self.app))
+            isolation.unbar(self.app)
+            state = self.sync()
+            self.assertEqual(([], [isolation._key(str(self.app))]), (state["barred"], state["failed"]))
+            self.assertTrue(isolation.barred(self.app))             # lo que sí se pudo se queda puesto…
+            self.assertIn(isolation._key(str(self.app)), isolation._load(self.data)[0])     # …y apuntado
+            self.assertEqual([isolation._key(str(self.app))], self.sync()["failed"])        # y no se da por bueno
+        state = self.sync()
+        self.assertEqual(([isolation._key(str(self.app))], []), (state["barred"], state["failed"]))
+        self.assertTrue(isolation.barred(secret))
+        self.sync({})
+        self.assertFalse(isolation.barred(self.app) or isolation.barred(secret))
+
+    def test_nothing_is_marked_if_the_list_cannot_be_saved_first(self) -> None:
+        with mock.patch.object(isolation, "_save", lambda data, marks: False):
+            state = self.sync()
+        self.assertEqual(([], [], []), (state["closed"], state["open"], state["barred"]))
+        self.assertIn(isolation._key(str(self.closed)), state["failed"])
+        self.assertEqual("", isolation.label(self.closed))
+        self.assertFalse(isolation.barred(self.app))
+        self.assertFalse((self.data / isolation.STATE_FILE).exists())
+
+    def test_a_mark_that_cannot_be_removed_stays_on_the_list_until_it_can(self) -> None:
+        self.sync()
+        closed, app = isolation._key(str(self.closed)), isolation._key(str(self.app))
+        with mock.patch.object(isolation, "unbar", lambda path: 5), \
+                mock.patch.object(isolation, "set_label", lambda path, sddl: 5):
+            state = self.sync({})
+            self.assertLessEqual({closed, app}, set(state["left"]))
+            self.assertLessEqual({closed, app}, set(isolation._load(self.data)[0]))
+            self.assertEqual(0, isolation.clear(self.data))         # al desinstalar tampoco se olvidan
+            self.assertLessEqual({closed, app}, set(isolation._load(self.data)[0]))
+        self.assertEqual([], self.sync({})["left"])
+        self.assertEqual("", isolation.label(self.closed))
+        self.assertFalse(isolation.barred(self.app))
+        self.assertFalse((self.data / isolation.STATE_FILE).exists())
+
+    def test_a_folder_on_a_drive_that_is_not_there_is_kept_for_later(self) -> None:
+        (self.data / isolation.STATE_FILE).write_text(json.dumps({"marks": {
+            "q:\\no-esta\\carpeta": {"kind": "closed", "before": ""},
+            isolation._key(str(self.root / "borrada")): {"kind": "closed", "before": ""}}}), encoding="utf-8")
+        with mock.patch.object(os.path, "isdir", lambda path, really=os.path.isdir: False if str(path).lower().startswith("q:") else really(path)):
+            self.assertEqual(["q:\\no-esta\\carpeta"], self.sync({})["left"])
+        self.assertEqual(["q:\\no-esta\\carpeta"], list(isolation._load(self.data)[0]))
+
+    def test_a_damaged_list_is_rebuilt_from_what_the_folders_carry(self) -> None:
+        self.sync()
+        (self.data / isolation.STATE_FILE).write_text("{ esto no es json", encoding="utf-8")
+        state = self.sync({**self.saved})
+        self.assertEqual([isolation._key(str(self.closed))], state["closed"])
+        self.assertTrue((self.data / "isolation.damaged").exists())
+        (self.data / isolation.STATE_FILE).write_text("[]", encoding="utf-8")
+        isolation._passed.clear()
+        self.sync({folder_lock.PREFIX + str(self.closed): folder_lock.SHUT})      # apagado, y con la lista rota
+        self.assertEqual("", isolation.label(self.closed))
+        self.assertEqual("", isolation._own(isolation.label(self.project)))
+        self.assertFalse(isolation.barred(self.app))
+
+    def test_a_list_that_cannot_be_read_changes_nothing_and_nothing_is_launched(self) -> None:
+        self.sync()
+        really = Path.read_text
+
+        def locked(path, *args, **kwargs):
+            if path.name == isolation.STATE_FILE:
+                raise PermissionError("en uso")
+            return really(path, *args, **kwargs)
+
+        isolation.asked()
+        with mock.patch.object(Path, "read_text", locked), mock.patch.object(isolation, "current", lambda: self.saved):
+            state = self.sync({})
+            self.assertTrue(isolation.sealed(self.closed))
+            self.assertEqual([str(self.data / isolation.STATE_FILE)], state["failed"])
+            self.assertFalse(isolation.wait_ready(0.1))
+            self.assertEqual(0, isolation.clear(self.data))
+        self.assertTrue(isolation.sealed(self.closed))
+        self.sync({})
+        self.assertFalse(isolation.sealed(self.closed))
+
+    # --- nada se lanza aislado antes de que las marcas estén ---
+
+    def test_a_change_holds_isolated_launches_until_the_marks_are_gone_over(self) -> None:
+        self.sync()
+        with mock.patch.object(isolation, "current", lambda: self.saved):
+            self.assertTrue(isolation.wait_ready(0.1))
+            isolation.asked()
+            self.assertFalse(isolation.ready())
+            self.assertFalse(isolation.wait_ready(0.1))
+            timer = threading.Timer(0.3, self.sync)
+            timer.start()
+            self.addCleanup(timer.join)
+            self.assertTrue(isolation.wait_ready(20))
+        isolation.asked()
+        with mock.patch.object(isolation, "current", lambda: {}):   # con el modo apagado no hay nada que esperar
+            self.assertTrue(isolation.wait_ready(0.1))
+        self.sync()
+
+    def test_a_pass_that_started_before_the_last_change_does_not_count(self) -> None:
+        self.sync()
+        late = {**self.saved, folder_lock.PREFIX + str(self.normal): folder_lock.SHUT}
+        now = [self.saved]
+
+        def read():
+            isolation.asked()       # el dueño cambia algo mientras este repaso ya tiene su turno
+            return now[0], self.projects
+
+        isolation.settle(read, self.data)
+        self.assertFalse(isolation.ready())
+        now[0] = late
+        state = isolation.settle(lambda: (now[0], self.projects), self.data)     # lee lo último, dentro de su turno
+        self.assertTrue(isolation.ready())
+        self.assertIn(isolation._key(str(self.normal)), state["closed"])
+
+    def test_a_command_is_not_started_while_the_marks_are_pending(self) -> None:
+        from musewin.executor_win import WindowsExecutor
+        executor = WindowsExecutor()
+        self.sync()
+        isolation.asked()
+        with mock.patch.object(isolation, "current", lambda: self.saved), \
+                mock.patch.object(isolation, "READY_WAIT_S", 0.1), \
+                mock.patch.object(isolation.wait_ready, "__defaults__", (0.1,)), \
+                mock.patch.object(executor, "_run_child") as run:
+            answer = executor.run("system.run", {"command": "echo hola"}, 5000)
+            self.assertFalse(answer["ok"])
+            self.assertIn("still closing", str(answer))
+            run.assert_not_called()
+        self.sync()
+
+    def test_the_servers_are_relaunched_after_the_marks_not_before(self) -> None:
+        service = (Path(isolation.__file__).with_name("service_win.py")).read_text(encoding="utf-8")
+        work = service[service.index("def seal("):service.index("def on_op(")]
+        self.assertLess(work.index("isolation.settle("), work.index("hub.refresh_soon(item[\"id\"])"))
+        self.assertLess(work.index("isolation.asked()"), work.index("threading.Thread(target=work"))
+        self.assertIn("if not isolation.wait_ready():\n            raise mcp_servers.McpError(isolation.NOT_READY)", service)
 
 
 if __name__ == "__main__":

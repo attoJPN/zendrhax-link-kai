@@ -40,6 +40,18 @@ public sealed partial class RoutinesView : UserControl
                 Text = routine.Timed ? Loc.T("Cada día a las {0}", routine.At) : Loc.T("Solo cuando la mandes tú"),
                 Opacity = .72, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
             });
+            if (routine.State is Routine.Pending or Routine.Failed && routine.LastRun.Length > 0)
+            {
+                // Lo que no se sabe si llegó se dice: sola no se repite, para no pedirle a Muse lo mismo dos veces.
+                text.Children.Add(new TextBlock
+                {
+                    Text = routine.State == Routine.Failed
+                        ? Loc.T("La última vez ({0}) no llegó al chat de Muse. Puedes mandarla a mano.", routine.LastRun)
+                        : Loc.T("La última vez ({0}) se mandó, pero no llegó la confirmación de que Muse la recibió. Mira el chat antes de mandarla otra vez.", routine.LastRun),
+                    TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                    Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"],
+                });
+            }
             row.Children.Add(text);
             var id = routine.Id;
             var run = new Button { Content = Loc.T("Mandar ahora"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
@@ -49,7 +61,10 @@ public sealed partial class RoutinesView : UserControl
             var edit = new Button { Content = Loc.T("Cambiar") };
             edit.Click += async (_, _) => await Edit(routine);
             var remove = new Button { Content = Loc.T("Quitar") };
-            remove.Click += (_, _) => Routines.Save(Routines.Load().Where(other => other.Id != id));
+            remove.Click += (_, _) =>
+            {
+                if (!Routines.Save(Routines.Load().Where(other => other.Id != id))) Tell(Loc.T("No se pudo guardar el cambio."));
+            };
             foreach (var (button, column) in new[] { (run, 1), (edit, 2), (remove, 3) })
             {
                 button.VerticalAlignment = VerticalAlignment.Center;
@@ -112,9 +127,10 @@ public sealed partial class RoutinesView : UserControl
         var all = Routines.Load();
         var saved = new Routine(old?.Id ?? Guid.NewGuid().ToString("N"), name.Text.Trim(), text.Text.Trim(), Routines.Hour(at.Text) ?? "",
             // Con otra hora, hoy vuelve a contar; con la misma, no se repite.
-            old is not null && old.At == (Routines.Hour(at.Text) ?? "") ? old.LastRun : "");
+            old is not null && old.At == (Routines.Hour(at.Text) ?? "") ? old.LastRun : "",
+            old is not null && old.At == (Routines.Hour(at.Text) ?? "") ? old.State : "");
         var index = all.FindIndex(other => other.Id == saved.Id);
         if (index >= 0) all[index] = saved; else all.Add(saved);
-        Routines.Save(all);
+        if (!Routines.Save(all)) Tell(Loc.T("No se pudo guardar el cambio."));
     }
 }

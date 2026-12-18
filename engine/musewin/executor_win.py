@@ -683,6 +683,11 @@ class WindowsExecutor(base.Executor):
         requested = params.get("timeout_ms") or timeout_ms
         timeout_s = min(int(requested) / 1000 if requested else base.DEFAULT_TIMEOUT_S, base.MAX_TIMEOUT_S)
         cwd = params.get("cwd") or self.account.home
+        # Con el modo aislado nada sale hasta que las carpetas están cerradas con los permisos de ahora.
+        isolated = isolation.enabled()
+        if isolated and not isolation.wait_ready():
+            log.info("system.run not started: the isolated mode is still closing folders")
+            return error(isolation.NOT_READY)
         log.info("system.run as %s (timeout %ss)", self.account.name, timeout_s)
         started = time.monotonic()
         streams = (long_output.Spool(self.outputs, "stdout"), long_output.Spool(self.outputs, "stderr"))
@@ -690,7 +695,7 @@ class WindowsExecutor(base.Executor):
             # Con el modo aislado, el comando y todo lo que arranque nacen con el nivel Bajo de Windows.
             _stdout, _stderr, exit_code, timed_out = self._run_child(
                 [self.shell, *_SHELL_FLAGS, _PRELUDE + command], cwd, timeout_s, sinks=streams,
-                isolated=isolation.enabled())
+                isolated=isolated)
         except OSError as exc:
             return error(f"could not start command: {exc}")
         finally:
@@ -961,7 +966,8 @@ class WindowsExecutor(base.Executor):
             return error(str(exc))
         log.info("screen.input: %d steps done", done["done"])
         if self.may_read_screen is None or not self.may_read_screen():
-            return ok({**done, "note": "The owner does not let you see the screen here, so ask them how it went."})
+            return ok({**done, "note": _NO_VIEW})
+        plain = dict(done)      # lo hecho, sin nada de la pantalla: lo que sale si el permiso se retira por el camino
         early = bool(done.get("wait_ended_early"))
         # Lo que Muse ya esperó al final cuenta: no se espera otra vez lo mismo.
         waited = steps[-1].seconds if steps[-1].do == "wait" else 0.0
@@ -974,11 +980,16 @@ class WindowsExecutor(base.Executor):
                                         (DRAWN_SETTLE_S if self._drawn else SETTLE_MAX_S)
                                         - max(0.0, waited - READ_AFTER_INPUT_S))
         except screen_text.ReadError as exc:
+            if gone := self._view_withdrawn(plain):
+                return gone
             picture = self._picture_after("", params)
             if picture:
                 done["observation"] = self._progress.record(before)
                 return ok({**done, **picture})
             return ok({**done, "note": f"The window could not be read afterwards ({exc}); use screen.read or screen.capture to check."})
+        # Mientras se esperaba y se leía, el dueño pudo apagar el permiso o pausar: lo leído entonces no se entrega.
+        if gone := self._view_withdrawn(plain):
+            return gone
         same = _looks(reading) == self._seen
         self._remember(reading)
         if len(reading.elements) < UNREADABLE:
@@ -987,6 +998,8 @@ class WindowsExecutor(base.Executor):
                 done["observation"] = self._progress.record(before)
                 return ok({**done, **picture})
         drawn = self._drawn_after(steps, reading, same)
+        if gone := self._view_withdrawn(plain):     # reconocer el texto tarda: se mira otra vez justo antes de darlo
+            return gone
         done["observation"] = self._progress.record(before)
         if drawn and same:      # la lista no cuenta lo que pasa ahí: manda el texto reconocido
             done["observation"] = drawn.pop("observation")
@@ -998,6 +1011,15 @@ class WindowsExecutor(base.Executor):
                            + (_MOVING if "motion" in drawn else "")
                            + (_WAIT_CUT if early else "")
                            + (_ANSWER_COMES if desktop_input.sends(steps) else "")})
+
+    def _view_withdrawn(self, plain: dict) -> dict | None:
+        """Tras esperar o leer: si el dueño ya no deja ver la pantalla, lo leído se olvida y sale solo lo hecho."""
+        if self.may_read_screen is not None and self.may_read_screen():
+            return None
+        desktop_input.forget()
+        self._seen = self._drawn = self._drawn_text = None
+        log.info("screen.input: the owner withdrew the view of the screen meanwhile; nothing read is returned")
+        return ok({**plain, "note": _NO_VIEW})
 
     def press_reason(self, params: dict) -> str | None:
         """Por qué se pregunta antes lo que pulsarían estos pasos, con lo que ya se sabe. Lo mira el permiso."""
@@ -1109,9 +1131,9 @@ class WindowsExecutor(base.Executor):
         except (screen_text.ReadError, desktop_input.InputError, OSError):
             return ok(done)
         self._remember(reading)
-        done.update(verification=screen_actions.verify(step, mark, reading),
-                    observation=self._progress.record(before), screen=screen_text.render(reading, limit=150))
-        return ok(done)
+        answer = {**done, "verification": screen_actions.verify(step, mark, reading),
+                  "observation": self._progress.record(before), "screen": screen_text.render(reading, limit=150)}
+        return self._view_withdrawn(done) or ok(answer)
 
     def _drawn_after(self, steps, reading, same: bool) -> dict:
         """El texto que se ve en una ventana dibujada, con su sitio, tras un paso. Vacío si no toca o no se pudo.
@@ -1389,6 +1411,7 @@ class _All(_Head):
 
 # Se lee medio segundo después de enviar: la respuesta aún no está, y Muse se iba sin verla. Si hay
 # que esperarla depende de dónde escribió, y eso lo sabe él: aquí solo se le da con qué decidir.
+_NO_VIEW = "The owner does not let you see the screen here, so ask them how it went."
 _WAIT_CUT = (" Your wait ended early because that window had changed and then stayed still. If it is still loading, "
              "wait again.")
 _DRAWN = (" This window is drawn, so its list says little: `ocr` is the text seen in it, each line with its (x,y) to "

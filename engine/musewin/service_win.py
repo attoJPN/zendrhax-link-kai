@@ -462,6 +462,18 @@ class WindowsService(Service):
                 if self.approver is not None and not self.approver.read_still_good(name, params):
                     log.info("%s: the file changed while it was read; not returned", name)
                     result = error(_FILE_CHANGED)
+                # Leer la pantalla tarda: si mientras tanto el dueño apagó el permiso, pausó o excluyó esa app, lo
+                # leído no se entrega.
+                if (result.get("ok") and modes.SAME_AS.get(name, name) == "screen.capture"
+                        and name not in modes.SHOWS and self.approver is not None):
+                    if self._paused(name):
+                        decision, result = Decision.PAUSED, error(pause.REFUSAL)
+                    elif (late := self.approver.off(name)) is not None:
+                        decision, result = late, error(_REFUSALS[late])
+                    elif shut := self._shut(name, params, outputs):
+                        decision, result = Decision.PROTECTED, error(shut)
+                    if not result.get("ok"):
+                        log.info("%s: withdrawn by the owner while it ran; not returned", name)
                 cut = getattr(self.executor, "was_cut", None)
                 if cut is not None and cut() and self._paused(name):
                     decision, result = Decision.PAUSED, error(pause.STOPPED)
@@ -1103,8 +1115,15 @@ def run(app: bool = False) -> int:
     vaults.on = lambda: permissions.mode(vaults.SWITCH) != modes.DENY
     folder_lock.current = permissions.as_dict       # las carpetas que el dueño le cerró a Muse
     isolation.current = permissions.as_dict         # y si sus comandos van aislados
-    mcp_servers.launch = lambda argv, env: ((isolation.wrap(argv), isolation.environment(env))
-                                            if isolation.enabled() else (argv, env))
+    def launch_server(argv: list, env: dict) -> tuple[list, dict]:
+        """Con el modo aislado, el servidor nace aislado, y solo cuando las carpetas ya están cerradas."""
+        if not isolation.enabled():
+            return argv, env
+        if not isolation.wait_ready():
+            raise mcp_servers.McpError(isolation.NOT_READY)
+        return isolation.wrap(argv), isolation.environment(env)
+
+    mcp_servers.launch = launch_server
     desktop_input.vault_page = screen_text.vault_page       # las páginas de contraseñas de los navegadores
     desktop_input.forget_pages = screen_text.forget_pages
     desktop_input.blocked_apps = lambda: frozenset(
@@ -1255,17 +1274,25 @@ def run(app: bool = False) -> int:
                 """Deja las marcas de Windows como piden los permisos y los proyectos de ahora (``isolation``)."""
                 def work() -> None:
                     saved = permissions.as_dict()
+                    # Las terminales que ya estaban en marcha nacieron con las reglas de antes: se cierran.
+                    if switched and isolation.enabled(saved):
+                        sessions.stop_open(sessions_dir())
+                        link.send({"event": "sessions", "sessions": sessions.listing(sessions_dir())})
+                    link.send({**isolation.status(saved), "busy": True})
+                    try:
+                        # Los permisos y los proyectos se leen ya dentro del turno: manda siempre lo último.
+                        link.send(isolation.settle(lambda: (permissions.as_dict(), listed.listing()),
+                                                   own_files.data_folder()))
+                    except Exception:
+                        log.exception("isolation: the marks could not be gone over")
+                        link.send(isolation.status())
                     if switched:
-                        # Lo que ya estaba en marcha nació con las reglas de antes: se cierra y se vuelve a lanzar.
-                        if isolation.enabled(saved):
-                            sessions.stop_open(sessions_dir())
-                            link.send({"event": "sessions", "sessions": sessions.listing(sessions_dir())})
+                        # Los servidores MCP se vuelven a lanzar con las marcas ya puestas (o ya quitadas).
                         for item in hub.servers.items():
                             if "url" not in item:
                                 hub.refresh_soon(item["id"])
-                    link.send({**isolation.status(saved), "busy": True})
-                    link.send(isolation.sync(saved, listed.listing(), own_files.data_folder()))
 
+                isolation.asked()       # desde ya, nada se lanza aislado hasta que este repaso termine
                 threading.Thread(target=work, name="musewin-isolation", daemon=True).start()
 
             def on_op(message: dict) -> None:
@@ -1278,7 +1305,10 @@ def run(app: bool = False) -> int:
                             and message.get("mode") == folder_lock.SHUT
                             and (folder_lock.too_wide(wanted[len(folder_lock.PREFIX):])
                                  or len(folder_lock.chosen()) >= folder_lock.MAX_FOLDERS))
+                    before = permissions.as_dict().get(wanted) if isinstance(wanted, str) else None
                     saved = not wide and permissions.set(wanted, message.get("mode"))
+                    # Una restricción que el disco no dejó guardar rige igual esta sesión: Windows la tiene que ver.
+                    took = isinstance(wanted, str) and permissions.as_dict().get(wanted) != before
                     # lo que esperaba un «sí» se pidió con otros permisos
                     forget("the owner changed a permission")
                     link.send({"event": "permissions", "permissions": permissions.as_dict(),
@@ -1290,7 +1320,7 @@ def run(app: bool = False) -> int:
                         keeper.refresh()        # apagarlo suelta el PC al momento
                     if message.get("command") == pause.TERMINALS:
                         close_terminals()       # encenderlo ya en pausa las cierra ahora
-                    if saved and isinstance(wanted, str) and (
+                    if took and (
                             wanted in (isolation.KEY, folder_lock.PERSONAL, vaults.SWITCH)
                             or wanted.startswith((folder_lock.PREFIX, modes.BLOCK_PREFIX))):
                         seal(switched=wanted == isolation.KEY)

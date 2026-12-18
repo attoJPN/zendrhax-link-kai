@@ -184,15 +184,29 @@ public sealed partial class PermissionsView : UserControl
         AppLimits.Text = on
             ? Loc.T("El modo aislado está encendido: Windows niega a los comandos, las terminales y los servidores MCP que arranca la app las carpetas de datos de estas apps y de los gestores de contraseñas, lleguen como lleguen, y las apps siguen funcionando. Carpetas cerradas así: {0}. Las carpetas donde están instaladas no se pueden cerrar así (no guardan tus datos). Un comando sí puede hacer una foto de la pantalla con su ventana a la vista.", state.Barred.Count)
             : Loc.T("Cubre la pantalla, los archivos, los comandos y los servidores MCP: tampoco puede abrir, cerrar ni leer los archivos o carpetas de esas apps. En archivos y comandos se reconocen por el nombre del programa y sus carpetas: frena, no es una garantía. El modo aislado lo cierra de verdad.");
-        IsolationBar.IsOpen = on;
+        // Apagado también se avisa si alguna carpeta se quedó con la marca puesta.
+        IsolationBar.IsOpen = on || state.Left.Count > 0;
+        var stuck = state.Left.Count == 0 ? null
+            : Loc.T("Windows no dejó quitar la marca de: {0}. Sigue cerrada como estaba; se intenta otra vez al abrir la app y al cambiar el modo.", string.Join(", ", state.Left));
         if (!on)
         {
+            IsolationBar.Severity = InfoBarSeverity.Warning;
+            IsolationBar.Title = Loc.T("Modo aislado apagado");
+            IsolationBar.Message = stuck ?? "";
             return;
         }
         var lines = new List<string>();
         if (state.Failed.Count > 0)
         {
-            lines.Add(Loc.T("Windows no aceptó el cierre en: {0}. Pasa en unidades sin permisos de Windows (USB, red). Ahí sigue solo el freno.", string.Join(", ", state.Failed)));
+            lines.Add(Loc.T("Windows no aceptó el cierre, o lo dejó a medias, en: {0}. Pasa en unidades sin permisos de Windows (USB, red) o con archivos que otro programa protege. Ahí sigue solo el freno.", string.Join(", ", state.Failed)));
+        }
+        if (stuck is not null)
+        {
+            lines.Add(stuck);
+        }
+        if (state.Wide.Count > 0)
+        {
+            lines.Add(Loc.T("Demasiado amplias para cerrarlas con Windows, porque llevan dentro lo que Windows o la app necesitan: {0}. Siguen cerradas solo para las herramientas de archivos. Cierra subcarpetas concretas.", string.Join(", ", state.Wide)));
         }
         lines.Add(state.Closed.Count == 0
             ? Loc.T("Aún no hay ninguna carpeta cerrada: se eligen en la pestaña «Carpetas cerradas».")
@@ -214,7 +228,7 @@ public sealed partial class PermissionsView : UserControl
         }
         gaps.Add(Loc.T("un comando puede hacer una foto de lo que haya en pantalla"));
         lines.Add(Loc.T("Lo que esto no cierra: {0}.", string.Join("; ", gaps)));
-        IsolationBar.Severity = state.Failed.Count > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+        IsolationBar.Severity = state.Failed.Count + state.Left.Count + state.Wide.Count > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
         IsolationBar.Title = state.Busy ? Loc.T("Poniendo las marcas de Windows…") : Loc.T("Modo aislado encendido");
         IsolationBar.Message = string.Join("\n", lines);
     }
