@@ -2949,7 +2949,7 @@ class QuickChatTest(unittest.TestCase):
         from musewin.quick_chat import OwnerLines
         lines = OwnerLines("gadget-1")
         self.assertEqual(lines.take(chat_event(" hola desde el móvil ", 1000, message_id="a")),
-                         {"event": "owner_said", "id": "a", "text": "hola desde el móvil"})
+                         {"event": "owner_said", "id": "a", "text": "hola desde el móvil", "spoken": False})
         self.assertIsNone(lines.take(chat_event("hola desde el móvil", 1000, message_id="a")))      # repetido
         self.assertIsNone(lines.take(chat_event("del globo", 2000, device="gadget-1", message_id="b")))   # este PC
         self.assertIsNone(lines.take(chat_event("otro aparato", 3000, app="musegadget", message_id="c")))

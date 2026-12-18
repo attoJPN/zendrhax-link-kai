@@ -103,11 +103,14 @@ Copy-Tree (Join-Path $python 'Lib') (Join-Path $py 'Lib') `
 # Solo las bibliotecas que el motor usa al funcionar (ni pip ni pytest).
 $site = Join-Path $py 'Lib\site-packages'
 New-Item -ItemType Directory -Force $site | Out-Null
-$wanted = 'cryptography', 'cffi', 'pycparser', 'websockets', 'winrt', 'typing_extensions', '_cffi_backend'
+$wanted = 'cryptography', 'cffi', 'pycparser', 'websockets', 'winrt', 'typing_extensions', '_cffi_backend',
+    'sounddevice', '_sounddevice', '_sounddevice_data'
+# De PortAudio (dentro de sounddevice) solo va la biblioteca de 64 bits corriente: ni las de otros sistemas ni la de ASIO.
+$otherSound = '*.dylib', 'libportaudio32bit*.dll', 'libportaudioarm64*.dll', 'libportaudio*-asio.dll'
 foreach ($item in Get-ChildItem (Join-Path $venv 'Lib\site-packages')) {
     $base = ($item.Name -split '[-.]')[0]
     if ($wanted -notcontains $base -and $item.Name -notmatch '^winrt_') { continue }
-    if ($item.PSIsContainer) { Copy-Tree $item.FullName (Join-Path $site $item.Name) -skipDirs '__pycache__' -skipFiles '*.pyc' }
+    if ($item.PSIsContainer) { Copy-Tree $item.FullName (Join-Path $site $item.Name) -skipDirs '__pycache__' -skipFiles (@('*.pyc') + $otherSound) }
     else { Copy-Item $item.FullName $site }
 }
 

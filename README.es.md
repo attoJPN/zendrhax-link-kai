@@ -80,6 +80,31 @@ Con el teclado, desde cualquier programa (se eligen en Configuración):
 
 El recorte y el dictado están también en el botón del clip del chat rápido.
 
+### Llamada de voz
+
+Un botón de teléfono en el chat rápido para hablar con Muse en directo. Viene
+**apagada**; se enciende en Configuración.
+
+- Mientras dura, **el micrófono de este PC se envía a Muse** y su voz suena
+  por tus altavoces. La app no graba ni guarda el sonido.
+- Lo que dices y lo que contesta Muse quedan escritos en tu chat (los
+  transcribe Muse), y se ven en el chat rápido.
+- Muse puede usar el PC mientras habláis, con los mismos permisos de siempre.
+  Un «sí» dicho de viva voz no aprueba permisos: esos salen en la ventana de
+  la app.
+- La barra de la llamada dice cómo va (te escucha, habla, trabaja) y tiene
+  tres botones: silenciar tu micrófono, dejar de oír a Muse y colgar. También
+  se cuelga desde el menú del icono junto al reloj.
+- Se cuelga sola tras un minuto sin que nadie hable, a los 30 minutos, al
+  cerrar la app o al desvincular. Solo la empiezas tú: Muse no puede llamar,
+  alargar la llamada ni volver a abrir tu micrófono.
+- Con altavoces, el micrófono se cierra mientras Muse habla, para que no se
+  oiga a sí mismo; por eso no puedes interrumpirle. Con «Uso auriculares»
+  sigue abierto.
+- La mascota del escritorio usa durante la llamada la animación de llamada
+  de tu Muse. No es la figura en directo de la web: esa es una videollamada,
+  que esta app no hace.
+
 ### Rutinas
 
 En **Rutinas** guardas con un nombre los encargos que le repites a Muse y los
@@ -304,8 +329,8 @@ Para que sepas qué estás instalando:
   vinculación y un Muse de verdad. Eso se prueba a mano, y no en cada versión.
 - **Poco probado en uso real:** el modo aislado (con carpetas y apps de
   prueba, no con las de verdad), «Ocultar mis claves a los comandos», las
-  rutinas con hora, el dictado, el recorte de pantalla y los mandos del PC
-  (volumen, brillo, suspender, apagar).
+  rutinas con hora, el dictado, el recorte de pantalla, los mandos del PC
+  (volumen, brillo, suspender, apagar) y la llamada de voz.
 - **No tiene una auditoría de seguridad profesional.** En diciembre de 2026 se
   hizo una revisión interna. Lo que encontró, lo que se hizo con cada cosa y
   qué protecciones son firmes y cuáles solo frenan está en
@@ -449,7 +474,11 @@ inventados. Hay más en [`media/`](media).
 - Lo que Muse lee de tu portapapeles le llega a Muse, como un archivo que lee.
   La app no guarda ese texto ni lo apunta en sus registros.
 - El dictado es el de Windows: el audio lo reconoce Windows con el servicio de
-  Microsoft, según tu configuración. La app no graba ni envía audio.
+  Microsoft, según tu configuración. Ahí la app no graba ni envía audio.
+- En una llamada de voz, que solo empiezas tú y viene apagada, el micrófono de
+  este PC se envía a Muse hasta que se cuelga. La app no graba el sonido ni
+  apunta lo que se dice; Muse lo deja escrito en tu chat, como cualquier
+  mensaje.
 - Las rutinas se guardan en tu PC y salen como mensajes tuyos a Muse.
 - «Informar de un problema» abre GitHub en tu navegador. El informe va en tu
   portapapeles y lo pegas tú: no lleva nombres, rutas ni conversaciones, y la

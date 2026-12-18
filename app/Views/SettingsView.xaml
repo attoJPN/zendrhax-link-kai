@@ -112,6 +112,23 @@
                           SelectionChanged="OnHotKeyChosen"
                           Tag="voice" />
             </controls:SettingCard>
+            <controls:SettingCard Description="Un botón de teléfono en el chat rápido para hablar con Muse en directo. Durante la llamada, el micrófono de este PC se envía a Muse y lo que dices queda escrito en tu chat; esta app no graba ni guarda el sonido. Se cuelga sola tras un minuto sin que nadie hable."
+                                  Glyph="&#xE717;"
+                                  Header="Llamada de voz con Muse">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <CheckBox x:Name="CallHeadphonesBox"
+                              MinWidth="0"
+                              VerticalAlignment="Center"
+                              Click="OnCallHeadphones"
+                              Content="Uso auriculares" />
+                    <ToggleSwitch x:Name="CallsSwitch"
+                                  MinWidth="0"
+                                  AutomationProperties.Name="Llamada de voz con Muse"
+                                  OffContent="No"
+                                  OnContent="Sí"
+                                  Toggled="OnCallsToggled" />
+                </StackPanel>
+            </controls:SettingCard>
             <InfoBar x:Name="HotKeyBar"
                      IsClosable="False"
                      IsOpen="False"

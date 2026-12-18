@@ -103,13 +103,13 @@ internal sealed class TrayIcon : IDisposable
     }
 
     /// <summary>Muestra el menú junto al cursor y devuelve el id elegido (0 si se cierra sin elegir).
-    /// Un elemento con id 0 es un separador.</summary>
+    /// Un elemento con id 0 es un separador; uno con id negativo no sale (lo que ahora no toca).</summary>
     public int ShowMenu(params (int Id, string Text)[] items)
     {
         var menu = Win32.CreatePopupMenu();
         try
         {
-            foreach (var (id, text) in items)
+            foreach (var (id, text) in items.Where(item => item.Id >= 0))
             {
                 Win32.AppendMenuW(menu, id == 0 ? Win32.MF_SEPARATOR : Win32.MF_STRING, id, id == 0 ? null : text);
             }

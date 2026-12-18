@@ -179,14 +179,96 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+                <!--  La llamada de voz: mientras está, se ve siempre que el micrófono va hacia Muse, y cómo colgar.  -->
+                <Border x:Name="CallRow"
+                        Grid.ColumnSpan="4"
+                        Margin="0,0,0,8"
+                        Padding="10,6,6,6"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Visibility="Collapsed">
+                    <Grid ColumnSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon x:Name="CallIcon"
+                                  Margin="0,0,6,0"
+                                  VerticalAlignment="Center"
+                                  FontSize="14"
+                                  Glyph="&#xE717;" />
+                        <TextBlock x:Name="CallText"
+                                   Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   TextWrapping="Wrap" />
+                        <Button x:Name="CallSoundButton"
+                                Grid.Column="2"
+                                Width="32"
+                                Height="32"
+                                Padding="0"
+                                Click="OnCallSound"
+                                Style="{StaticResource SubtleButtonStyle}">
+                            <FontIcon x:Name="CallSoundIcon" FontSize="14" Glyph="&#xE767;" />
+                        </Button>
+                        <Button x:Name="CallMicButton"
+                                Grid.Column="3"
+                                Width="32"
+                                Height="32"
+                                Padding="0"
+                                Click="OnCallMic"
+                                Style="{StaticResource SubtleButtonStyle}">
+                            <FontIcon x:Name="CallMicIcon" FontSize="14" Glyph="&#xE720;" />
+                        </Button>
+                        <Button x:Name="HangUpButton"
+                                Grid.Column="4"
+                                Width="40"
+                                Height="32"
+                                Padding="0"
+                                AutomationProperties.Name="Colgar"
+                                Click="OnHangUp">
+                            <Button.Resources>
+                                <SolidColorBrush x:Key="ButtonBackground" Color="#C42B1C" />
+                                <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#D13438" />
+                                <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#A4262C" />
+                                <SolidColorBrush x:Key="ButtonForeground" Color="White" />
+                                <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="White" />
+                                <SolidColorBrush x:Key="ButtonForegroundPressed" Color="White" />
+                                <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent" />
+                                <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent" />
+                                <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent" />
+                            </Button.Resources>
+                            <FontIcon FontSize="14" Glyph="&#xE778;" />
+                        </Button>
+                        <Button x:Name="CallNoteButton"
+                                Grid.Column="4"
+                                Width="30"
+                                Height="30"
+                                Padding="0"
+                                AutomationProperties.Name="Cerrar el aviso"
+                                Click="OnCallNoteClosed"
+                                Style="{StaticResource SubtleButtonStyle}">
+                            <FontIcon FontSize="11" Glyph="&#xE8BB;" />
+                        </Button>
+                    </Grid>
+                </Border>
                 <Grid x:Name="AttachedRow"
-                      Grid.ColumnSpan="3"
+                      Grid.Row="1"
+                      Grid.ColumnSpan="4"
                       Margin="0,0,0,8"
                       ColumnSpacing="8"
                       Visibility="Collapsed">
@@ -218,7 +300,7 @@
                     </Button>
                 </Grid>
                 <Button x:Name="AttachButton"
-                        Grid.Row="1"
+                        Grid.Row="2"
                         Width="34"
                         Height="34"
                         Padding="0"
@@ -228,7 +310,7 @@
                     <FontIcon FontSize="15" Glyph="&#xE723;" />
                 </Button>
                 <TextBox x:Name="InputBox"
-                         Grid.Row="1"
+                         Grid.Row="2"
                          Grid.Column="1"
                          MaxHeight="110"
                          AcceptsReturn="True"
@@ -238,9 +320,22 @@
                          ScrollViewer.VerticalScrollBarVisibility="Auto"
                          SizeChanged="OnResized"
                          TextWrapping="Wrap" />
-                <Button x:Name="SendButton"
-                        Grid.Row="1"
+                <Button x:Name="CallButton"
+                        Grid.Row="2"
                         Grid.Column="2"
+                        Width="34"
+                        Height="34"
+                        Padding="0"
+                        VerticalAlignment="Bottom"
+                        AutomationProperties.Name="Llamar a Muse por voz"
+                        Click="OnCall"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        Visibility="Collapsed">
+                    <FontIcon FontSize="15" Glyph="&#xE717;" />
+                </Button>
+                <Button x:Name="SendButton"
+                        Grid.Row="2"
+                        Grid.Column="3"
                         Width="40"
                         Height="34"
                         Padding="0"

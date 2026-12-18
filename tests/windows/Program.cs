@@ -549,6 +549,42 @@ Now("online", 202);
 mood.WakeUp();
 Check(mood.Pick(all.Contains) == "idle", "y solo la primera vez");
 
+// La mascota en una llamada de voz.
+var calls = new HashSet<string>(all) { "connecting", "call_idle" };
+var inCall = new MascotMood();
+string InCall(string call, string doing = "online", ICollection<string>? has = null) { inCall.Now(doing, start); inCall.Call(call); return inCall.Pick((has ?? calls).Contains); }
+Check(InCall("connecting") == "connecting" && InCall("listening") == "call_idle" && InCall("speaking") == "call_idle",
+    "en llamada, la de conectar y luego la suya de las llamadas");
+Check(InCall("speaking", "responding") == "call_idle", "hablar no es trabajar");
+Check(InCall("working") == "working" && InCall("working", "making_something") == "making_something", "y si Muse hace algo mientras, la de eso");
+Check(InCall("connecting", has: all) == "idle" && InCall("listening", has: all) == "idle" && InCall("working", has: ["idle"]) == "idle",
+    "un Muse sin animaciones de llamada sigue con las de siempre");
+inCall.WakeUp();
+Check(inCall.Once == "" && InCall("listening") == "call_idle", "en llamada no se despierta");
+Check(InCall("", "working") == "working" && InCall("") == "idle", "al colgar, vuelve a lo suyo");
+
+// Lo que la app dice de una llamada, y lo que le cuenta el motor.
+Check(CallTexts.State("connecting", false, "Nova") == "Llamando a Nova…" && CallTexts.State("listening", false, "Nova") == "Nova te escucha"
+    && CallTexts.State("speaking", false, "Nova") == "Nova habla" && CallTexts.State("working", false, "Nova") == "Nova está trabajando…",
+    "cada momento de la llamada se dice");
+Check(CallTexts.State("speaking", true, "Nova") == "Tu micrófono está silenciado" && CallTexts.State("connecting", true, "Nova") == "Llamando a Nova…",
+    "con el micrófono silenciado, eso es lo que se ve");
+Check(CallTexts.Ended("", "hung_up") == "" && CallTexts.Ended("", "remote_end") == "" && CallTexts.Ended("", "idle_timeout").Contains("un minuto")
+    && CallTexts.Ended("", "overall_timeout").Contains("30 minutos"), "colgar no pide explicación; colgarse sola, sí");
+Check(new[] { "unpaired", "offline", "microphone", "no_audio", "failed", "otra" }.Select(code => CallTexts.Ended(code, "")).Distinct().Count() == 5
+    && CallTexts.Ended("microphone", "").Contains("Micrófono"), "cada fallo dice qué pasó");
+var phone = new EngineClient(new());
+var callTold = 0;
+phone.CallChanged += () => callTold++;
+Check(!phone.InCall && phone.CallState == "", "sin llamada al empezar");
+phone.Handle("""{"event":"call","state":"connecting","mic_off":false,"sound_off":false,"problem":"","why":""}""");
+phone.Handle("""{"event":"call","state":"speaking","mic_off":true,"sound_off":false,"problem":"","why":""}""");
+Check(phone.InCall && phone.CallState == "speaking" && phone.CallMicOff && !phone.CallSoundOff && callTold == 2, "la app sabe cómo va la llamada y qué está silenciado");
+phone.Handle("""{"event":"call","state":"ended","mic_off":true,"sound_off":true,"problem":"","why":"idle_timeout"}""");
+Check(!phone.InCall && !phone.CallMicOff && !phone.CallSoundOff && phone.CallEnd == "idle_timeout" && phone.CallProblem == "", "y por qué acabó");
+phone.Handle("""{"event":"call","state":"raro","mic_off":true,"problem":"microphone"}""");
+Check(!phone.InCall && phone.CallProblem == "microphone", "un estado que no conoce no es una llamada");
+
 // El chat rápido: lo que se dice, y el globo al lado de la mascota.
 var talk = new QuickTalk();
 talk.Say("hola");

@@ -17,6 +17,8 @@ package keeps its licence file in its `.dist-info` folder under
 | pycparser | BSD-3-Clause | https://github.com/eliben/pycparser |
 | typing_extensions | PSF-2.0 | https://github.com/python/typing_extensions |
 | websockets | BSD-3-Clause | https://github.com/python-websockets/websockets |
+| sounddevice, for the voice call's microphone and speakers | MIT | https://github.com/spatialaudio/python-sounddevice |
+| PortAudio (`libportaudio64bit.dll`, shipped inside sounddevice; the ASIO build is left out) | MIT | https://www.portaudio.com |
 | winrt-runtime and winrt-Windows.* (PyWinRT) | MIT | https://github.com/pywinrt/pywinrt |
 | .NET runtime | MIT | https://github.com/dotnet/runtime |
 | Windows App SDK, with WinUI 3 and the WebView2 SDK | Microsoft Software License Terms for the Windows App SDK | https://github.com/microsoft/WindowsAppSDK |

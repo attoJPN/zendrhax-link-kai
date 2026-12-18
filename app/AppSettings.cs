@@ -20,6 +20,7 @@ public static class AppSettings
     private static string _mascotSize = "medium";
     private static int? _mascotLeft, _mascotTop;
     private static string _quickKey = "ctrl+alt+m", _snipKey = "", _voiceKey = "";
+    private static bool _calls, _callHeadphones;
 
     /// <summary>Lo que Windows ejecuta al iniciar sesión: la app, directa a la bandeja.</summary>
     private static string StartupCommand => $"\"{Environment.ProcessPath}\" --tray";
@@ -73,6 +74,14 @@ public static class AppSettings
                 saved.TryGetProperty("mascot_top", out var top) && top.ValueKind == JsonValueKind.Number && top.TryGetInt32(out var y))
             {
                 (_mascotLeft, _mascotTop) = (x, y);
+            }
+            foreach (var (name, put) in new (string, Action<bool>)[] { ("calls", value => _calls = value),
+                         ("call_headphones", value => _callHeadphones = value) })
+            {
+                if (saved.TryGetProperty(name, out var chosen) && chosen.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                {
+                    put(chosen.GetBoolean());
+                }
             }
             foreach (var (name, put) in new (string, Action<string>)[] { ("quick_key", value => _quickKey = value),
                          ("snip_key", value => _snipKey = value), ("voice_key", value => _voiceKey = value) })
@@ -247,6 +256,32 @@ public static class AppSettings
 
     public static event Action? HotKeysChanged;
 
+    /// <summary>La llamada de voz con Muse desde el chat rápido. Apagada de fábrica: durante una llamada el micrófono
+    /// de este PC se envía a Muse.</summary>
+    public static bool Calls
+    {
+        get => _calls;
+        set
+        {
+            _calls = value;
+            Save();
+            CallsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>El dueño oye a Muse por auriculares: el micrófono sigue abierto mientras Muse habla y puede interrumpirle.</summary>
+    public static bool CallHeadphones
+    {
+        get => _callHeadphones;
+        set
+        {
+            _callHeadphones = value;
+            Save();
+        }
+    }
+
+    public static event Action? CallsChanged;
+
     private static void SetKey(ref string held, string value)
     {
         if (value.Length > 0 && HotKeys.Parse(value) is null) return;
@@ -276,6 +311,7 @@ public static class AppSettings
                 check_updates = _checkUpdates, notified_version = _notifiedVersion,
                 mascot = _mascot, mascot_size = _mascotSize, mascot_left = _mascotLeft, mascot_top = _mascotTop,
                 quick_key = _quickKey, snip_key = _snipKey, voice_key = _voiceKey,
+                calls = _calls, call_headphones = _callHeadphones,
             }));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

@@ -19,7 +19,7 @@ public sealed partial class QuickChatWindow
 
     // --- Adjuntar ---
 
-    /// <summary>Lo que ofrece el botón de adjuntar: un archivo, un recorte de la pantalla o dictar con la voz.</summary>
+    /// <summary>Lo que ofrece el botón de adjuntar: un archivo, un recorte de la pantalla, dictar con la voz o llamar.</summary>
     private MenuFlyout More()
     {
         var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedLeft };
@@ -28,6 +28,7 @@ public sealed partial class QuickChatWindow
                      (Loc.T("Adjuntar una imagen o un archivo"), "\uE723", () => OnAttach(this, new RoutedEventArgs())),
                      (Loc.T("Recortar un trozo de la pantalla"), "\uE8C6", Snip),
                      (Loc.T("Dictar con la voz"), "\uE720", Dictate),
+                     (Loc.T("Llamar a Muse por voz"), CallTexts.Phone, Call),
                  })
         {
             var item = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph } };

@@ -7,7 +7,7 @@ errores, así que nada más escribe en la salida estándar.
 Del motor a la app:
 
 - ``{"event": "hello", ...}``: identidad y si está emparejado, al arrancar.
-- ``{"event": "owner_said", "id": ..., "text": ...}``: el dueño escribió eso en el chat desde otro sitio
+- ``{"event": "owner_said", "id": ..., "text": ..., "spoken": bool}``: el dueño escribió eso en el chat desde otro sitio, o lo dijo en una llamada (``spoken``)
 - ``{"event": "status", "state": "connecting" | "connected" | "disconnected", "muse_name": ..., "why": "" | "restarting" | "waking"}``
 - ``{"event": "ask", "id", "command", "title", "detail", "can_remember", "timeout_s",
   "text", "reason", "where", "hints", "action", "steps"}``
@@ -30,6 +30,9 @@ Del motor a la app:
   ella), un archivo o un enlace. ``{"event": "link_preview", "id", "title", "image", "problem"}``: lo que se pidió con
   ``link_preview``. ``{"event": "chat_sent", "id", "ok", "problem"}``: si llegó lo que el dueño mandó con
   ``chat_send`` (``quick_chat.py``, ``chat_extras.py``).
+- ``{"event": "call", "state": "connecting" | "listening" | "speaking" | "working" | "ended", "mic_off", "sound_off",
+  "problem", "why"}``: la llamada de voz que el dueño abrió con ``call_start`` (``voice_talk.py``). ``problem``: por
+  qué no pudo ser (``unpaired``, ``offline``, ``microphone``, ``no_audio``, ``failed``); ``why``: por qué acabó.
 - ``{"event": "backup", "asked": id, "state", "kind", "path", "time", "diff": [...], "more", "added",
   "removed", "size_before", "size_now"}``: una copia frente al archivo de ahora
   (``Backups.compare``). ``{"event": "backup_restored", "asked": id, "ok", "code", "path",
@@ -63,6 +66,8 @@ De la app al motor:
 - ``{"op": "chat_send", "id", "text"[, "image"][, "auto"]}``: lo que el dueño escribió en el chat rápido, y una imagen
   en base64 si puso una. Nunca se registra. ``auto``: lo manda la app sola, una rutina a su hora; el dueño puede no estar.
 - ``{"op": "link_preview", "id", "url"}``: el dueño quiere ver la vista previa de un enlace de Muse.
+- ``{"op": "call_start", "headphones": bool}``, ``{"op": "call_stop"}``, ``{"op": "call_mute", "mic_off": bool,
+  "sound_off": bool}``: la llamada de voz. Solo de la app: Muse no tiene ningún comando que la abra.
 - ``{"op": "stop"}``
 
 Si la app se cierra, la entrada se acaba: las preguntas pendientes se dan por

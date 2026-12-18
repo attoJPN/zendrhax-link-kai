@@ -81,6 +81,31 @@ With the keyboard, from any program (you choose them in Settings):
 
 Snip and dictation are also in the quick chat's clip button.
 
+### Voice call
+
+A phone button in the quick chat to talk with Muse live. It is **off** by
+default; turn it on in Settings.
+
+- While it lasts, **this PC's microphone is sent to Muse** and its voice
+  plays on your speakers. The app does not record or keep the sound.
+- What you say and what Muse answers are written in your chat (Muse
+  transcribes them), and show in the quick chat.
+- Muse can use the PC while you talk, with the same permissions as always. A
+  spoken "yes" does not approve permissions: those come up in the app's
+  window.
+- The call bar says how it is going (listening, speaking, working) and has
+  three buttons: mute your microphone, stop hearing Muse, and hang up. You
+  can also hang up from the menu of the icon next to the clock.
+- It hangs up by itself after a minute with nobody speaking, at 30 minutes,
+  when the app closes or when you unpair. Only you start it: Muse cannot
+  call, extend the call or reopen your microphone.
+- With speakers, the microphone closes while Muse speaks, so it does not
+  hear itself; that is why you cannot interrupt. With "I use headphones" it
+  stays open.
+- During the call the desktop mascot plays your Muse's call animation. It is
+  not the live figure of the web: that is a video call, which this app does
+  not make.
+
 ### Routines
 
 In **Routines** you save, with a name, the requests you repeat to Muse and
@@ -304,8 +329,8 @@ So you know what you are installing:
   real Muse. Those are tested by hand, and not for every version.
 - **Lightly tested in real use:** isolated mode (with test folders and test
   apps, not real ones), "Hide my keys from commands", timed routines,
-  dictation, the screen snip and the PC controls (volume, brightness, sleep,
-  shut down).
+  dictation, the screen snip, the PC controls (volume, brightness, sleep,
+  shut down) and the voice call.
 - **It has no professional security audit.** An internal review was done in
   December 2026. What it found, what was done about each finding, and which
   protections are firm and which only slow things down is in
@@ -450,8 +475,12 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
 - What Muse reads from your clipboard reaches Muse, like a file it reads. The
   app does not store that text or write it to its logs.
 - Dictation is the Windows one: the audio is recognized by Windows with
-  Microsoft's service, according to your settings. The app does not record or
-  send audio.
+  Microsoft's service, according to your settings. There the app does not
+  record or send audio.
+- In a voice call, which only you start and is off by default, this PC's
+  microphone is sent to Muse until it hangs up. The app does not record the
+  sound or log what is said; Muse leaves it written in your chat, like any
+  message.
 - Routines are stored on your PC and go out as your own messages to Muse.
 - "Report a problem" opens GitHub in your browser. The report goes to your
   clipboard and you paste it: it carries no names, paths or conversations, and

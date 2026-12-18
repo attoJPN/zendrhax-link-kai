@@ -34,7 +34,9 @@ MAX_PICTURE_BYTES = 2 * 1024 * 1024
 MAX_CLIP_BYTES = 8 * 1024 * 1024
 LOOKS = ("dark", "light")       # la de fondo oscuro, que es como se ve en la app de Muse; si no hay, la clara
 # Las de ``video_variants``, por orden de lo que más falta hace. Son las que conocen los aparatos de Meta.
-CLIPS = ("idle", "working", "waking", "making_something", "waiting_for_subagents", "milestone_level_up")
+CLIPS = ("idle", "working", "waking", "making_something", "waiting_for_subagents", "milestone_level_up", "connecting")
+# La de las llamadas va aparte en la respuesta (``call_idle_videos``); a la app le llega con este nombre.
+CALL_CLIP = "call_idle"
 MAX_URL = 511
 WANTED_PX = 192             # en el cursor ocupa unos 50 puntos; al doble o al triple en pantallas densas
 MAX_SOURCE_PX = 2048
@@ -103,6 +105,10 @@ def parse(body: bytes) -> Source | None:
             if isinstance(looks, dict) else ""
         if found:
             clips.append((name, found))
+    calls = avatar.get("call_idle_videos")
+    found = next((calls[look] for look in LOOKS if _good_url(calls.get(look))), "") if isinstance(calls, dict) else ""
+    if found:
+        clips.append((CALL_CLIP, found))
     return Source(asked if len(asked) <= MAX_URL else url, str(updated) if type(updated) in (int, float) else "",
                   tuple(clips))
 

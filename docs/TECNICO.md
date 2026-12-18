@@ -910,6 +910,49 @@ junto al reloj) para escribirle a Muse sin abrir la app.
   con `SendInput`. La voz la reconoce Windows, con el servicio de Microsoft que
   el dueño tenga configurado: la app ni graba ni manda audio.
 
+### Llamada de voz (`voice_talk.py`, `QuickChatWindow.Call.cs`)
+
+Hablar con Muse en directo, con la llamada de voz del SDK de Meta
+(`musegadget.voice_call.VoiceCall`). Apagada de fábrica (`calls` en
+`app-settings.json`); el botón de teléfono del chat rápido solo sale con ella
+encendida.
+
+- **Solo la abre el dueño.** La app manda `call_start` al motor; Muse no tiene
+  ningún comando para llamar, alargar la llamada ni quitar un silencio.
+- **Conexión aparte.** `voice_talk.connect` abre una `LinkSession` propia con
+  `register_device=False` y sin comandos, como hace el SDK en su línea de
+  órdenes: la conexión de siempre sigue siendo la única que recibe los
+  comandos de Muse, con los permisos de siempre. Por eso Muse puede usar el PC
+  mientras se habla.
+- **Sonido.** `sounddevice` (PortAudio) abre el micrófono y los altavoces a
+  24 kHz. Con altavoces la llamada es de un sentido cada vez (`half_duplex`):
+  el micrófono se cierra mientras Muse habla. Con «Uso auriculares»
+  (`call_headphones`) queda abierto.
+- **Silencios.** `call_mute` cambia dos interruptores que el adaptador de
+  sonido mira en cada trozo: con el micrófono silenciado salen ceros, no lo
+  que capta; con el sonido silenciado se reproducen ceros. Cada llamada
+  empieza sin silencios.
+- **Cuándo acaba.** Al colgar (`call_stop`, también en el menú de la bandeja),
+  tras 60 s sin que nadie hable (`IDLE_S`), a los 30 minutos (`MAX_S`), al
+  desvincular y al cerrarse el motor. El micrófono se cierra siempre, también
+  si la llamada falla.
+- **Lo que la app sabe.** El evento `call` lleva el estado (`connecting`,
+  `listening`, `speaking`, `working`, `ended`), los silencios y, al acabar, el
+  motivo o el fallo (`unpaired`, `offline`, `microphone`, `no_audio`,
+  `failed`). `engine.log` apunta cuánto duró y cuántas respuestas hubo, nunca
+  lo que se dijo.
+- **Lo que se dice sale en el chat rápido.** Muse lo transcribe y lo deja en el
+  chat como `message.user` de este PC con `chat_context.device = "app-audio"`;
+  `quick_chat.OwnerLines` lo pasa como `owner_said` con `spoken: true` cuando ya
+  trae texto. Para los permisos por chat sigue siendo de este PC (`pc`), no del
+  dueño en la app de Muse (`owner`): un «sí» hablado no aprueba nada.
+- **La mascota.** `muse_picture` pide además las animaciones `connecting` y
+  `call_idle` (`avatar.call_idle_videos`). `MascotMood.Call` las elige: la de
+  conectar, la de trabajar mientras Muse hace algo y la de llamada el resto del
+  tiempo; un Muse que no las tenga sigue con las de siempre. La figura en
+  directo de la web es la videollamada del SDK (`VideoCall`: vídeo H.264 y
+  audio Opus), que la app no usa.
+
 ### Atajos de teclado (`HotKeys.cs`, `TrayIcon.cs`)
 
 Tres atajos que valen desde cualquier programa, elegidos en Configuración de una
@@ -2501,8 +2544,11 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 - Lo que Muse lee del portapapeles le llega a Muse. El texto no se guarda ni se
   apunta: Actividad y `engine.log` llevan cuántos caracteres eran, no cuáles.
 - El dictado es el de Windows (Win + H): el audio lo reconoce Windows con el
-  servicio de Microsoft, según la configuración del usuario. La app no abre el
-  micrófono, no graba y no envía audio.
+  servicio de Microsoft, según la configuración del usuario. Ahí la app no abre
+  el micrófono, no graba y no envía audio.
+- La llamada de voz es lo único en que la app abre el micrófono: mientras dura,
+  el sonido va a Muse por la conexión cifrada de siempre. No se guarda en el
+  disco ni se apunta; lo que se dice lo transcribe Muse en el chat.
 - Las rutinas (`routines.json`) y su sello (`routines.seal`) se quedan en la
   carpeta de datos. Una rutina sale como un mensaje del dueño a Muse.
 - «Informar de un problema» abre en el navegador el formulario del repositorio.
@@ -2640,6 +2686,7 @@ Dicho tal cual, para la versión que incluye el modo aislado y lo que vino con �
 | Portapapeles | Con Windows de verdad en una estación de ventanas aparte, no con el portapapeles del usuario. |
 | Volumen, brillo, bloquear, suspender, apagar | Solo simulado. |
 | Dictado | Sin probar: enciende el micrófono. |
+| Llamada de voz | Dos llamadas reales desde un guion aparte con el mismo código del SDK (en una, Muse usó el PC mientras se hablaba). Desde el botón de la app, solo con un motor de mentira: estados, silencios, avisos y animaciones de la mascota. El menú de la bandeja para colgar, sin probar. |
 | Recorte de pantalla | Abrirlo y cancelarlo. Un recorte completo, no. |
 | Elegir una carpeta para cerrarla | La lista y «Quitar exclusión», sí. El cuadro de Windows para elegirla, no. |
 | «Informar de un problema» | Que el botón existe y qué dirección abre. Pulsarlo, no. |

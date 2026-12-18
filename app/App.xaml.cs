@@ -110,6 +110,7 @@ public partial class App : Application
         _mascot.Moved += () => _bubble.Follow(_mascot.Area);
         _mascot.Finished += () => { _mood.Finished(); DressMascot(); };
         _engine.DoingChanged += () => { _mood.Now(_engine.Doing, DateTimeOffset.Now); DressMascot(); };
+        _engine.CallChanged += () => { _mood.Call(_engine.CallState); DressMascot(); };
         _engine.MuseSaid += OnMuseSaid;
         _engine.OwnerSaid += (id, text) => { if (!_quitting) { _talk.Wrote(id, text); } };
         _engine.MuseShowed += OnMuseShowed;
@@ -220,6 +221,8 @@ public partial class App : Application
         var choice = _tray.ShowMenu(
             (1, Loc.T("Abrir Zendrhax Link")),
             (6, Loc.T("Chat rápido")),
+            // En llamada el micrófono va hacia Muse: colgar está siempre a mano, también sin el chat rápido a la vista.
+            (_engine.InCall ? 7 : -1, Loc.T("Colgar la llamada")),
             (2, Loc.T("Actividad")),
             (3, Loc.T("Permisos")),
             (4, Loc.T("Configuración")),
@@ -238,6 +241,10 @@ public partial class App : Application
         else if (choice == 6)
         {
             OpenQuickChat();
+        }
+        else if (choice == 7)
+        {
+            _engine.StopCall();
         }
         else if (choice != 0)
         {

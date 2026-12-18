@@ -765,6 +765,46 @@ public sealed class EngineClient
     /// que el globo no enseña, y las respuestas que ofrece como botones.</summary>
     public event Action<string, string, bool, bool, IReadOnlyList<string>>? MuseSaid;
 
+    /// <summary>La llamada de voz: vacío sin llamada; si no, "connecting", "listening", "speaking" o "working".</summary>
+    public string CallState { get; private set; } = "";
+
+    public bool InCall => CallState.Length > 0;
+
+    /// <summary>Lo que el dueño tiene silenciado en la llamada.</summary>
+    public bool CallMicOff { get; private set; }
+
+    public bool CallSoundOff { get; private set; }
+
+    /// <summary>De la última que acabó: por qué no pudo ser ("microphone", "offline"...) y por qué terminó
+    /// ("hung_up", "idle_timeout"...). Vacíos al empezar otra.</summary>
+    public string CallProblem { get; private set; } = "";
+
+    public string CallEnd { get; private set; } = "";
+
+    public event Action? CallChanged;
+
+    /// <summary>Llama a Muse: el micrófono de este PC va hacia él hasta que se cuelgue. Solo lo pide el dueño.</summary>
+    public void StartCall(bool headphones)
+    {
+        (CallProblem, CallEnd) = ("", "");
+        Send(new { op = "call_start", headphones });
+    }
+
+    public void StopCall() => Send(new { op = "call_stop" });
+
+    public void MuteCall(bool micOff, bool soundOff) => Send(new { op = "call_mute", mic_off = micOff, sound_off = soundOff });
+
+    private void SetCall(string state, bool micOff, bool soundOff, string problem, string end)
+    {
+        var live = state is "connecting" or "listening" or "speaking" or "working" ? state : "";
+        (CallState, CallMicOff, CallSoundOff) = (live, live.Length > 0 && micOff, live.Length > 0 && soundOff);
+        if (live.Length == 0)
+        {
+            (CallProblem, CallEnd) = (problem, end);
+        }
+        CallChanged?.Invoke();
+    }
+
     /// <summary>El dueño escribió algo en el chat desde otro sitio (el chat completo, la web, el móvil): su id y el texto.</summary>
     public event Action<string, string>? OwnerSaid;
 
@@ -999,6 +1039,10 @@ public sealed class EngineClient
         ScreenUseChanged?.Invoke();
         Mark = null;
         MarkChanged?.Invoke();
+        if (InCall)
+        {
+            SetCall("", false, false, "failed", "");      // sin motor no hay llamada: el micrófono ya está cerrado
+        }
         if (_stopping) return;
         process.Dispose();
         SetState(LinkState.Stopped);
@@ -1106,6 +1150,10 @@ public sealed class EngineClient
                     {
                         OwnerSaid?.Invoke(wroteId, ActivityEntry.Text(message, "text"));
                     }
+                    break;
+                case "call":
+                    SetCall(ActivityEntry.Text(message, "state"), Flag(message, "mic_off"), Flag(message, "sound_off"),
+                        ActivityEntry.Text(message, "problem"), ActivityEntry.Text(message, "why"));
                     break;
                 case "muse_says":
                     if (ActivityEntry.Text(message, "id") is { Length: > 0 } said)

@@ -39,7 +39,7 @@ from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, elevated, notices, own_files, pair_assistant, pause, profiles, senses
-from musewin import chat_extras, muse_picture, pointing, press_brake, quick_chat, project_access, screen_use, secret_store, sessions, text_files, watches, window_watch
+from musewin import chat_extras, muse_picture, pointing, press_brake, quick_chat, project_access, screen_use, secret_store, sessions, text_files, voice_talk, watches, window_watch
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -242,6 +242,9 @@ class WindowsService(Service):
     screen_use: screen_use.ScreenUse = field(default_factory=lambda: screen_use.ScreenUse(None))
     picture: muse_picture.MusePicture = field(default_factory=muse_picture.MusePicture)
     replies: quick_chat.LiveReplies = field(default_factory=quick_chat.LiveReplies)     # para el chat rápido de la app
+    # La llamada de voz, que solo abre el dueño desde la app (``voice_talk``), y el Muse al que se llama.
+    talk: voice_talk.Talk | None = None
+    _vm: dict | None = field(default=None, repr=False)
     _bringing: set = field(default_factory=set, repr=False)     # imágenes del chat que se están bajando
     # Para volver a registrarse cuando cambian las herramientas MCP (``register_again``).
     _again: object = field(default=None, repr=False)
@@ -639,6 +642,7 @@ class WindowsService(Service):
 
         self.executor.send_image = send_image
         self.live = session
+        self._vm = vm
         if self.chat_approvals is not None:
             async def history() -> list:
                 reply = await session.request("GET", "/chat/history?limit=40", timeout=8)
@@ -686,6 +690,7 @@ class WindowsService(Service):
                 self.approver.forget()
             desktop_input.forget()
             self.live = None
+            self._vm = None
             if self.chat_approvals is not None:
                 self.chat_approvals.recent = None
             announcer.cancel()
@@ -814,6 +819,18 @@ class WindowsService(Service):
         problem = await quick_chat.send(session, text, image)
         if self.on_status is not None:
             self.on_status({"event": "chat_sent", "id": asked, "ok": not problem, "problem": problem})
+
+    def call_start(self, headphones: bool) -> None:
+        """El dueño pulsó «Llamar» en la app. Va por su propia conexión (``voice_talk``); aquí solo se anota que
+        está delante del PC, como cuando escribe en el chat rápido."""
+        if self.talk is None or not self.talk.start(self._vm, self.identity.node_id, headphones):
+            return
+        log.info("voice call: the owner started one%s", " with headphones" if headphones else "")
+        self.replies.expect()
+        if self.writing is not None:
+            self.writing.wrote_here()
+        if self.chat_approvals is not None:
+            self.chat_approvals.owner_at_app()
 
     def _status(self, state: str, muse_name: str | None = None) -> None:
         if self.on_status is not None:
@@ -1258,6 +1275,7 @@ def run(app: bool = False) -> int:
             awake=keeper,
             pause=brake,
             screen_use=screen_use.ScreenUse(link.send if link is not None else None),
+            talk=voice_talk.Talk(send) if send is not None else None,
         )
         hub.on_change = service.tools_changed
         log.info("commands run as %s with %s", executor.account.name, executor.shell)
@@ -1397,6 +1415,8 @@ def run(app: bool = False) -> int:
                     link.send({"event": "token", "ok": problem is None, "problem": problem})
                     link.send(first_setup.state(identity))
                 elif message.get("op") == "unpair":
+                    if service.talk is not None:
+                        asyncio.run_coroutine_threadsafe(service.talk.stop(), loop)
                     config.forget_owner()
                     link.send(first_setup.state(identity))
                 elif message.get("op") == "setup_state":
@@ -1490,6 +1510,15 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "chat_send":
                     asyncio.run_coroutine_threadsafe(service.say(message.get("id"), message.get("text"), message.get("image"),
                                                                  message.get("auto") is True), loop)
+                elif message.get("op") == "call_start":
+                    # Solo de la app: Muse no tiene ningún comando que llegue aquí.
+                    loop.call_soon_threadsafe(service.call_start, message.get("headphones") is True)
+                elif message.get("op") == "call_stop":
+                    if service.talk is not None:
+                        asyncio.run_coroutine_threadsafe(service.talk.stop(), loop)
+                elif message.get("op") == "call_mute":
+                    if service.talk is not None:
+                        loop.call_soon_threadsafe(service.talk.mute, message.get("mic_off"), message.get("sound_off"))
                 elif message.get("op") == "link_preview":
                     # El dueño pulsó «Ver vista previa»: solo entonces se visita la página.
                     threading.Thread(
@@ -1541,6 +1570,8 @@ def run(app: bool = False) -> int:
         try:
             await service.run()
         finally:
+            if service.talk is not None:
+                await service.talk.stop()       # al cerrar la app se cuelga: el micrófono no se queda abierto
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

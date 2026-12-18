@@ -180,7 +180,11 @@ class OwnerLines:
     """Lo que el dueño escribe en el chat principal desde otro sitio (el chat completo, la web, el móvil).
 
     Lo del propio globo no pasa por aquí: la app ya lo enseñó al mandarlo. Tampoco lo que manda el PC por su cuenta
-    (avisos, capturas), ni lo que Muse repite al conectar."""
+    (avisos, capturas), ni lo que Muse repite al conectar.
+
+    Lo que el dueño DICE en una llamada de voz desde este PC sí pasa: Muse lo escribe en el chat a nombre de este PC
+    y con la marca de audio (``chat_context.device``), y sin esto el dueño no vería sus propias frases. Enseñarlas no
+    las convierte en un «sí»: los permisos por chat solo valen escritos desde la app de Muse (``chat_approval``)."""
 
     def __init__(self, node_id: str) -> None:
         self._node_id = node_id
@@ -189,16 +193,31 @@ class OwnerLines:
     def take(self, event: dict, replayed: bool = False) -> dict | None:
         from musewin import chat_approval
         written = chat_approval.read(event, self._node_id, quiet=True)
-        if written is None or written.source != "owner" or not written.message_id or written.message_id in self._seen:
+        spoken = written is not None and written.source == "pc" and _spoken(event)
+        if written is None or not (written.source == "owner" or spoken) or not written.message_id \
+                or written.message_id in self._seen:
             return None
+        if spoken and not written.text.strip():
+            return None             # aún sin transcribir: llegará otra vez con el texto
         self._seen[written.message_id] = None
         while len(self._seen) > 256:
             del self._seen[next(iter(self._seen))]
         text = written.text.strip()
         if replayed or not text:
             return None
-        log.info("quick chat: the owner wrote %d characters somewhere else", len(text))
-        return {"event": "owner_said", "id": written.message_id, "text": text[:MAX_TEXT_CHARS]}
+        log.info("quick chat: the owner %s %d characters", "said, in a call," if spoken else "wrote somewhere else", len(text))
+        return {"event": "owner_said", "id": written.message_id, "text": text[:MAX_TEXT_CHARS], "spoken": spoken}
+
+
+VOICE_DEVICE = "app-audio"      # como marca Muse lo que llega hablado (``chat_context.device``)
+
+
+def _spoken(event: dict) -> bool:
+    row = event.get("payload") if isinstance(event, dict) else None
+    inner = row.get("payload") if isinstance(row, dict) and isinstance(row.get("payload"), dict) else {}
+    context = row.get("chat_context") if isinstance(row, dict) and isinstance(row.get("chat_context"), dict) \
+        else inner.get("chat_context")
+    return isinstance(context, dict) and context.get("device") == VOICE_DEVICE
 
 
 async def send(session, text: object, image: object = None) -> str:

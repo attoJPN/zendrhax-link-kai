@@ -33,7 +33,7 @@ public sealed partial class QuickChatWindow : Window
         InitializeComponent();
         Title = Loc.T("Chat rápido");
         Loc.Apply(Content);
-        foreach (var button in new[] { WholeButton, HideButton, SendButton, AttachButton, DetachButton })
+        foreach (var button in new[] { WholeButton, HideButton, SendButton, AttachButton, DetachButton, CallButton, HangUpButton, CallNoteButton })
         {
             ToolTipService.SetToolTip(button, Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
         }
@@ -72,7 +72,10 @@ public sealed partial class QuickChatWindow : Window
         engine.PauseChanged += ShowState;
         engine.SaySent += OnSent;
         engine.Previewed += OnPreviewed;
+        engine.CallChanged += OnCallChanged;
+        AppSettings.CallsChanged += ShowCall;
         ShowState();
+        ShowCall();
     }
 
     /// <summary>El dueño lo tiene a la vista.</summary>
@@ -110,6 +113,8 @@ public sealed partial class QuickChatWindow : Window
         _engine.PauseChanged -= ShowState;
         _engine.SaySent -= OnSent;
         _engine.Previewed -= OnPreviewed;
+        _engine.CallChanged -= OnCallChanged;
+        AppSettings.CallsChanged -= ShowCall;
         Close();
     }
 

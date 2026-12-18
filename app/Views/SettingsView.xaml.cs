@@ -35,6 +35,9 @@ public sealed partial class SettingsView : UserControl
         NotifySwitch.IsOn = AppSettings.NotifyMessages;
         UpdatesSwitch.IsOn = AppSettings.CheckUpdates;
         MascotSwitch.IsOn = AppSettings.Mascot;
+        CallsSwitch.IsOn = CallHeadphonesBox.IsEnabled = AppSettings.Calls;
+        CallHeadphonesBox.IsChecked = AppSettings.CallHeadphones;
+        ToolTipService.SetToolTip(CallHeadphonesBox, Loc.T("Con auriculares el micrófono sigue abierto mientras Muse habla, y puedes interrumpirle. Con altavoces se cierra mientras habla, para que no se oiga a sí mismo."));
         MascotSizeBox.SelectedItem = MascotSizeBox.Items.OfType<ComboBoxItem>().First(item => (string)item.Tag == AppSettings.MascotSize);
         MascotSizeBox.IsEnabled = AppSettings.Mascot;
         foreach (var (box, keys) in new[] { (QuickKeyBox, AppSettings.QuickKey), (SnipKeyBox, AppSettings.SnipKey), (VoiceKeyBox, AppSettings.VoiceKey) })
@@ -296,6 +299,22 @@ public sealed partial class SettingsView : UserControl
         if (!_showing)
         {
             AppSettings.KeepInTray = TraySwitch.IsOn;
+        }
+    }
+
+    private void OnCallsToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_showing)
+        {
+            AppSettings.Calls = CallHeadphonesBox.IsEnabled = CallsSwitch.IsOn;
+        }
+    }
+
+    private void OnCallHeadphones(object sender, RoutedEventArgs e)
+    {
+        if (!_showing)
+        {
+            AppSettings.CallHeadphones = CallHeadphonesBox.IsChecked == true;
         }
     }
 
