@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Callable
 
 from musewin import screen_actions
-from musewin import brake, clipboard, desktop_input, own_files, permissions as modes, press_brake, project_access, redact, text_files, write_view
+from musewin import brake, clipboard, desktop_input, own_files, permissions as modes, press_brake, project_access, redact, secret_env, text_files, write_view
 from musewin.permissions import Permissions
 
 log = logging.getLogger(__name__)
@@ -252,6 +252,7 @@ _GRAVE_HINTS = {
     press_brake.SEND: "Va a pulsar algo que envía o publica en tu nombre: por eso se pregunta siempre",
     press_brake.BUY: "Va a pulsar algo que compra, paga o da dinero: por eso se pregunta siempre",
     "mcp_code": "Ejecuta dentro de ese programa código que escribe Muse: puede hacer cualquier cosa, por eso se pregunta siempre",
+    secret_env.REASON: "Lee las variables de entorno guardadas en Windows, donde están las claves que pediste ocultar: por eso se pregunta siempre",
 }
 _INPUT_HINTS = (
     "Mientras lo hace, no toques el ratón ni el teclado. Para pararlo, mueve el ratón o mantén pulsada Esc",

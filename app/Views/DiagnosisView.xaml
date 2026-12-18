@@ -15,6 +15,7 @@
             <StackPanel Orientation="Horizontal" Spacing="12">
                 <Button x:Name="RunButton" Click="OnRun" Content="Comprobar de nuevo" Style="{StaticResource LinkAction}" />
                 <Button x:Name="CopyButton" Click="OnCopy" Content="Copiar informe" />
+                <Button x:Name="ReportButton" Click="OnReport" Content="Informar de un problema" />
                 <ProgressRing x:Name="Busy" Width="20" Height="20" IsActive="False" VerticalAlignment="Center" />
                 <TextBlock x:Name="BusyText"
                            VerticalAlignment="Center"
@@ -28,6 +29,11 @@
                      IsOpen="False"
                      Message="Informe copiado. Pégalo donde pidas ayuda: no lleva nombres, rutas, tokens ni conversaciones."
                      Severity="Success" />
+            <InfoBar x:Name="ReportedBar"
+                     IsClosable="True"
+                     IsOpen="False"
+                     Message="Se ha abierto la página de problemas de Zendrhax Link en GitHub (hace falta una cuenta de GitHub, que es gratis). Cuenta qué pasa y pega el informe con Ctrl+V: ya está copiado. No lleva nombres, rutas, tokens ni conversaciones."
+                     Severity="Informational" />
             <ItemsControl x:Name="Checks" Margin="0,8,0,0">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="app:DiagnosisItem">

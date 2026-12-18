@@ -950,6 +950,25 @@ hora «HH:mm» opcional.
   queda en `pending` (la app se cerró antes de saberlo) o en `failed` se enseña
   así en la lista y no se repite sola: mandar dos veces lo mismo es peor que
   decirle al dueño que mire el chat.
+- **El sello** (`Routines.Print`, `RoutineSeal.cs`). `routines.seal` guarda,
+  cifrado con la protección de datos de Windows para esta cuenta (`CryptProtectData`,
+  con una sal propia), la huella SHA-256 de cada rutina: identificador, nombre,
+  hora y texto. `last_run` y `state` no entran. Al leer, la que no coincide con
+  su huella sale con `Strange`: no le toca salir sola (`Due`), `Run` la rechaza
+  también a mano, y la página la enseña entera con «Es mía» (`Accept`) en vez de
+  «Mandar ahora». Guardar desde la app sella lo que el dueño conoce; cambiar
+  una en su cuadro la da por suya. La app avisa con una notificación una vez
+  por cada lista distinta de extrañas.
+- **La primera vez y el sello que falta.** `Begin`, al arrancar, sella lo que
+  haya (también si no hay ninguna) y deja una marca en
+  `HKCU\Software\ZendrhaxLink` (`RoutinesSealed`). Desde entonces, si el
+  archivo del sello falta o no se deja leer, todas son extrañas: no vuelve a
+  ser «la primera vez». Una copia de prueba (`MUSEWIN_DATA_DIR`) no usa la
+  marca. El desinstalador la quita.
+- **Lo que no cierra.** Otro programa que corra con la cuenta del dueño puede
+  pedirle a Windows que descifre y vuelva a cifrar el sello. Evita que baste
+  con escribir un JSON para dejarle un encargo a Muse. A Muse la carpeta ya se
+  le cierra por otro lado (`own_files`, y el modo aislado).
 
 ### El portapapeles, los mandos del PC y las ventanas (`clipboard.py`, `pc_controls.py`, `window_arrange.py`)
 
@@ -1148,8 +1167,41 @@ FAT, exFAT y muchas unidades de red no hay marcas: la app lista dónde falló.
 `ping` y las herramientas de msys (si hay otra abierta sin aislar) fallan.
 Los comandos heredan el entorno del dueño (sin `MUSEGADGET_*`, `MUSEWIN_*` ni
 `WEBVIEW2_*`), con o sin modo aislado: una clave guardada en una variable de
-entorno la puede leer un comando. Recortar el entorno rompería las
-herramientas del dueño; no se hace.
+entorno la puede leer un comando, salvo que el dueño encienda `system.secrets`.
+
+### Las claves en variables de entorno (`secret_env.py`)
+
+Interruptor `system.secrets` («Ocultar mis claves a los comandos»), apagado de
+fábrica; como `system.brake`, «allow» es que está puesto, y está en
+`permissions.PROTECTS`. Recortar el entorno a una lista corta rompería las
+herramientas del dueño, así que se quita solo lo que parece una clave:
+
+- **Por el nombre** (`NAME`, sin distinguir mayúsculas): contiene `SECRET`,
+  `PASSWORD`, `PASSWD`, `PASSPHRASE`, `TOKEN`, `CREDENTIAL` o `APIKEY`, o una de
+  sus partes (separadas por `_`, `.` o `-`) es `KEY`, `KEYS`, `PAT`, `AUTH`,
+  `PASS`, `PWD` o `DSN`. Fuera quedan `GIT_CONFIG_KEY_n`, `SSH_AUTH_SOCK`, `PWD`
+  y `OLDPWD`.
+- **Por el valor** (`VALUE`): claves con forma conocida (`sk-…`, `ghp_…`,
+  `github_pat_…`, `xoxb-…`, `glpat-…`, `AKIA…`, `AIza…`, un JWT) y direcciones
+  con usuario y contraseña (`postgres://ana:clave@…`).
+
+Dónde se aplica: `WindowsExecutor._child_options` (comandos y, por herencia, las
+terminales de `muse-session` y los avisos de `muse-watch`),
+`mcp_servers._environment` (lo heredado; las claves que el dueño le puso a ese
+servidor en la app se le dan) y el comando elevado (`elevated.hide`: las dos
+reglas viajan al PowerShell elevado, que las aplica al proceso del comando; una
+prueba comprueba que .NET y Python dicen lo mismo). Al encenderlo se cierran las
+terminales abiertas y se relanzan los servidores MCP de programa: nacieron con
+el entorno de antes. `device.help` se lo cuenta a Muse (`secret_env.TOPIC`).
+
+**Es un freno.** Las variables que el dueño guardó en Windows están en
+`HKCU\Environment` (y las del equipo en `HKLM\…\Session Manager\Environment`).
+Con el interruptor puesto, un `system.run` o `system.admin` cuyo texto nombra
+ese sitio, `Win32_Environment` o `GetEnvironmentVariable(…, 'User')` se pregunta
+siempre, sin «permitir siempre» (`secret_env.asks`, motivo `secrets` en
+`approvals._GRAVE_HINTS`). Uno que lo esconda pasa. Sin el modo aislado, además,
+un programa puede leer el entorno de otro proceso del dueño. El registro solo
+dice cuántas variables parecen una clave, nunca sus nombres.
 
 ### La salida larga de un comando (`long_output.py`)
 
@@ -1515,6 +1567,23 @@ copiarlo.
 
 Una prueba del motor comprueba que la app tiene un texto para cada resultado
 que el motor puede dar.
+
+**Cuando el motor no arranca** (`EngineStop.cs`). Al cerrarse el motor, la app
+guarda su código de salida y mira sus últimas 40 líneas (`EngineClient.CopyLog`
+las va recordando): si dicen que ya hay otro motor abierto (`other_copy`), si
+acaban en un error de Python (`crash`, del que solo se guarda el nombre del
+tipo), si no escribió nada (`no_start`: Python no llegó a arrancar) o si
+Windows no dejó lanzarlo (`blocked`, con su código de error). Con dos cierres
+seguidos sin haber llegado a hablar, Diagnóstico dice el motivo y qué hacer, y
+el informe lo lleva como código y nombre de error, sin rutas ni mensajes. Con
+tres, el estado de la app pasa de «Motor detenido; reiniciando…» a «El motor
+no arranca; mira Diagnóstico». El detalle completo sigue en `engine.log`, que
+cada arranque del motor empieza de cero.
+
+**Informar de un problema.** El botón copia el informe y abre en el navegador
+el formulario del repositorio (`.github/ISSUE_TEMPLATE/bug.yml`). La dirección
+no lleva nada del usuario: el informe va en el portapapeles y lo pega él. La
+app no envía nada por su cuenta.
 
 ### Pausar a Muse (`pause.py`)
 

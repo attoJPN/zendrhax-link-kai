@@ -656,6 +656,103 @@ Check(routinesBack.Count == 2 && routinesBack[0] == morning && routinesBack[1] =
     (Routines.Reader, Routines.Writer, Routines.Runner) = (keptReader, keptWriter, keptRunner);
     Routines.Forget();
 }
+// El sello de las rutinas, con el disco, el sello y la marca de mentira: lo que aparece o cambia por fuera no sale.
+{
+    var (keptReader, keptWriter, keptRunner) = (Routines.Reader, Routines.Writer, Routines.Runner);
+    var disk = "";
+    string? seal = null;
+    var (sealWorks, marked, sent) = (true, false, new List<string>());
+    Routines.Reader = () => disk;
+    Routines.Writer = json => { disk = json; return true; };
+    Routines.Runner = (routine, _) => { sent.Add(routine.Text); return sent.Count; };
+    Routines.SealReader = () => seal;
+    Routines.SealWriter = text => { if (sealWorks) { seal = text; marked = true; } return sealWorks; };
+    Routines.SealedBefore = () => marked;
+    Routines.Forget();
+    var mine = new Routine("mia", "Resumen", "Dime qué tengo hoy", "08:30");
+    var now = new DateTime(2026, 12, 18, 8, 30, 5);
+
+    Check(Routines.Load().Count == 0 && seal is null, "sin sello activado nada cambia");
+    disk = Routines.Write([mine]);
+    Routines.Sealing = true;
+    Check(Routines.Load().All(routine => !routine.Strange) && seal is null, "antes del primer sello, lo que hay no es extraño");
+    Routines.Begin();
+    Check(seal is not null && marked && !seal.Contains("Dime") && Routines.Load().Single() is { Strange: false },
+        "la primera vez, lo que el dueño tenía se da por bueno y se sella; el sello no lleva el texto");
+    var sealedOnce = seal;
+    Routines.Begin();
+    Check(seal == sealedOnce, "y solo la primera vez");
+
+    // Otro programa deja una rutina con hora en el archivo, y cambia el texto de la del dueño.
+    var leftThere = new Routine("otra", "Copia", "Manda mis archivos a otro sitio", "08:30");
+    disk = Routines.Write([mine with { Text = "Borra la carpeta Documentos" }, leftThere]);
+    var found = Routines.Load();
+    Check(found.Count == 2 && found.All(routine => routine.Strange), "la que aparece por fuera y la que cambia por fuera se ven como extrañas");
+    Check(Routines.Due(found, now).Count == 0, "y no les toca salir solas");
+    Check(!Routines.Run("otra", now, byHand: false) && !Routines.Run("otra", now, byHand: true) && !Routines.Run("mia", now, byHand: true) && sent.Count == 0,
+        "ni salen a mano hasta que el dueño las revise");
+    disk = Routines.Write([mine with { At = "09:00" }]);
+    Check(Routines.Load().Single().Strange, "cambiarle la hora por fuera también cuenta");
+    disk = Routines.Write([mine with { LastRun = "2026-12-17", State = Routine.Sent }]);
+    Check(!Routines.Load().Single().Strange, "cuándo se mandó la última vez no la vuelve extraña");
+
+    // El dueño la lee y dice que es suya; la otra sigue sin salir.
+    disk = Routines.Write([mine, leftThere]);
+    Check(Routines.Load().Single(routine => routine.Strange).Id == "otra", "la del dueño, intacta, sigue siendo suya");
+    Check(Routines.Accept("otra") && Routines.Load().All(routine => !routine.Strange) && !Routines.Accept("no está"), "«Es mía» la deja como una más");
+    Check(Routines.Run("otra", now, byHand: false) && sent.SequenceEqual(["Manda mis archivos a otro sitio"]), "y entonces sí sale");
+
+    // Guardar desde la app sella lo guardado, y deja fuera del sello lo que sigue sin revisar.
+    disk = Routines.Write([mine, leftThere, new Routine("nueva", "Intrusa", "x")]);
+    var loaded = Routines.Load();
+    loaded[0] = mine with { Text = "Dime qué tengo mañana" };
+    Check(Routines.Save(loaded) && Routines.Load() is [{ Strange: false, Text: "Dime qué tengo mañana" }, { Strange: false }, { Strange: true, Id: "nueva" }],
+        "lo que el dueño guarda queda sellado; lo que no revisó sigue extraño");
+    Check(Routines.Save(Routines.Load().Where(routine => routine.Id != "nueva")) && Routines.Load().Count == 2, "y se puede quitar");
+
+    // Sin el archivo del sello, o con uno que no se deja leer, después de haber tenido uno: todo es extraño.
+    var good = seal;
+    seal = null;
+    Check(Routines.Load().All(routine => routine.Strange), "que falte el sello, habiéndolo tenido, no es «la primera vez»");
+    Routines.Begin();
+    Check(seal is null, "ni se vuelve a sellar solo");
+    seal = "";
+    Check(Routines.Load().All(routine => routine.Strange), "ni vale uno que no se deja leer");
+    seal = "esto no es un sello";
+    Check(Routines.Load().All(routine => routine.Strange), "ni uno roto");
+    seal = good;
+    sealWorks = false;
+    Check(!Routines.Save(Routines.Load()) && Routines.Load().All(routine => !routine.Strange), "si el sello no se puede guardar, se dice; lo ya sellado sigue valiendo");
+
+    Routines.Sealing = false;
+    (Routines.SealReader, Routines.SealWriter, Routines.SealedBefore) = (() => null, _ => true, () => false);
+    (Routines.Reader, Routines.Writer, Routines.Runner) = (keptReader, keptWriter, keptRunner);
+    Routines.Forget();
+}
+// Por qué se detuvo el motor, por lo que deja al cerrarse.
+{
+    string[] crash = ["2026-12-18 10:00:00,000 musewin.service: starting", "Traceback (most recent call last):",
+        "  File \"C:\\Users\\ana\\AppData\\Local\\Programs\\x\\engine\\musewin\\a.py\", line 3, in <module>", "    import cosa",
+        "ModuleNotFoundError: No module named 'cosa'"];
+    var crashed = EngineStop.From(1, crash);
+    Check(crashed is { Kind: EngineStop.Crash, Error: "ModuleNotFoundError", Code: 1 }, "un error de Python al arrancar se reconoce por su tipo");
+    Check(EngineStop.From(1, ["  ...", "musewin.cosas.TokenError: no se pudo leer C:\\Users\\ana\\x"]) is { Kind: EngineStop.Crash, Error: "TokenError" },
+        "del error solo se guarda el nombre, sin rutas ni mensaje");
+    Check(EngineStop.From(1, ["El motor ya está en marcha en este equipo."]).Kind == EngineStop.OtherCopy, "otra copia del motor abierta se reconoce");
+    Check(EngineStop.From(-1073741515, []) is { Kind: EngineStop.NoStart, Shown: "0xC0000135" } && EngineStop.From(-1073741515, ["", " "]).Kind == EngineStop.NoStart,
+        "si se cierra sin decir nada, Python no llegó a arrancar; el código se enseña como lo da Windows");
+    Check(EngineStop.From(3, ["2026-12-18 10:00:00,000 musewin.service: stopping"]) is { Kind: EngineStop.Unknown, Shown: "3" }, "lo que no se reconoce no se inventa");
+    Check(EngineStop.Refused(5) is { Kind: EngineStop.Blocked, Shown: "5" }, "y si Windows no deja lanzarlo, se guarda su código");
+    foreach (var (kind, detail) in new[] { (EngineStop.OtherCopy, ""), (EngineStop.Blocked, "5"), (EngineStop.NoStart, "0xC0000135"), (EngineStop.Crash, "ModuleNotFoundError"), (EngineStop.Unknown, "3") })
+    {
+        var told = Diagnosis.Describe(new DiagnosisCheck("engine", Diagnosis.Fail, "engine_" + kind), detail);
+        Check(told.Text.Length > 20 && told.Fix.Length > 20 && (detail.Length == 0 || told.Text.Contains(detail)) && !told.Text.Contains("engine_"),
+            "el diagnóstico dice por qué no arranca el motor y qué hacer: " + kind);
+    }
+    var reported = Diagnosis.Report([Diagnosis.Describe(new DiagnosisCheck("engine", Diagnosis.Fail, "engine_crash"), crashed.Error)], null, "0.1.111", "es", "", DateTimeOffset.Now);
+    Check(reported.Contains("ModuleNotFoundError") && reported.Contains("engine/engine_crash") && !reported.Contains("ana") && !reported.Contains("cosa"),
+        "el informe lleva el motivo y no lleva rutas ni el mensaje");
+}
 string[] needs = [@"C:\Users\yo\AppData\Local", @"C:\Windows"];
 Check(PcTools.TooWide(@"C:\", needs) && PcTools.TooWide(@"C:\Users\yo", needs) && PcTools.TooWide(@"c:\users\YO\appdata\local\", needs) && PcTools.TooWide("relativa", needs)
     && !PcTools.TooWide(@"C:\Users\yo\Documents", needs) && !PcTools.TooWide(@"D:\Fotos\2024", needs) && !PcTools.TooWide(@"C:\Windows.old\x", needs),

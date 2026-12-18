@@ -91,6 +91,12 @@ ni cambiar rutinas. Una rutina sale como mucho una vez al día por sí sola: se
 apunta antes de mandarla, y si no se puede apuntar no sale. Si la app no llega
 a saber si Muse la recibió, lo dice en la lista y no la repite sola.
 
+Las rutinas llevan un sello. Una que aparezca en el archivo sin haberla
+guardado tú desde la app, o que cambie por fuera, no se manda: la app te avisa,
+te la enseña entera y espera a que digas «Es mía» o la quites. El sello sube
+el listón, no es un muro: otro programa que corra con tu misma cuenta de
+Windows podría falsificarlo.
+
 <p>
   <img src="media/capturas/13-mascota-globo.png" width="49%" alt="La mascota dice el mensaje de Muse en un globo con barra de tiempo">
   <img src="media/capturas/14-chat-rapido-trabajando.png" width="49%" alt="Chat rápido: la mascota enseña que Muse está trabajando">
@@ -182,7 +188,8 @@ Lo que el modo aislado **no** cierra, y la app te lo dice según tus ajustes:
   Windows (dejarían de funcionar otros programas): la app lo avisa y ahí sigue
   solo el cierre de las herramientas de archivos.
 - Los comandos heredan las variables de entorno de tu sesión, con o sin modo
-  aislado. Si guardas claves en variables de entorno, un comando puede leerlas.
+  aislado. Si guardas claves en variables de entorno, un comando puede leerlas,
+  salvo que enciendas «Ocultar mis claves a los comandos» (más abajo).
 
 Al apagarlo o desinstalar la app, las marcas se quitan.
 
@@ -252,6 +259,14 @@ es cuánto puede hacer sin que lo veas antes.
   aunque el ratón esté en "sin preguntar". Lee lo que pone en el botón, en
   español o inglés: no ve un icono sin texto, un atajo de teclado ni un Intro
   que envía un mensaje. También puedes apagarlo.
+- **Puedes ocultar tus claves a los comandos** (Permisos, apagado de fábrica).
+  Hay programas que guardan claves en variables de entorno de Windows
+  (`OPENAI_API_KEY`, `GITHUB_TOKEN`...). Encendido, los comandos, las
+  terminales, los comandos de administrador y los servidores MCP que arranca
+  la app nacen sin las variables con nombre o forma de clave; las herramientas
+  que las usen dejan de encontrarlas. Frena, no es una garantía: esas
+  variables están también en el registro de Windows, y leerlas de ahí se te
+  pregunta siempre, pero un comando rebuscado puede no nombrarlo.
 - **Cada proyecto puede tener sus permisos:** trabajar sin preguntar en uno,
   solo leer en otro, no entrar en un tercero.
 - **Un borde verde que late rodea la pantalla, y Muse tiene su propio cursor**,
@@ -352,6 +367,16 @@ cuando pulsas el botón.
 vinculación, la red, la conexión con Muse, el Bluetooth y lo demás, dice en
 claro qué falla y cómo arreglarlo, y tiene un botón **Copiar informe** para
 pedir ayuda. El informe no lleva nombres, rutas, tokens ni conversaciones.
+
+**Si pone «El motor no arranca; mira Diagnóstico»**, la parte de la app que
+habla con Muse se cierra nada más abrirse. Diagnóstico dice por qué (otra copia
+abierta, el antivirus, una instalación a medias o un error) y qué hacer.
+
+**Para avisar de un fallo**, pulsa **Informar de un problema** en Diagnóstico:
+copia el informe y abre el
+[formulario de problemas](https://github.com/rody8708/zendrhax-link/issues/new?template=bug.yml)
+en GitHub (hace falta una cuenta, que es gratis). Cuenta qué pasa y pega el
+informe. La app no envía nada por su cuenta: lo mandas tú.
 
 **Si pone «Muse se está reiniciando; vuelve solo»**, el servidor de tu Muse avisó
 de que se reiniciaba: suele volver en un par de minutos sin que hagas nada.

@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from musewin import elevated, own_files, redact, secret_store
+from musewin import elevated, own_files, redact, secret_env, secret_store
 
 log = logging.getLogger(__name__)
 
@@ -626,7 +626,8 @@ def _environment(extra: dict[str, str]) -> dict[str, str]:
     """El entorno del servidor: el del PC sin la configuración ni el token del motor, más sus claves."""
     kept = {key: value for key, value in os.environ.items()
             if not key.upper().startswith(("MUSEGADGET_", "MUSEWIN_"))}
-    return {**kept, **extra}
+    # Las claves que el dueño tenga en su entorno, fuera si pidió ocultarlas; las que le puso a este servidor, dentro.
+    return {**secret_env.clean(kept), **extra}
 
 
 # --- la lista del dueño ---

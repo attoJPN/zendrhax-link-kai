@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from musegadget.executor import error, ok
 
-from musewin import brake, press_brake
+from musewin import brake, press_brake, secret_env
 from musewin import permissions as modes
 from musewin import projects as project_list
 
@@ -49,6 +49,7 @@ class State:
     app_update: str = ""                # una versión más nueva ya publicada, si la hay
     projects: object = None             # los proyectos del dueño (``projects.Projects``), si hay lista
     isolated: str = ""                  # lo que cambia con el modo aislado encendido (``isolation.topic``); vacío si no
+    secrets: bool = False               # el dueño oculta a lo que lanza Muse las variables que parecen una clave
     paused: bool = False                # el dueño tiene la app en pausa: no se ejecuta nada
     done: object = None                 # el registro de actividad (``approvals.ActivityLog``), para el tema ``done``
     commands: tuple = ()                # los comandos registrados con Muse en este PC, sacados del motor
@@ -502,6 +503,8 @@ def _overview(state: State) -> str:
     lines += [WORKING, ""]
     if state.isolated:      # cambia lo que sus comandos pueden hacer: lo primero que tiene que saber
         lines += [state.isolated, ""]
+    if state.secrets:
+        lines += [secret_env.TOPIC, ""]
     if state.commands:
         lines += [
             f"The commands this PC offers you, exactly ({len(state.commands)}, read from the app now): "

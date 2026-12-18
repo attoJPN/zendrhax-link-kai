@@ -1,0 +1,42 @@
+name: Problema / Bug
+description: Algo no funciona en Zendrhax Link · Something is not working in Zendrhax Link
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por avisar. No pegues tokens, contraseñas ni conversaciones.
+        Thanks for reporting. Do not paste tokens, passwords or conversations.
+  - type: textarea
+    id: what
+    attributes:
+      label: Qué pasa · What happens
+      description: Qué hacías, qué esperabas y qué pasó. · What you were doing, what you expected and what happened.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Informe de diagnóstico · Diagnosis report
+      description: >
+        En la app: Diagnóstico → «Informar de un problema» lo copia; pégalo aquí (Ctrl+V).
+        No lleva nombres, rutas, tokens ni conversaciones. ·
+        In the app: Diagnosis → "Report a problem" copies it; paste it here (Ctrl+V).
+        It has no names, paths, tokens or conversations.
+      render: text
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Versión de la app · App version
+      description: Está en Configuración y en la primera línea del informe. · It is in Settings and in the first line of the report.
+    validations:
+      required: false
+  - type: textarea
+    id: more
+    attributes:
+      label: Algo más · Anything else
+      description: Capturas (sin datos tuyos a la vista) o pasos para repetirlo. · Screenshots (with nothing personal in view) or steps to reproduce.
+    validations:
+      required: false

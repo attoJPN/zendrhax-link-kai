@@ -24,7 +24,7 @@ class FailedSaveTest(unittest.TestCase):
     def test_every_protection_is_listed_as_one(self) -> None:
         # Los que «allow» es la protección puesta. Uno nuevo que falte aquí se apagaría con un guardado fallido.
         self.assertEqual({"lock.personal", "lock.system", "lock.isolated", "system.vaults", "system.brake",
-                          "screen.brake", "pause.terminals"}, set(permissions.PROTECTS))
+                          "screen.brake", "pause.terminals", "system.secrets"}, set(permissions.PROTECTS))
         for key in permissions.PROTECTS:
             self.assertEqual((ALLOW, DENY), permissions.MODES[key])
 

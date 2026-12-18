@@ -93,6 +93,12 @@ is noted before it is sent, and if it cannot be noted it is not sent. If the
 app never learns whether Muse received it, the list says so and it is not
 repeated by itself.
 
+Routines carry a seal. One that shows up in the file without you having saved
+it from the app, or that changes outside it, is not sent: the app warns you,
+shows it in full and waits until you say "It's mine" or remove it. The seal
+raises the bar, it is not a wall: another program running under your same
+Windows account could forge it.
+
 <p>
   <img src="media/screenshots/13-mascot-bubble.png" width="49%" alt="The mascot says Muse's message in a bubble with a time bar">
   <img src="media/screenshots/14-quick-chat-working.png" width="49%" alt="Quick chat: the mascot shows that Muse is working">
@@ -186,7 +192,7 @@ settings:
   the file tools' own closing applies there.
 - Commands inherit the environment variables of your session, with or without
   isolated mode. If you keep keys in environment variables, a command can read
-  them.
+  them, unless you turn on "Hide my keys from commands" (below).
 
 Turning it off, or uninstalling the app, removes the marks.
 
@@ -253,6 +259,14 @@ first.
   with the mouse set to "without asking". It reads what the button says, in
   Spanish or English: it does not see an icon without text, a keyboard shortcut
   or an Enter that sends a message. You can turn it off too.
+- **You can hide your keys from commands** (Permissions, off by default). Some
+  programs keep keys in Windows environment variables (`OPENAI_API_KEY`,
+  `GITHUB_TOKEN`...). When on, the commands, terminals, administrator commands
+  and MCP servers the app starts are born without the variables named or
+  shaped like a key; tools that use them stop finding them. It slows things
+  down, it is not a guarantee: those variables are also in the Windows
+  registry, and reading them from there is always asked, but a contrived
+  command may not name it.
 - **Each project can have its own permissions:** work without asking in one,
   read only in another, keep out of a third.
 - **A pulsing green border surrounds the screen, and Muse has its own cursor**,
@@ -353,6 +367,17 @@ token, the pairing, the network, the connection to Muse, Bluetooth and the
 rest, says in plain words what is failing and how to fix it, and has a
 **Copy report** button for asking for help. The report has no names, paths,
 tokens or conversations.
+
+**If it says "The engine does not start; see Diagnostics"**, the part of the
+app that talks to Muse closes as soon as it opens. Diagnostics says why
+(another copy open, the antivirus, a half-finished install or an error) and
+what to do.
+
+**To report a bug**, press **Report a problem** in Diagnostics: it copies the
+report and opens the
+[problem form](https://github.com/rody8708/zendrhax-link/issues/new?template=bug.yml)
+on GitHub (you need an account, which is free). Say what happens and paste the
+report. The app sends nothing by itself: you send it.
 
 **If it says "Muse is restarting; it comes back by itself"**, your Muse's server
 said it was restarting: it usually comes back within a couple of minutes without

@@ -79,6 +79,7 @@ public sealed partial class DiagnosisView : UserControl
         Busy.IsActive = true;
         BusyText.Visibility = Visibility.Visible;
         CopiedBar.IsOpen = false;
+        ReportedBar.IsOpen = false;
         // Sin motor no hay a quién preguntar: se cuenta eso, y lo que la app sabe por sí misma.
         var missing = _engine.State switch
         {
@@ -113,13 +114,22 @@ public sealed partial class DiagnosisView : UserControl
         Busy.IsActive = false;
         BusyText.Visibility = Visibility.Collapsed;
 
+        // Detenido varias veces seguidas ya no es «espera»: se dice por qué, con lo que la app vio al cerrarse.
+        var stop = engine == "engine_stopped" && _engine.Stops >= 2 ? _engine.LastStop : null;
         var engineState = engine switch
         {
             "running" => Diagnosis.Ok,
-            "engine_starting" or "engine_stopped" => Diagnosis.Warn,
+            "engine_starting" => Diagnosis.Warn,
+            "engine_stopped" when stop is null => Diagnosis.Warn,
             _ => Diagnosis.Fail,
         };
-        var items = new List<DiagnosisItem> { Diagnosis.Describe(new DiagnosisCheck("engine", engineState, engine)) };
+        var items = new List<DiagnosisItem>
+        {
+            stop is null
+                ? Diagnosis.Describe(new DiagnosisCheck("engine", engineState, engine))
+                : Diagnosis.Describe(new DiagnosisCheck("engine", engineState, "engine_" + stop.Kind),
+                    stop.Kind == EngineStop.Crash ? stop.Error : stop.Shown),
+        };
         if (result is not null && !result.Failed)
         {
             items.AddRange(result.Checks.Select(check => Diagnosis.Describe(check)));
@@ -158,6 +168,26 @@ public sealed partial class DiagnosisView : UserControl
         catch (Exception)
         {
             return "";      // sin WebView2, preguntar por su versión lanza
+        }
+    }
+
+    /// <summary>Dónde se cuenta un problema: el formulario del repositorio. La dirección no lleva nada del usuario.</summary>
+    private const string ReportPage = "https://github.com/rody8708/zendrhax-link/issues/new?template=bug.yml";
+
+    /// <summary>Copia el informe y abre el formulario en el navegador: el usuario lo pega y decide si lo manda.</summary>
+    private void OnReport(object sender, RoutedEventArgs e)
+    {
+        OnCopy(sender, e);
+        CopiedBar.IsOpen = false;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ReportPage) { UseShellExecute = true });
+            ReportedBar.IsOpen = true;
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Paths.LogAppError(error);
+            ReportExpander.IsExpanded = true;
         }
     }
 

@@ -13,6 +13,7 @@
     <Compile Include="../../app/PcTools.cs" Link="PcTools.cs" />
     <Compile Include="../../app/HotKeys.cs" Link="HotKeys.cs" />
     <Compile Include="../../app/Routines.cs" Link="Routines.cs" />
+    <Compile Include="../../app/EngineStop.cs" Link="EngineStop.cs" />
     <Compile Include="../../app/CursorArt.cs" Link="CursorArt.cs" />
     <Compile Include="../../app/BubbleArt.cs" Link="BubbleArt.cs" />
     <Compile Include="../../app/ChatRescue.cs" Link="ChatRescue.cs" />

@@ -22,7 +22,7 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, BrakeCard, PressCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, ClipboardCard, ControlsCard, PowerCard, HealthCard, IsolatedCard, PersonalLockCard, SystemLockCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
+        _cards = [RunCard, BrakeCard, SecretsCard, PressCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, ClipboardCard, ControlsCard, PowerCard, HealthCard, IsolatedCard, PersonalLockCard, SystemLockCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
@@ -55,7 +55,7 @@ public sealed partial class PermissionsView : UserControl
     /// </summary>
     private string Saved(PermissionCard card) =>
         _engine.Permissions.TryGetValue(card.Command, out var mode) ? mode
-        : card.AlwaysAsks || card.Command is "screen.input" or "chat.approve" or "chat.approve.admin" or "pause.terminals" ? "deny"
+        : card.AlwaysAsks || card.Command is "screen.input" or "chat.approve" or "chat.approve.admin" or "pause.terminals" or "system.secrets" ? "deny"
         : card.CanAsk ? "ask" : "allow";
 
     private void ShowModes()
@@ -472,6 +472,7 @@ public sealed partial class PermissionsView : UserControl
             "allow" when card.Command == "chat.approve.admin" => await ConfirmChatAdministrator(),
             "allow" when card.Command == "pause.terminals" && _engine.Paused && _engine.Sessions.Count > 0
                 => await ConfirmCloseTerminalsNow(),
+            "allow" when card.Command == "system.secrets" && _engine.Sessions.Count > 0 => await ConfirmHideKeys(),
             "allow" when card.CanAsk => await ConfirmWithoutAsking(card),
             _ => true,
         };
@@ -551,6 +552,25 @@ public sealed partial class PermissionsView : UserControl
     }
 
     /// <summary>Encenderlo ya en pausa cierra las terminales abiertas en ese momento: se avisa antes.</summary>
+    /// <summary>Una terminal abierta nació con las claves: al ocultarlas se cierra.</summary>
+    private async Task<bool> ConfirmHideKeys()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Cerrar las terminales abiertas?"),
+            Content = new TextBlock
+            {
+                Text = Loc.T("Las terminales que Muse tiene abiertas nacieron con tus claves a la vista. Al encenderlo se cierran, con lo que esté en marcha dentro. No se puede deshacer."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Cerrarlas"),
+            CloseButtonText = Loc.T("Cancelar"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
+    }
+
     private async Task<bool> ConfirmCloseTerminalsNow()
     {
         var dialog = new ContentDialog

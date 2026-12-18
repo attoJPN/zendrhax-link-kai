@@ -120,6 +120,21 @@ public static class Diagnosis
             ("engine", "engine_stopped") => (
                 Loc.T("El motor se detuvo y la app lo está reiniciando."),
                 Loc.T("Espera unos segundos y vuelve a comprobar. Si sigue igual, reinícialo."), "restart"),
+            ("engine", "engine_other_copy") => (
+                Loc.T("El motor no arranca: hay otra copia suya abierta en este PC."),
+                Loc.T("Cierra Zendrhax Link del todo (icono junto al reloj, «Salir») y ábrelo otra vez. Si sigue igual, reinicia el PC."), ""),
+            ("engine", "engine_blocked") => (
+                Loc.T("Windows no dejó arrancar el motor (código {0}).", detail),
+                Loc.T("Suele ser el antivirus: mira si ha bloqueado o puesto en cuarentena el python.exe de Zendrhax Link y permítelo. Después instala Zendrhax Link encima; no borra tus datos."), ""),
+            ("engine", "engine_no_start") => (
+                Loc.T("El motor se cierra antes de arrancar (código {0}).", detail),
+                Loc.T("Instala Zendrhax Link encima; no borra tus datos. Si sigue igual, mira si el antivirus bloquea el python.exe de Zendrhax Link."), ""),
+            ("engine", "engine_crash") => (
+                Loc.T("El motor falla al arrancar ({0}).", detail),
+                Loc.T("Copia este informe y mándaselo al autor. El detalle está en el archivo engine.log de la carpeta de datos de la app."), ""),
+            ("engine", "engine_unknown") => (
+                Loc.T("El motor se detuvo (código {0}).", detail),
+                Loc.T("Copia este informe y mándaselo al autor. El detalle está en el archivo engine.log de la carpeta de datos de la app."), ""),
             ("engine", "engine_starting") => (
                 Loc.T("El motor está arrancando."), Loc.T("Espera unos segundos y vuelve a comprobar."), ""),
             ("engine", "engine_silent") => (

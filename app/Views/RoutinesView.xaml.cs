@@ -33,8 +33,9 @@ public sealed partial class RoutinesView : UserControl
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             text.Children.Add(new TextBlock { Text = routine.Name, TextWrapping = TextWrapping.Wrap,
                 Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-            text.Children.Add(new TextBlock { Text = routine.Text, Opacity = .8, MaxLines = 2, TextWrapping = TextWrapping.Wrap,
-                TextTrimming = TextTrimming.CharacterEllipsis });
+            // La que cambió por fuera se enseña entera: el dueño tiene que poder leerla antes de darla por suya.
+            text.Children.Add(new TextBlock { Text = routine.Text, Opacity = .8, MaxLines = routine.Strange ? 0 : 2,
+                TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, IsTextSelectionEnabled = routine.Strange });
             text.Children.Add(new TextBlock
             {
                 Text = routine.Timed ? Loc.T("Cada día a las {0}", routine.At) : Loc.T("Solo cuando la mandes tú"),
@@ -52,12 +53,29 @@ public sealed partial class RoutinesView : UserControl
                     Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"],
                 });
             }
+            if (routine.Strange)
+            {
+                text.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("Esta rutina no se guardó desde la app, o cambió por fuera. No se manda a Muse hasta que la leas entera y digas que es tuya; si no la reconoces, quítala."),
+                    TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                    Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
+                });
+            }
             row.Children.Add(text);
             var id = routine.Id;
-            var run = new Button { Content = Loc.T("Mandar ahora"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-            run.Click += (_, _) => Tell(Routines.Run(id, DateTime.Now, byHand: true)
-                ? Loc.T("Mandada. La respuesta de Muse llega al chat.")
-                : Loc.T("No se pudo mandar: Muse no está conectado ahora."));
+            var run = new Button { Content = routine.Strange ? Loc.T("Es mía") : Loc.T("Mandar ahora"),
+                Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+            if (routine.Strange)
+            {
+                run.Click += (_, _) => { if (!Routines.Accept(id)) Tell(Loc.T("No se pudo guardar el cambio.")); };
+            }
+            else
+            {
+                run.Click += (_, _) => Tell(Routines.Run(id, DateTime.Now, byHand: true)
+                    ? Loc.T("Mandada. La respuesta de Muse llega al chat.")
+                    : Loc.T("No se pudo mandar: Muse no está conectado ahora."));
+            }
             var edit = new Button { Content = Loc.T("Cambiar") };
             edit.Click += async (_, _) => await Edit(routine);
             var remove = new Button { Content = Loc.T("Quitar") };

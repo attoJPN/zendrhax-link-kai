@@ -75,9 +75,14 @@ public partial class App : Application
         _engine.SaySent += (which, arrived, _) => _ui.TryEnqueue(() => Routines.Confirm(which, arrived));
         _routineTimer = _ui.CreateTimer();
         _routineTimer.Interval = TimeSpan.FromSeconds(30);
+        // Con sello: una rutina que aparezca o cambie por fuera no se manda, y se avisa.
+        RoutineSeal.Use();
+        WarnStrangeRoutines(Routines.Load());
         _routineTimer.Tick += (_, _) =>
         {
-            foreach (var due in Routines.Due(Routines.Load(), DateTime.Now))
+            var routines = Routines.Load();
+            WarnStrangeRoutines(routines);
+            foreach (var due in Routines.Due(routines, DateTime.Now))
             {
                 // Sin conexión, o sin poder apuntarla, no cuenta: se intenta otra vez mientras siga en hora.
                 Routines.Run(due.Id, DateTime.Now, byHand: false);
@@ -538,6 +543,30 @@ public partial class App : Application
     }
 
     /// <summary>Los ajustes cambiaron sin pasar por la app: el dueño tiene que saberlo siempre.</summary>
+    private string _strangeTold = "";
+
+    /// <summary>Hay rutinas que el dueño no guardó desde la app: se le dice una vez por cada lista distinta.</summary>
+    private void WarnStrangeRoutines(List<Routine> all)
+    {
+        var strange = string.Join("|", all.Where(routine => routine.Strange).Select(Routines.Print).Order());
+        if (_quitting || strange == _strangeTold)
+        {
+            return;
+        }
+        _strangeTold = strange;
+        Routines.Refresh();
+        if (strange.Length == 0)
+        {
+            return;
+        }
+        var title = Loc.T("Hay rutinas que no guardaste desde Zendrhax Link");
+        var text = Loc.T("Aparecieron o cambiaron por fuera de la app. No se mandan a Muse hasta que las revises en Rutinas.");
+        if (_toasts?.Show(title, text, () => _ui.TryEnqueue(() => { if (!_quitting) { _main.Show("routines"); ShowMain(); } })) != true)
+        {
+            _tray.Notify(title, text);
+        }
+    }
+
     private void OnTampered(string what, bool closed)
     {
         if (_quitting)

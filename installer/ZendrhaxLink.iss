@@ -98,6 +98,8 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Registry]
 ; La identidad con la que la app muestra sus notificaciones (la escribe la app al abrirse).
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\MuseWindows.App"; Flags: dontcreatekey uninsdeletekey
+; La marca de que las rutinas ya tuvieron sello (la escribe la app).
+Root: HKCU; Subkey: "Software\ZendrhaxLink"; Flags: dontcreatekey uninsdeletekey
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:OpenNow}"; Flags: nowait postinstall skipifsilent

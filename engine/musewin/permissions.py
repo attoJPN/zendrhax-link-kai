@@ -52,6 +52,8 @@ MODES = {
     "screen.brake": (ALLOW, DENY),
     # Tampoco: que los gestores de contraseñas y autenticadores queden fuera de todo (vaults.py). De fábrica.
     "system.vaults": (ALLOW, DENY),
+    # Tampoco: que lo que lanza Muse nazca sin las variables de entorno que parecen una clave (secret_env.py).
+    "system.secrets": (ALLOW, DENY),
     # No es un comando de Muse: es que el PC le escriba cuando ocurre algo que él encargó (muse-watch).
     "pc.notice": (ALLOW, DENY),
     # Tampoco: es que el dueño pueda responder a los permisos desde el chat cuando no está en el PC.
@@ -82,6 +84,7 @@ DEFAULTS = {
     "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
     "device.health": ALLOW, "device.presence": ALLOW, "presence.app": DENY, "pc.awake": ALLOW, "pc.notice": ALLOW, "chat.approve": DENY,
     "chat.approve.admin": DENY, "pause.terminals": DENY, "system.brake": ALLOW, "screen.brake": ALLOW, "system.vaults": ALLOW,
+    "system.secrets": DENY,
     "sense.disk": DENY, "sense.crash": DENY, "sense.downloads": DENY, "sense.restart": DENY, "sense.act": DENY,
     "pc.clipboard": ASK, "pc.controls": ASK, "pc.power": DENY, "lock.personal": DENY, "lock.system": DENY, "lock.isolated": DENY,
 }
@@ -119,6 +122,7 @@ _BLOCK_APP = re.compile(r'block\.[^\\/:*?"<>|\x00-\x1f]{1,240}\.exe')
 FOLDER_PREFIX = "folder."
 # Los interruptores en los que «allow» es la protección puesta: apagarlos («deny») le deja a Muse más, no menos.
 PROTECTS = frozenset({"lock.personal", "lock.system", "lock.isolated", "system.vaults", "system.brake", "screen.brake",
+                      "system.secrets",
                       "pause.terminals"})
 _FOLDER = re.compile(r'folder\.(?:[a-z]:|\\\\[^\\/:*?"<>|\x00-\x1f]+\\[^\\/:*?"<>|\x00-\x1f]+)(?:\\[^\\/:*?"<>|\x00-\x1f]+){1,40}')
 MCP_MODES = (ASK, ALLOW, DENY)

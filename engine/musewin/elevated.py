@@ -207,8 +207,12 @@ def _quote(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
-def _program(command: str, cwd: str, timeout_s: float, shell: str, port: int, nonce: str) -> str:
+def _program(command: str, cwd: str, timeout_s: float, shell: str, port: int, nonce: str,
+             hide: tuple[str, str] | None = None) -> str:
     """Lo que corre elevado: lanza el comando, espera, recorta y manda el resultado al motor."""
+    # Las claves del dueño en su entorno: Windows se las da al proceso elevado, así que se quitan aquí.
+    secret = (f" -or $name -match {_quote(hide[0])} -or [string]$info.EnvironmentVariables[$name] -cmatch {_quote(hide[1])}"
+              if hide else "")
     modules = os.path.join(system_folder(), "WindowsPowerShell", "v1.0", "Modules")
     if os.path.basename(shell).lower() == "pwsh.exe":
         modules = os.path.join(os.path.dirname(shell), "Modules") + ";" + modules
@@ -239,7 +243,7 @@ try {{
   $info.RedirectStandardOutput = $true
   $info.RedirectStandardError = $true
   foreach ($name in @($info.EnvironmentVariables.Keys)) {{
-    if ($name -match '^(MUSEGADGET_|MUSEWIN_|WEBVIEW2_)' -or $name -match {_quote(_LOADERS.pattern)}) {{
+    if ($name -match '^(MUSEGADGET_|MUSEWIN_|WEBVIEW2_)' -or $name -match {_quote(_LOADERS.pattern)}{secret}) {{
       $info.EnvironmentVariables.Remove($name)
     }}
   }}
@@ -292,6 +296,9 @@ $client.Close()
 # Si el dueño puso la pausa (lo pone el servicio). Solo cuenta para los comandos de Muse (``stoppable``).
 halted: Callable[[], bool] = lambda: False     # noqa: E731
 
+# Las reglas (nombre, valor) de las variables que el comando elevado no debe heredar; None si ninguna.
+hide: Callable[[], tuple[str, str] | None] = lambda: None
+
 STOPPED = ("stopped: the owner paused Zendrhax Link, so this administrator command did not run or was cut. "
            "Do not run it again until they resume")
 
@@ -317,7 +324,7 @@ def run(command: str, cwd: str, timeout_s: float, shell: str, *, verb: str = "ru
         server.bind(("127.0.0.1", 0))
         server.listen(4)
         nonce = secrets.token_hex(16)
-        program = _program(command, cwd, timeout_s, shell, server.getsockname()[1], nonce)
+        program = _program(command, cwd, timeout_s, shell, server.getsockname()[1], nonce, hide())
         encoded = base64.b64encode(program.encode("utf-16-le")).decode("ascii")
         arguments = f"-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}"
         if len(arguments) > MAX_LINE_CHARS:

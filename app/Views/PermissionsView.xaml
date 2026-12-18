@@ -107,6 +107,13 @@
                                          Glyph="&#xE7BA;"
                                          Header="Preguntar siempre lo que no tiene vuelta atrás" />
 
+                <controls:PermissionCard x:Name="SecretsCard"
+                                         CanAsk="False"
+                                         Command="system.secrets"
+                                         Description="Hay programas que guardan claves en variables de entorno de Windows (por ejemplo OPENAI_API_KEY o GITHUB_TOKEN), y un comando puede leerlas. Encendido, los comandos, las terminales y los servidores MCP que arranca la app nacen sin las variables con nombre o forma de clave. Las herramientas que usen esas claves dejarán de encontrarlas. Frena, no es una garantía: esas variables están también en el registro de Windows, y leerlas de ahí se te pregunta siempre."
+                                         Glyph="&#xE8D7;"
+                                         Header="Ocultar mis claves a los comandos" />
+
                 <controls:PermissionCard x:Name="AdminCard"
                                          AlwaysAsks="True"
                                          Command="system.admin"

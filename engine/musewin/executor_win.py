@@ -42,7 +42,7 @@ from pathlib import Path
 
 from musegadget import __version__, config, fileops
 from musewin import screen_actions
-from musewin import clipboard, isolation, pc_controls, window_arrange
+from musewin import clipboard, isolation, pc_controls, secret_env, window_arrange
 from musewin import desktop_input, elevated, file_backup, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
@@ -656,6 +656,7 @@ class WindowsExecutor(base.Executor):
         # El proceso hijo hereda el entorno del usuario, sin las credenciales del motor.
         env = {k: v for k, v in os.environ.items()
                if not k.upper().startswith(("MUSEGADGET_", "MUSEWIN_", "WEBVIEW2_"))}
+        env = secret_env.clean(env)     # y sin las claves del dueño, si pidió ocultarlas
         env["NO_COLOR"] = "1"
         # Lo que necesita muse-session para encontrar sus sesiones y a este motor.
         env["MUSEWIN_PYTHON"] = sys.executable

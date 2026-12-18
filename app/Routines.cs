@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace MuseWindows;
@@ -11,6 +13,10 @@ public sealed record Routine(string Id, string Name, string Text, string At = ""
     public const string Pending = "pending", Sent = "sent", Failed = "failed";
 
     public bool Timed => At.Length > 0;
+
+    /// <summary>No es como el dueño la guardó desde la app: apareció o cambió por fuera. No se manda hasta que
+    /// él la revise. No se guarda en el archivo: se deduce del sello al leer.</summary>
+    public bool Strange { get; init; }
 }
 
 /// <summary>
@@ -30,11 +36,24 @@ public static class Routines
 
     public static event Action? Changed;
 
+    /// <summary>Algo cambió por fuera de la app: quien las enseñe, que las lea otra vez.</summary>
+    public static void Refresh() => Changed?.Invoke();
+
     public static string File => Path.Combine(Paths.Data, "routines.json");
 
     /// <summary>De dónde se leen y dónde se guardan: el archivo. Las comprobaciones ponen otro sitio.</summary>
     public static Func<string?> Reader { get; set; } = ReadFile;
     public static Func<string, bool> Writer { get; set; } = WriteFile;
+
+    // El sello: la huella de cada rutina tal como el dueño la guardó desde la app, en un archivo aparte que solo
+    // esta cuenta de Windows puede abrir. Lo pone la app al arrancar (RoutineSeal); sin él no se comprueba nada.
+    /// <summary>Si hay sello que comprobar.</summary>
+    public static bool Sealing { get; set; }
+    /// <summary>El sello guardado: null si no lo hay, vacío si está pero no se deja leer.</summary>
+    public static Func<string?> SealReader { get; set; } = () => null;
+    public static Func<string, bool> SealWriter { get; set; } = _ => true;
+    /// <summary>Si en este PC ya se guardó un sello alguna vez: que falte entonces no es «la primera vez».</summary>
+    public static Func<bool> SealedBefore { get; set; } = () => false;
 
     // Lo ya mandado desde que arrancó la app (rutina y día), y los envíos que esperan la respuesta del motor. Lo
     // primero es lo que impide mandar dos veces lo mismo aunque el disco no deje apuntarlo.
@@ -56,7 +75,7 @@ public static class Routines
     public static List<Routine> Due(IEnumerable<Routine> all, DateTime now)
     {
         var today = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        return [.. all.Where(routine => routine.Timed && routine.LastRun != today && Hour(routine.At) is { } at
+        return [.. all.Where(routine => routine.Timed && !routine.Strange && routine.LastRun != today && Hour(routine.At) is { } at
             && TimeOnly.ParseExact(at, "HH:mm", CultureInfo.InvariantCulture) is var time
             && now.TimeOfDay >= time.ToTimeSpan() && now.TimeOfDay - time.ToTimeSpan() < Late)];
     }
@@ -117,14 +136,61 @@ public static class Routines
         }
     }
 
-    public static List<Routine> Load() => Parse(Reader() ?? "");
+    /// <summary>La huella de lo que decide qué se manda y cuándo. Cuándo se mandó la última vez no entra.</summary>
+    public static string Print(Routine routine) => Convert.ToHexString(SHA256.HashData(
+        Encoding.UTF8.GetBytes(string.Join("\n", routine.Id, routine.Name, routine.At, routine.Text))));
 
-    /// <summary>Guarda la lista. False si el disco no dejó.</summary>
+    private static Dictionary<string, string> Prints(string seal)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(seal) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static bool Seal(IEnumerable<Routine> all) => SealWriter(JsonSerializer.Serialize(
+        all.Where(routine => !routine.Strange).ToDictionary(routine => routine.Id, Print)));
+
+    /// <summary>Al arrancar la app: la primera vez con sello, lo que hay se da por bueno y se sella, también si
+    /// no hay ninguna. Desde entonces, una rutina que el sello no conozca es extraña.</summary>
+    public static void Begin()
+    {
+        if (Sealing && SealReader() is null && !SealedBefore()) Seal(Parse(Reader() ?? ""));
+    }
+
+    /// <summary>Lo guardado. Con sello, la que no coincide con lo que el dueño guardó sale como extraña.</summary>
+    public static List<Routine> Load()
+    {
+        var all = Parse(Reader() ?? "");
+        if (!Sealing) return all;
+        var seal = SealReader();
+        if (seal is null && !SealedBefore()) return all;        // aún no hubo sello (lo pone Begin)
+        var known = Prints(seal ?? "");
+        return [.. all.Select(routine => known.TryGetValue(routine.Id, out var print) && print == Print(routine)
+            ? routine : routine with { Strange = true })];
+    }
+
+    /// <summary>Guarda la lista y sella las que el dueño conoce. False si el disco no dejó.</summary>
     public static bool Save(IEnumerable<Routine> all)
     {
-        var saved = Writer(Write(all));
+        var list = all.ToList();
+        var saved = Writer(Write(list)) && (!Sealing || Seal(list));
         Changed?.Invoke();
         return saved;
+    }
+
+    /// <summary>El dueño la ha leído y la da por suya.</summary>
+    public static bool Accept(string id)
+    {
+        var all = Load();
+        var at = all.FindIndex(routine => routine.Id == id);
+        if (at < 0) return false;
+        all[at] = all[at] with { Strange = false };
+        return Save(all);
     }
 
     /// <summary>Manda una ahora. Si tiene hora, hoy ya cuenta como mandada.</summary>
@@ -138,7 +204,7 @@ public static class Routines
     {
         var all = Load();
         var at = all.FindIndex(routine => routine.Id == id);
-        if (at < 0 || Runner is null) return false;
+        if (at < 0 || Runner is null || all[at].Strange) return false;    // la que cambió por fuera no sale, ni a mano
         var today = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var key = id + "|" + today;
         if (!byHand && Queued.Contains(key)) return false;

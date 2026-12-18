@@ -624,6 +624,10 @@ public sealed class EngineClient
     public event Action? ApprovalsInvalidated;
     private int _restartSeconds = 2;
 
+    /// <summary>Por qué se detuvo el motor la última vez, y cuántas veces seguidas sin llegar a arrancar.</summary>
+    public EngineStop? LastStop { get; private set; }
+    public int Stops { get; private set; }
+
     private sealed class ActivityCollection : ObservableCollection<ActivityEntry>
     {
         public void Load(IEnumerable<ActivityEntry> entries)
@@ -839,6 +843,7 @@ public sealed class EngineClient
         LinkState.Connecting => Loc.T("Conectando con Muse…"),
         LinkState.Connected => Loc.T("Conectado a {0}", string.IsNullOrEmpty(MuseName) ? "Muse" : MuseName),
         LinkState.Disconnected => Loc.T("Sin conexión; reintentando…"),
+        _ when Stops >= 3 => Loc.T("El motor no arranca; mira Diagnóstico"),
         _ => Loc.T("Motor detenido; reiniciando…"),
     };
 
@@ -905,17 +910,20 @@ public sealed class EngineClient
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             Paths.LogAppError(error);
+            LastStop = EngineStop.Refused(error is System.ComponentModel.Win32Exception refused ? refused.NativeErrorCode : 0);
+            Stops++;
             SetState(LinkState.Stopped);
             RestartLater();
             return;
         }
         _process = process;
         SetState(LinkState.Starting);
-        _ = Task.Run(() => ReadEvents(process));
-        _ = Task.Run(() => CopyLog(process));
+        var tail = new List<string>();
+        var log = Task.Run(() => CopyLog(process, tail));
+        _ = Task.Run(() => ReadEvents(process, log, tail));
     }
 
-    private async Task ReadEvents(Process process)
+    private async Task ReadEvents(Process process, Task log, List<string> tail)
     {
         try
         {
@@ -932,10 +940,18 @@ public sealed class EngineClient
         }
         try { await process.WaitForExitAsync(); }
         catch (ObjectDisposedException) { return; }
-        _ui.TryEnqueue(() => OnExited(process));
+        // Lo último que escribió dice por qué se cerró: se espera a tenerlo, pero no para siempre.
+        await Task.WhenAny(log, Task.Delay(TimeSpan.FromSeconds(2)));
+        int code;
+        try { code = process.ExitCode; }
+        catch (InvalidOperationException) { code = 0; }
+        List<string> last;
+        lock (tail) last = [.. tail];
+        var stop = EngineStop.From(code, last);
+        _ui.TryEnqueue(() => OnExited(process, stop));
     }
 
-    private static async Task CopyLog(Process process)
+    private static async Task CopyLog(Process process, List<string> tail)
     {
         try
         {
@@ -943,6 +959,11 @@ public sealed class EngineClient
                 new FileStream(Paths.EngineLog, FileMode.Create, FileAccess.Write, FileShare.ReadWrite));
             while (await process.StandardError.ReadLineAsync() is { } line)
             {
+                lock (tail)
+                {
+                    tail.Add(line);
+                    if (tail.Count > EngineStop.Tail) tail.RemoveAt(0);
+                }
                 await log.WriteLineAsync(line);
                 await log.FlushAsync();
             }
@@ -952,11 +973,16 @@ public sealed class EngineClient
         }
     }
 
-    private void OnExited(Process process)
+    private void OnExited(Process process, EngineStop stop)
     {
         if (!ReferenceEquals(process, _process))
         {
             return;
+        }
+        if (!_stopping)
+        {
+            LastStop = stop;
+            Stops++;
         }
         _process = null;
         ApprovalsInvalidated?.Invoke();
@@ -1031,6 +1057,7 @@ public sealed class EngineClient
                         "connecting" => LinkState.Connecting,
                         _ => LinkState.Disconnected,
                     });
+                    Stops = 0;      // habla: arrancó
                     if (State == LinkState.Connected)
                     {
                         _restartSeconds = 2;

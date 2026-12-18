@@ -34,7 +34,7 @@ from musegadget.muse_turn import Reply, _bare_message_id, _update_reply
 from musegadget.service import Service
 
 from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects, writing_from
-from musewin import approvals, exclusions, folder_lock, isolation, local_paths, screen_text, vaults, write_view
+from musewin import approvals, exclusions, folder_lock, isolation, local_paths, screen_text, secret_env, vaults, write_view
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -598,6 +598,7 @@ class WindowsService(Service):
             projects=self.projects,
             isolated=(isolation.topic(self.projects.listing() if self.projects is not None else [])
                       if isolation.enabled() else ""),
+            secrets=secret_env.on(),
             paused=self.pause is not None and self.pause.active,
             done=self.activity,
             commands=self.commands(),
@@ -1113,6 +1114,9 @@ def run(app: bool = False) -> int:
 
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
     vaults.on = lambda: permissions.mode(vaults.SWITCH) != modes.DENY
+    # Las claves del dueño en su entorno, fuera de lo que lanza Muse si él lo pidió (también de lo elevado).
+    secret_env.on = lambda: permissions.mode(secret_env.SWITCH) == modes.ALLOW
+    elevated.hide = secret_env.patterns
     folder_lock.current = permissions.as_dict       # las carpetas que el dueño le cerró a Muse
     isolation.current = permissions.as_dict         # y si sus comandos van aislados
     def launch_server(argv: list, env: dict) -> tuple[list, dict]:
@@ -1202,6 +1206,8 @@ def run(app: bool = False) -> int:
         """El freno: lo que no tiene vuelta atrás se pregunta siempre, si el dueño no lo apagó."""
         if irreversible.autostart(name, params):    # esto se pregunta siempre, con el freno o sin él
             return irreversible.AUTOSTART
+        if secret_env.on() and secret_env.asks(name, params):   # va a leerlas de donde Windows las guarda
+            return secret_env.REASON
         if name == "screen.input":      # un botón que borra, envía o compra, con su propio interruptor
             return executor.press_reason(params) if executor.may_hold() else None
         if permissions.mode(irreversible.SWITCH) != "allow":
@@ -1295,6 +1301,21 @@ def run(app: bool = False) -> int:
                 isolation.asked()       # desde ya, nada se lanza aislado hasta que este repaso termine
                 threading.Thread(target=work, name="musewin-isolation", daemon=True).start()
 
+            def hide_keys() -> None:
+                """Lo que ya estaba en marcha nació con el entorno de antes: se cierra o se vuelve a lanzar."""
+                log.info("secrets: %s; %d variables look like a key", "hidden" if secret_env.on() else "not hidden",
+                         len(secret_env.hidden(os.environ)))
+
+                def work() -> None:
+                    if secret_env.on():     # una terminal abierta las seguiría teniendo
+                        sessions.stop_open(sessions_dir())
+                        link.send({"event": "sessions", "sessions": sessions.listing(sessions_dir())})
+                    for item in hub.servers.items():
+                        if "url" not in item:
+                            hub.refresh_soon(item["id"])
+
+                threading.Thread(target=work, name="musewin-secrets", daemon=True).start()
+
             def on_op(message: dict) -> None:
                 if message.get("op") == "forget_rule":
                     rules.remove(message.get("rule"))
@@ -1324,6 +1345,8 @@ def run(app: bool = False) -> int:
                             wanted in (isolation.KEY, folder_lock.PERSONAL, vaults.SWITCH)
                             or wanted.startswith((folder_lock.PREFIX, modes.BLOCK_PREFIX))):
                         seal(switched=wanted == isolation.KEY)
+                    if took and wanted == secret_env.SWITCH:
+                        hide_keys()
                 elif message.get("op") == "set_profile":
                     chosen = presets.modes(message.get("profile"))
                     saved = chosen is not None and permissions.set_many(chosen)
