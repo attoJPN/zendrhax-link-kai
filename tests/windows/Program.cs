@@ -612,6 +612,10 @@ Check(new[] { MicSign.Opening, MicSign.Listening, MicSign.Working, MicSign.Muted
     Check(MicArt.Beside(new Box(600, 500, 168, 168), 33, [micScreen]).Left == 600 + 168 + 2
         && MicArt.Beside(new Box(1920 - 168 - 24, 500, 168, 168), 33, [micScreen]).Left == 1920 - 168 - 24 - 33 - 2,
         "a la derecha si cabe; si no, a la izquierda");
+    Check(MicArt.Color(MicSign.Failed) != MicArt.Color(MicSign.Muted) && MicArt.Color(MicSign.Failed) != MicArt.Color(MicSign.Listening)
+        && !MicArt.Dot(34, MicSign.Failed).Pixels.SequenceEqual(micDot.Pixels)
+        && new[] { "", "connecting", "listening", "speaking", "working" }.All(state => MicArt.Of(state, false) != MicSign.Failed && MicArt.Of(state, true) != MicSign.Failed),
+        "un fallo tiene su propia señal, que nunca se confunde con un micrófono abierto");
     var micPill = MicArt.Pill((40, 12, new int[40 * 12]), 1, MicSign.Listening, dark: false);
     Check((micPill.Width, micPill.Height) == MicArt.PillSize(40, 1) && micPill.Pixels[micPill.Height / 2 * micPill.Width + micPill.Width / 2] >>> 24 == 255
         && micPill.Pixels[0] == 0, "la pastilla es opaca por dentro y deja libres las esquinas");

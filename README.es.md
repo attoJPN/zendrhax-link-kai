@@ -147,8 +147,13 @@ rápido.
   escucha o está trabajando, y tiene silenciar tu micrófono y cerrar. También
   se cierra con el mismo atajo y desde el menú del icono junto al reloj, que
   mientras tanto dice que el micrófono está abierto.
-- Si se cierra solo o por un fallo y el chat rápido no está a la vista, te lo
-  dice la mascota (o un aviso de Windows).
+- Si se cierra solo y el chat rápido no está a la vista, te lo dice la
+  mascota (o un aviso de Windows), salvo con «No molestar» puesto.
+- Si **no puede abrirse o se corta por un fallo**, se dice siempre, también
+  con «No molestar»: lo dice la mascota y, si no está a la vista, un aviso de
+  Windows o, cuando Windows no los enseñaría, una pastilla ámbar junto al
+  reloj durante unos segundos. Un clic en ella saca el chat rápido con el
+  motivo.
 - Se cierra solo tras 10 minutos sin que nadie hable, a los 30 minutos, al
   cerrar la app o al desvincular. Sin vídeo.
 - Los permisos son los de siempre, y lo que no tiene vuelta atrás se sigue

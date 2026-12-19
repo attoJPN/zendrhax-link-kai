@@ -111,8 +111,27 @@ public partial class App : Application
         _mascot.Moved += () => _bubble.Follow(_mascot.Area);
         _pill = new MicPill(_ui);
         _pill.MicClicked += ToggleMic;
-        _pill.Closed += _engine.StopCall;
-        _pill.Clicked += () => OpenQuickChat(always: true);
+        _pill.Closed += () =>
+        {
+            if (_engine.InCall)
+            {
+                _engine.StopCall();
+            }
+            else
+            {
+                ForgetFail();           // era el aviso de un fallo: la equis lo quita
+            }
+        };
+        _pill.Clicked += () =>
+        {
+            var note = _failNote;
+            OpenQuickChat(always: true);
+            _quick?.Tell(note);         // el porqué, entero
+        };
+        _failTimer = _ui.CreateTimer();
+        _failTimer.Interval = TimeSpan.FromSeconds(12);
+        _failTimer.IsRepeating = false;
+        _failTimer.Tick += (_, _) => ForgetFail();
         _mascot.Changed += ShowMic;
         _mascot.Moved += ShowMic;
         _mascot.Finished += () => { _mood.Finished(); DressMascot(); };
@@ -314,6 +333,8 @@ public partial class App : Application
     private DeskMascot _mascot = null!;
     private MascotBubble _bubble = null!;
     private MicPill _pill = null!;
+    private DispatcherQueueTimer _failTimer = null!;
+    private string _failText = "", _failNote = "";      // lo que dice la pastilla de un fallo, y el porqué entero
     private bool _wasInCall;
     private byte[] _face = [];              // lo que llegó del Muse del dueño: su imagen y sus animaciones
     private readonly Dictionary<string, byte[]> _clips = [];
@@ -421,6 +442,17 @@ public partial class App : Application
     private void ShowMic()
     {
         var sign = _quitting ? MicSign.None : MicArt.Of(_engine.CallState, _engine.CallMicOff);
+        var dark = ((FrameworkElement)_main.Content).ActualTheme == ElementTheme.Dark;
+        if (sign != MicSign.None || _quick?.Showing == true || _quitting)
+        {
+            (_failText, _failNote) = ("", "");          // otra llamada, o el chat rápido ya lo cuenta
+            _failTimer.Stop();
+        }
+        if (sign == MicSign.None && _failText.Length > 0)
+        {
+            _pill.Show(MicSign.Failed, _failText, dark);         // no pudo empezar: se dice aunque no haya mascota ni avisos
+            return;
+        }
         if (sign == MicSign.None || _quick?.Showing == true)
         {
             _pill.Hide();
@@ -432,11 +464,20 @@ public partial class App : Application
             return;
         }
         var text = sign == MicSign.Muted ? Loc.T("Micrófono silenciado") : _engine.CallQuiet ? Loc.T("Solo actuar") : Loc.T("En llamada");
-        _pill.Show(sign, text, ((FrameworkElement)_main.Content).ActualTheme == ElementTheme.Dark);
+        _pill.Show(sign, text, dark);
+    }
+
+    private void ForgetFail()
+    {
+        (_failText, _failNote) = ("", "");
+        _failTimer.Stop();
+        ShowMic();
     }
 
     /// <summary>La llamada acabó sola o por un fallo y el chat rápido, que es quien lo cuenta, no está a la vista: lo
-    /// dice la mascota o, si no está, un aviso de Windows.</summary>
+    /// dice la mascota o, si no está, un aviso de Windows. Un FALLO (no pudo empezar, se cortó) se dice siempre, también
+    /// con «No molestar»: el dueño acaba de pedirlo y, si no, creería que el micrófono está abierto. Sin mascota lo dice
+    /// un rato la pastilla de junto al reloj.</summary>
     private void TellCallEnd()
     {
         var was = _wasInCall;
@@ -448,13 +489,25 @@ public partial class App : Application
             return;
         }
         var title = _engine.CallQuiet ? Loc.T("Solo actuar") : Loc.T("Llamada con Muse");
-        var says = _mascot.Area is not null && !Toasts.Quiet;
+        var failed = _engine.CallProblem.Length > 0;
+        var says = _mascot.Area is not null && (failed || !Toasts.Quiet);
         if (says && _mascot.Area is { } mascot)
         {
             _bubble.Say(title, text, mascot, ((FrameworkElement)_main.Content).ActualTheme == ElementTheme.Dark);
             says = _bubble.Visible;
         }
-        if (!says && _toasts?.Show(title, text) != true)
+        // Sin mascota, un aviso de Windows que salte basta. Si no saltaría («No molestar», o los avisos de la app
+        // apagados), lo dice la pastilla, y el aviso queda guardado sin saltar para no taparla.
+        var pill = !says && failed && _toasts?.Pops != true;
+        if (pill)
+        {
+            _failText = _engine.CallQuiet ? Loc.T("«Solo actuar» no se abrió") : Loc.T("La llamada no se abrió");
+            _failNote = text;
+            _failTimer.Stop();
+            _failTimer.Start();
+            ShowMic();
+        }
+        if (!says && _toasts?.Show(title, text, silent: pill) != true && !pill)
         {
             _tray.Notify(title, text);
         }

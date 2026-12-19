@@ -150,8 +150,13 @@ button shows up in the quick chat.
   it is listening or working, and has mute-my-microphone and close. It also
   closes with the same shortcut and from the tray icon's menu, whose tooltip
   says the microphone is open meanwhile.
-- If it closes by itself or because of a failure while the quick chat is not
-  in view, the mascot tells you (or a Windows notification).
+- If it closes by itself while the quick chat is not in view, the mascot
+  tells you (or a Windows notification), unless "Do not disturb" is on.
+- If it **cannot open or is cut off by a failure**, you are always told, also
+  with "Do not disturb" on: the mascot says it and, when it is not in view,
+  a Windows notification does or, when Windows would not show one, an amber
+  pill next to the clock for a few seconds. A click on it brings up the quick
+  chat with the reason.
 - It closes by itself after 10 minutes with nobody speaking, at 30 minutes,
   when the app closes or when you unpair. No video.
 - Permissions are the usual ones, and what cannot be undone is still asked in

@@ -1458,6 +1458,8 @@ internal static class Strings
         ["Colgar"] = "Hang up",
         ["Colgar la llamada"] = "Hang up the call",
         ["En llamada"] = "On a call",
+        ["«Solo actuar» no se abrió"] = "\u201cAct only\u201d did not open",
+        ["La llamada no se abrió"] = "The call did not open",
         ["Llamada con Muse"] = "Call with Muse",
         ["Micrófono silenciado"] = "Microphone muted",
         ["Solo actuar"] = "Act only",

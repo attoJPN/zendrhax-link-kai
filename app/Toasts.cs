@@ -68,6 +68,22 @@ internal sealed class Toasts
         }
     }
 
+    /// <summary>Un aviso saltaría ahora a la vista: Windows se los deja a esta app y no hay «No molestar».</summary>
+    public bool Pops
+    {
+        get
+        {
+            try
+            {
+                return _notifier.Setting == NotificationSetting.Enabled && !Quiet;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
     /// <summary>
     /// Una notificación con título y texto. Devuelve false si Windows no la aceptó.
     /// <paramref name="clicked"/> sustituye, para este aviso, a lo que se hace al pulsarlo. Con <paramref name="silent"/> no

@@ -17,6 +17,9 @@ public enum MicSign
 
     /// <summary>El dueño lo silenció: a Muse le llega silencio.</summary>
     Muted,
+
+    /// <summary>No pudo empezar, o se cortó por un fallo: el micrófono NO está abierto. Solo sale un rato, en la pastilla.</summary>
+    Failed,
 }
 
 /// <summary>
@@ -38,12 +41,13 @@ public static class MicArt
         _ => MicSign.Listening,
     };
 
-    /// <summary>Verde: te escucha. Azul: trabaja. Rojo: silenciado. Gris: abriendo.</summary>
+    /// <summary>Verde: te escucha. Azul: trabaja. Rojo: silenciado. Ámbar: falló. Gris: abriendo.</summary>
     public static int Color(MicSign sign) => sign switch
     {
         MicSign.Listening => 0x10A050,
         MicSign.Working => 0x0F6CBD,
         MicSign.Muted => 0xC42B1C,
+        MicSign.Failed => 0xB86A00,
         _ => 0x6E6E6E,
     };
 
@@ -124,7 +128,8 @@ public static class MicArt
     private static (double X, double Y, double Arm) Close(int width, int height, double scale) =>
         (width - (8 + 9) * scale, height / 2.0, 4.2 * scale);
 
-    /// <summary>Un círculo del color de la señal con su dibujo en blanco: un micrófono, tachado si está silenciado, o un rayo si Muse trabaja.</summary>
+    /// <summary>Un círculo del color de la señal con su dibujo en blanco: un micrófono, tachado si está silenciado, un
+    /// rayo si Muse trabaja, o una admiración si falló.</summary>
     private static void Disc(int[] pixels, int width, int height, double middleX, double middleY, double radius, MicSign sign, bool rim)
     {
         var color = Color(sign);
@@ -144,6 +149,12 @@ public static class MicArt
                 if (sign == MicSign.Working)
                 {
                     Cover(ref pixel, White, Bolt(px, py, radius));
+                    continue;
+                }
+                if (sign == MicSign.Failed)
+                {
+                    var mark = Math.Min(Segment(px, py, 0, -0.5, 0, 0.1) - 0.1, Math.Sqrt(px * px + Math.Pow(py - 0.46, 2)) - 0.12);
+                    Cover(ref pixel, White, Math.Clamp(0.5 - mark * radius, 0, 1));
                     continue;
                 }
                 Cover(ref pixel, White, Math.Clamp(0.5 - Mic(px, py) * radius, 0, 1));

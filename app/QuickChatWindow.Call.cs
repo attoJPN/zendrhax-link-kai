@@ -57,6 +57,16 @@ public sealed partial class QuickChatWindow
         ShowCall();
     }
 
+    /// <summary>Por qué no pudo empezar o se cortó una llamada que se pidió sin esta ventana a la vista (el atajo).</summary>
+    public void Tell(string note)
+    {
+        if (!_engine.InCall && note.Length > 0)
+        {
+            _callNote = note;
+            ShowCall();
+        }
+    }
+
     private void OnHangUp(object sender, RoutedEventArgs e) => _engine.StopCall();
 
     private void OnCallNoteClosed(object sender, RoutedEventArgs e)

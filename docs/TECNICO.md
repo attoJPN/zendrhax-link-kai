@@ -998,9 +998,17 @@ encendida.
   el texto (chat rápido) y una equis (`call_stop`). Con el chat rápido a la
   vista no sale ninguna de las dos: lo dice su barra. No salen en las
   capturas, como el resto de lo que la app pone encima. Un final con texto
-  (`CallTexts.Ended`: se cerró solo o falló) lo dice el globo de la mascota, o
-  un aviso de Windows, cuando el chat rápido no está a la vista; el globo
-  respeta «No molestar», la señal no.
+  (`CallTexts.Ended`) lo dice el globo de la mascota, o un aviso de Windows,
+  cuando el chat rápido no está a la vista. Si se cerró solo, el globo
+  respeta «No molestar»; la señal del micrófono no lo respeta nunca. Un FALLO
+  (`CallProblem` con algo: no pudo empezar o se cortó) se dice siempre: el
+  globo sale aunque haya «No molestar»; sin mascota basta el aviso de Windows
+  si saltaría (`Toasts.Pops`) y, si no («No molestar» o los avisos de la app
+  apagados), `MicPill` enseña 12 s una pastilla ámbar, con el aviso guardado
+  sin saltar para que no la tape (`MicSign.Failed`, que `MicArt.Of` nunca devuelve: no es
+  un micrófono abierto); la equis la quita y un clic saca el chat rápido con
+  el motivo (`QuickChatWindow.Tell`). Antes de esto, un atajo que no lograba
+  abrir la llamada con «No molestar» puesto no dejaba nada a la vista.
 - **Lo que la app sabe.** El evento `call` lleva el estado (`connecting`,
   `listening`, `speaking`, `working`, `ended`), los silencios y, al acabar, el
   motivo o el fallo (`unpaired`, `offline`, `microphone`, `no_audio`,
