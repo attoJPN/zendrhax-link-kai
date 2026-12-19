@@ -37,6 +37,7 @@ is not a sandbox around Muse, except where "isolated mode" says so below.
 | Isolated mode (off by default) | Windows. What the app launches for Muse (commands, terminals, MCP servers) runs at low integrity with a restricted token, and Windows denies it the closed folders, the app's own data and the data folders of excluded apps. | The mouse and keyboard; a screenshot taken by a command; programs that were already running (an editor with its own MCP server reads what that editor can read); system folders and the folder where a program is installed. |
 | The brake for what cannot be undone | The app, by reading the text of the command. | A script that hides what it does. |
 | The button brake | The app, by reading the name of the button. | A button with only an icon, a keyboard shortcut, or an Enter that sends a message. |
+| Strict level of isolated mode (off by default; needs Windows 11 24H2 or later, fully updated) | Windows, through Microsoft Execution Containers. What the app launches for Muse runs inside a container that only reads the folders named to it: your Projects, their tools, Windows and installed programs. The rest of your profile and drives, the folders where excluded apps are installed, `localhost` and the home network are refused. | The mouse and keyboard; a screenshot taken by a command; programs that were already running; the environment variables. Where Windows lacks the container, normal isolated mode stays and the app says so. Microsoft's runner sends Microsoft diagnostic data on each run, and that cannot be turned off. |
 | Hide my keys from commands (off by default) | The app. What it launches starts without the environment variables named or shaped like a key. | The Windows registry, where those variables also live (reading them from there is always asked, unless the command hides it); and, without isolated mode, the environment of your other programs. |
 | Token and pairing keys encrypted | Windows (DPAPI), for your account. | A program running as you can ask Windows to decrypt them. |
 | The seal on settings and routines | The app notices a change made outside it and asks you. | A program running as you can forge the seal. |
@@ -97,6 +98,11 @@ short name was treated as foreign. Fixed.
 - Isolated mode and "Hide my keys" with real personal folders, real excluded
   apps and real MCP servers. They were tested with test folders, test apps and
   a test key.
+- The strict level of isolated mode beyond the author's PC (Windows 11 Home,
+  build 26300): tested there with Microsoft's real container, in temporary
+  folders. Not with real personal folders or excluded apps, not with real MCP
+  servers, not with npm or pip installing packages, and not on another
+  Windows version.
 - Dictation, a complete screen snip, and the volume, brightness, sleep and
   shut-down controls on a real PC (simulated tests only).
 - The voice call beyond the author's PC: one real call was made from the
@@ -147,6 +153,7 @@ una caja cerrada alrededor de Muse, salvo donde lo dice el «modo aislado».
 | Modo aislado (apagado de fábrica) | Windows. Lo que la app lanza para Muse (comandos, terminales, servidores MCP) corre con integridad baja y un token restringido, y Windows le niega las carpetas cerradas, los datos de la app y las carpetas de datos de las apps excluidas. | El ratón y el teclado; una foto de pantalla hecha por un comando; los programas que ya estaban abiertos (un editor con su propio servidor MCP lee lo que ese editor pueda leer); las carpetas del sistema y la carpeta donde está instalado un programa. |
 | El freno de lo que no tiene vuelta atrás | La app, leyendo el texto del comando. | Un script que esconda lo que hace. |
 | El freno de los botones | La app, leyendo el nombre del botón. | Un botón con solo un icono, un atajo de teclado o un Intro que envía un mensaje. |
+| Nivel estricto del modo aislado (apagado de fábrica; pide Windows 11 24H2 o posterior con las actualizaciones al día) | Windows, con Microsoft Execution Containers. Lo que la app lanza para Muse corre dentro de un contenedor que solo lee las carpetas que se le nombran: tus Proyectos, sus herramientas, Windows y los programas instalados. El resto de tu perfil y de tus discos, las carpetas donde están instaladas las apps excluidas, `localhost` y la red de casa quedan negados. | El ratón y el teclado; una foto de pantalla hecha por un comando; los programas que ya estaban abiertos; las variables de entorno. Donde Windows no tiene el contenedor sigue el modo aislado normal y la app lo avisa. El ejecutor de Microsoft envía a Microsoft datos de diagnóstico de cada ejecución, y eso no se puede apagar. |
 | Ocultar mis claves a los comandos (apagado de fábrica) | La app. Lo que lanza nace sin las variables de entorno con nombre o forma de clave. | El registro de Windows, donde esas variables también están (leerlas de ahí se pregunta siempre, salvo que el comando lo esconda); y, sin modo aislado, el entorno de tus otros programas. |
 | Token y claves de vinculación cifrados | Windows (DPAPI), para tu cuenta. | Un programa que corra como tú puede pedirle a Windows que los descifre. |
 | El sello de los ajustes y las rutinas | La app nota un cambio hecho por fuera y te pregunta. | Un programa que corra como tú puede falsificar el sello. |
@@ -207,6 +214,11 @@ Arreglado.
 - El modo aislado y «Ocultar mis claves» con carpetas personales reales, apps
   excluidas reales y servidores MCP reales. Se probaron con carpetas, apps y
   una clave de prueba.
+- El nivel estricto del modo aislado fuera del PC del autor (Windows 11 Home,
+  compilación 26300): ahí se probó con el contenedor real de Microsoft, en
+  carpetas temporales. No con carpetas personales ni apps excluidas reales, ni
+  con servidores MCP reales, ni con npm o pip instalando paquetes, ni en otra
+  versión de Windows.
 - El dictado, un recorte de pantalla completo y los mandos de volumen, brillo,
   suspender y apagar en un PC de verdad (solo pruebas simuladas).
 - La llamada de voz fuera del PC del autor: se hizo una llamada real desde el

@@ -226,6 +226,40 @@ Lo que el modo aislado **no** cierra, y la app te lo dice según tus ajustes:
 
 Al apagarlo o desinstalar la app, las marcas se quitan.
 
+**Nivel estricto** (en la misma pestaña, apagado de fábrica; solo cuenta con el
+modo aislado encendido): lo que Muse lanza va además dentro de un contenedor de
+Windows 11 (Microsoft Execution Containers, de Microsoft). El modo aislado
+normal deja leer casi todo el PC salvo lo cerrado; el contenedor solo deja leer
+lo que se le nombra. Con él:
+
+- Un comando solo lee tus Proyectos, sus herramientas (las carpetas del PATH),
+  Windows y los programas instalados. El resto de tu perfil y de tus discos
+  recibe «Acceso denegado» sin que tengas que cerrarlo.
+- Las carpetas donde están instaladas las apps excluidas también quedan
+  negadas.
+- `localhost` y la red de casa quedan cerrados para los comandos; internet
+  sigue, y `curl` vuelve a funcionar.
+- No pone marcas en tus carpetas: la lista viaja con cada comando.
+
+Lo que cambia y lo que **no** cierra:
+
+- Un comando sigue pudiendo hacer una foto de la pantalla, y el ratón y el
+  teclado de Muse siguen igual.
+- Un servidor que Muse arranque (una web en `localhost`) no se ve desde tu
+  navegador.
+- Lo que un comando deja en marcha se cierra al acabar, salvo las terminales
+  de Muse.
+- git usa una copia de tu `.gitconfig` y npm no lee tu `.npmrc`. Una
+  herramienta instalada en tu perfil y fuera del PATH no arranca.
+- Los programas instalados desde la Tienda de Microsoft (winget, el Python de
+  la Tienda) pueden no arrancar dentro. Si tu PowerShell 7 viene de la Tienda,
+  las terminales de Muse usan el PowerShell que trae Windows (5.1).
+- Hace falta Windows 11 24H2 o posterior con las actualizaciones al día. Si
+  falta, sigue el modo aislado normal y la app lo avisa.
+- El contenedor es de Microsoft y envía a Microsoft datos de diagnóstico de
+  cada ejecución (cuándo empieza y acaba, y si falla). No se puede apagar; si
+  no lo quieres, deja el nivel estricto apagado.
+
 Para acciones directas, puedes autorizar hasta diez operaciones del mismo tipo
 en la misma ventana durante tres minutos. Activar un botón o marcar una
 casilla cubre solo ese mismo control; elegir, desplegar o contraer cubre

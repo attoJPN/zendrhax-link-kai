@@ -79,6 +79,8 @@ MODES = {
     "lock.system": (ALLOW, DENY),
     # El modo aislado: los comandos de Muse, con el nivel Bajo de Windows (isolation.py). «allow» es encendido.
     "lock.isolated": (ALLOW, DENY),
+    # Su nivel estricto: esos comandos, dentro de un contenedor de Microsoft (container.py). «allow» es encendido.
+    "lock.container": (ALLOW, DENY),
 }
 DEFAULTS = {
     "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
@@ -87,6 +89,7 @@ DEFAULTS = {
     "system.secrets": DENY,
     "sense.disk": DENY, "sense.crash": DENY, "sense.downloads": DENY, "sense.restart": DENY, "sense.act": DENY,
     "pc.clipboard": ASK, "pc.controls": ASK, "pc.power": DENY, "lock.personal": DENY, "lock.system": DENY, "lock.isolated": DENY,
+    "lock.container": DENY,
 }
 
 
@@ -121,7 +124,7 @@ _BLOCK_APP = re.compile(r'block\.[^\\/:*?"<>|\x00-\x1f]{1,240}\.exe')
 # Y las carpetas que el dueño le cierra a Muse (``folder.<ruta en minúsculas>``), igual.
 FOLDER_PREFIX = "folder."
 # Los interruptores en los que «allow» es la protección puesta: apagarlos («deny») le deja a Muse más, no menos.
-PROTECTS = frozenset({"lock.personal", "lock.system", "lock.isolated", "system.vaults", "system.brake", "screen.brake",
+PROTECTS = frozenset({"lock.personal", "lock.system", "lock.isolated", "lock.container", "system.vaults", "system.brake", "screen.brake",
                       "system.secrets",
                       "pause.terminals"})
 _FOLDER = re.compile(r'folder\.(?:[a-z]:|\\\\[^\\/:*?"<>|\x00-\x1f]+\\[^\\/:*?"<>|\x00-\x1f]+)(?:\\[^\\/:*?"<>|\x00-\x1f]+){1,40}')

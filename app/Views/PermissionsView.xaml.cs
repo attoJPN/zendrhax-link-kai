@@ -22,7 +22,7 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, BrakeCard, SecretsCard, PressCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, ClipboardCard, ControlsCard, PowerCard, HealthCard, IsolatedCard, PersonalLockCard, SystemLockCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
+        _cards = [RunCard, BrakeCard, SecretsCard, PressCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, ClipboardCard, ControlsCard, PowerCard, HealthCard, IsolatedCard, ContainerCard, PersonalLockCard, SystemLockCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
@@ -181,21 +181,35 @@ public sealed partial class PermissionsView : UserControl
             ? Loc.T("El modo aislado está encendido: Windows niega estas carpetas a los comandos, las terminales y los servidores MCP que arranca la app, lleguen como lleguen. Las carpetas del sistema no llevan esa marca: para ellas sigue solo el freno. Con «Usar el ratón y el teclado» encendido, Muse podría abrir un archivo de esas carpetas desde otro programa.")
             : Loc.T("En los archivos y las búsquedas el cierre es exacto. En los comandos y en MCP se reconoce la carpeta por su ruta o su nombre: frena, pero no es una garantía total, porque un comando rebuscado podría llegar sin nombrarla. El modo aislado lo cierra de verdad. Con «Usar el ratón y el teclado» encendido, Muse podría abrir un archivo de esas carpetas desde otro programa.");
         IsolatedTab.Text = on ? Loc.T("Modo aislado (encendido)") : Loc.T("Modo aislado");
-        AppLimits.Text = on
+        var strict = on && state.Strict && state.StrictOk;
+        AppLimits.Text = strict
+            ? Loc.T("El modo aislado está encendido en su nivel estricto: Windows niega a los comandos, las terminales y los servidores MCP que arranca la app las carpetas de estas apps y de los gestores de contraseñas, también donde están instaladas, lleguen como lleguen, y las apps siguen funcionando. Carpetas cerradas así: {0}. Un comando sí puede hacer una foto de la pantalla con su ventana a la vista.", state.Barred.Count)
+            : on
             ? Loc.T("El modo aislado está encendido: Windows niega a los comandos, las terminales y los servidores MCP que arranca la app las carpetas de datos de estas apps y de los gestores de contraseñas, lleguen como lleguen, y las apps siguen funcionando. Carpetas cerradas así: {0}. Las carpetas donde están instaladas no se pueden cerrar así (no guardan tus datos). Un comando sí puede hacer una foto de la pantalla con su ventana a la vista.", state.Barred.Count)
             : Loc.T("Cubre la pantalla, los archivos, los comandos y los servidores MCP: tampoco puede abrir, cerrar ni leer los archivos o carpetas de esas apps. En archivos y comandos se reconocen por el nombre del programa y sus carpetas: frena, no es una garantía. El modo aislado lo cierra de verdad.");
         // Apagado también se avisa si alguna carpeta se quedó con la marca puesta.
-        IsolationBar.IsOpen = on || state.Left.Count > 0;
+        IsolationBar.IsOpen = on || state.Left.Count > 0 || state.Strict;
         var stuck = state.Left.Count == 0 ? null
             : Loc.T("Windows no dejó quitar la marca de: {0}. Sigue cerrada como estaba; se intenta otra vez al abrir la app y al cambiar el modo.", string.Join(", ", state.Left));
         if (!on)
         {
             IsolationBar.Severity = InfoBarSeverity.Warning;
             IsolationBar.Title = Loc.T("Modo aislado apagado");
-            IsolationBar.Message = stuck ?? "";
+            var idle = state.Strict ? Loc.T("El nivel estricto está encendido, pero no hace nada hasta que enciendas el modo aislado.") : null;
+            IsolationBar.Message = string.Join("\n", new[] { stuck, idle }.Where(line => line is not null));
             return;
         }
         var lines = new List<string>();
+        if (strict)
+        {
+            lines.Add(Loc.T("Nivel estricto encendido: lo que Muse lanza va dentro de un contenedor de Microsoft. Fuera de tus Proyectos, sus herramientas, Windows y los programas instalados no lee nada, y no llega a localhost ni a la red de casa."));
+        }
+        else if (state.Strict)
+        {
+            lines.Add(state.StrictWhy == "missing"
+                ? Loc.T("El nivel estricto no está en marcha: a esta instalación le falta el ejecutor de contenedores de Microsoft. Sigue el modo aislado normal. Reinstala la app para recuperarlo.")
+                : Loc.T("El nivel estricto no está en marcha: este Windows no tiene el contenedor de Microsoft (hace falta Windows 11 24H2 o posterior con las actualizaciones al día). Sigue el modo aislado normal."));
+        }
         if (state.Failed.Count > 0)
         {
             lines.Add(Loc.T("Windows no aceptó el cierre, o lo dejó a medias, en: {0}. Pasa en unidades sin permisos de Windows (USB, red) o con archivos que otro programa protege. Ahí sigue solo el freno.", string.Join(", ", state.Failed)));
@@ -228,7 +242,8 @@ public sealed partial class PermissionsView : UserControl
         }
         gaps.Add(Loc.T("un comando puede hacer una foto de lo que haya en pantalla"));
         lines.Add(Loc.T("Lo que esto no cierra: {0}.", string.Join("; ", gaps)));
-        IsolationBar.Severity = state.Failed.Count + state.Left.Count + state.Wide.Count > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+        IsolationBar.Severity = state.Failed.Count + state.Left.Count + state.Wide.Count > 0 || (state.Strict && !state.StrictOk)
+            ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
         IsolationBar.Title = state.Busy ? Loc.T("Poniendo las marcas de Windows…") : Loc.T("Modo aislado encendido");
         IsolationBar.Message = string.Join("\n", lines);
     }

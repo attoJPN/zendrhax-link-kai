@@ -20,6 +20,7 @@ package keeps its licence file in its `.dist-info` folder under
 | sounddevice, for the voice call's microphone and speakers | MIT | https://github.com/spatialaudio/python-sounddevice |
 | PortAudio (`libportaudio64bit.dll`, shipped inside sounddevice; the ASIO build is left out) | MIT | https://www.portaudio.com |
 | Opus (`opus.dll`, libopus 1.3.1), for the sound of a call with video. The file is the Windows build shipped inside the discord.py 2.7.1 package (MIT, https://github.com/Rapptz/discord.py); nothing else of that package is included | BSD-3-Clause, notice below | https://opus-codec.org |
+| Microsoft Execution Containers runner (`wxc-exec.exe` 1.2.0, unmodified and signed by Microsoft; taken from the `@microsoft/mxc-sdk` npm package), for the strict level of isolated mode. It sends Microsoft required diagnostic data on each run | MIT | https://github.com/microsoft/mxc |
 | winrt-runtime and winrt-Windows.* (PyWinRT) | MIT | https://github.com/pywinrt/pywinrt |
 | .NET runtime | MIT | https://github.com/dotnet/runtime |
 | Windows App SDK, with WinUI 3 and the WebView2 SDK | Microsoft Software License Terms for the Windows App SDK | https://github.com/microsoft/WindowsAppSDK |

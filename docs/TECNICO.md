@@ -1241,6 +1241,114 @@ Los comandos heredan el entorno del dueño (sin `MUSEGADGET_*`, `MUSEWIN_*` ni
 `WEBVIEW2_*`), con o sin modo aislado: una clave guardada en una variable de
 entorno la puede leer un comando, salvo que el dueño encienda `system.secrets`.
 
+### El nivel estricto del modo aislado (`container.py`, `container_launch.py`)
+
+Interruptor `lock.container` (misma pestaña), apagado de fábrica; solo cuenta
+con `lock.isolated` encendido. Lo que la app lanza para Muse va dentro de un
+contenedor de proceso de Windows 11 (Microsoft Execution Containers, MXC), con
+el ejecutor oficial `wxc-exec.exe` 1.2.0, sin modificar y firmado por Microsoft.
+`tools/get_mxc.py` lo baja fijado por su huella a `engine/musewin/bin` (carpeta
+fuera de git) y `installer/build.ps1` lo exige. Licencia MIT.
+
+**Por qué.** El modo aislado deja leer casi todo el PC salvo lo marcado; el
+contenedor solo deja leer lo que se le nombra. Cierra además lo que el modo
+normal no puede: las carpetas de instalación de las apps excluidas, `localhost`
+y la red de casa. Y `curl` funciona.
+
+**Cuándo se usa.** `container.active()`: los dos interruptores encendidos y
+`wxc-exec --probe` dice `tier: base-container` con carpetas negadas. Hace falta
+Windows 11 24H2 o posterior al día (compilaciones 26100.9278, 26200.9278,
+26300.9550 o posteriores). Si no, `container.wrap` devuelve `isolation.wrap`
+(el modo normal) y el motor manda `strict_ok: false` con el porqué
+(`missing`: falta el ejecutor; `windows`: este Windows no lo trae); la app lo
+enseña como aviso. Las marcas del modo aislado se siguen poniendo igual: son el
+respaldo.
+
+**Qué se le nombra** (`container.policy`, desde las mismas zonas que las
+marcas, `isolation._zones`):
+
+- Leer y escribir: los proyectos abiertos, `isolation.work_folder()` y, de los
+  datos de la app, solo `sessions` y `watches`.
+- Solo leer: los proyectos de solo lectura, el Python y las herramientas del
+  motor, y las carpetas del PATH que existen (nunca un disco entero, ni una que
+  lleve dentro el perfil o los datos de la app).
+- Negadas: las carpetas cerradas, las de las apps excluidas y los gestores de
+  contraseñas (con sus carpetas de instalación) y los datos de la app.
+- Lo demás queda negado sin nombrarlo. Windows y Archivos de programa se leen
+  sin nombrarlos.
+
+Se comprobó que **una concesión gana a la marca de «cerrado»** del modo aislado
+y a la negación de la carpeta que la contiene. Por eso `policy` no concede nada
+que esté dentro de una carpeta cerrada, de una app excluida o de los datos de la
+app (salvo esas dos carpetas).
+
+**Cómo se lanza.** `container.wrap(argv)` escribe la política en
+`<datos>\containers\<id>.json` (carpeta negada al contenedor) y devuelve
+`python -I -S container_launch.py wxc-exec.exe <política> <programa>...`. El
+lanzador (solo biblioteca estándar) le añade la línea de comandos, la carpeta
+de trabajo y el entorno, lo pasa a `wxc-exec` en un archivo (el entorno no cabe
+en la línea de comandos), devuelve su código de salida y borra los dos archivos.
+Si falla sale con 125 y no ejecuta nada. La red va con salida abierta
+(`internetClient`), entrada cerrada y `hostLoopback` cerrado, salvo para los
+servidores MCP de programa (`wrap(argv, loopback=True)`), que hablan por
+`localhost` con el programa del dueño. La interfaz va con `ui.disable: false`
+(con `true` no arrancan git, node ni PowerShell), sin portapapeles ni inyección.
+
+**El entorno.** El contenedor no hereda el de quien lo lanza: se le pasa
+entero. Windows le cambia `TEMP`, `TMP` y `LOCALAPPDATA` a un perfil propio que
+se vacía al acabar. `container.environment` añade `GIT_CONFIG_GLOBAL` (una
+copia del `.gitconfig` del dueño en la carpeta de trabajo: sin ella git no hace
+commit), `npm_config_userconfig` y `MUSEWIN_CONTAINED=1`.
+
+**Las terminales** (`sessions.py`). Lo que un comando deja en marcha muere con
+su contenedor, y un contenedor no ve los procesos de otro ni el del motor. Por
+eso, con `MUSEWIN_CONTAINED=1`:
+
+- `muse-session start` no arranca el anfitrión: deja `contained: true` en
+  `meta.json` y lo arranca el motor (`container.Hosts`, un hilo que mira la
+  carpeta de sesiones; hasta 8 a la vez), cada uno en su contenedor.
+- «Sigue vivo» no se pregunta por número de proceso sino por un candado de
+  archivo (`msvcrt.locking`) que Windows suelta al morir el proceso:
+  `alive.lock` el anfitrión, `engine.lock` el motor.
+- `muse-session stop`, si no puede matarla desde su contenedor, deja
+  `kill.request` y la mata el motor.
+
+**Lo que no cierra.** La foto de pantalla desde un comando (se probó: sale
+bien), el ratón y el teclado de Muse, los servidores MCP por dirección, el
+programa del dueño que maneje uno de programa, y las variables de entorno (se
+le pasan, y las guardadas en `HKCU\Environment` se leen).
+
+**Lo que cuesta.** Un servidor que Muse arranque en una terminal solo se
+alcanza desde esa misma terminal: ni desde otro comando ni desde el navegador
+del dueño. Una herramienta instalada en el perfil y fuera del PATH no arranca.
+npm no lee el `.npmrc` del dueño. Un programa de la Tienda de Microsoft (un
+alias de `WindowsApps`) solo arranca como raíz del contenedor: lanzado desde
+otro programa de dentro falla con «The file cannot be accessed by the system»
+(se probó con `pwsh` y `winget`). `system.run` no lo nota, porque su intérprete
+es la raíz; las terminales sí, así que `sessions._shell` usa ahí el PowerShell
+5.1 de Windows cuando el intérprete del dueño viene de la Tienda.
+
+**Datos a Microsoft.** `wxc-exec` envía cuatro eventos de diagnóstico
+«obligatorios» por ejecución (inicio, fin, fallos), y no se pueden apagar. La
+app lo dice en el interruptor.
+
+**Probado** (`engine/tests/test_container.py`, con el contenedor real en
+carpetas temporales; se salta donde Windows no lo tiene): leer y escribir el
+proyecto; no escribir el de solo lectura; negadas la carpeta cerrada, una sin
+nombrar, la de una app excluida, los datos de la app y una carpeta cerrada
+dentro de un proyecto abierto; `system.run` del motor de principio a fin, con
+una terminal abierta en un comando y usada en el siguiente; negada también por
+`\\?\`, enlace duro, unión y PowerShell; código de salida, entrada y entorno;
+lo que el comando deja en marcha muere; `localhost` cerrado para un comando y
+abierto para un servidor MCP; y una terminal pedida desde un comando, que el
+motor arranca, sobrevive al comando y no lee la carpeta cerrada. A mano,
+además: `\\localhost\D$`, portapapeles, Explorador por COM, WMI, tareas
+programadas y escribir en el registro, todo negado.
+
+**Sin probar.** Carpetas personales y apps excluidas reales, servidores MCP
+reales dentro, npm y pip instalando, y otra versión de Windows que la del autor
+(Windows 11 Home, compilación 26300).
+
 ### Las claves en variables de entorno (`secret_env.py`)
 
 Interruptor `system.secrets` («Ocultar mis claves a los comandos»), apagado de
@@ -1711,7 +1819,7 @@ se busque en su sitio y no en una lista larga:
 | Servidores MCP | Los servidores MCP del dueño, cada uno con su interruptor |
 | Apps excluidas | Las apps que Muse no puede tocar y los gestores de contraseñas |
 | Carpetas cerradas (n) | Las carpetas personales, las del sistema y las que elija el dueño (`folder_lock.py`) |
-| Modo aislado | El interruptor `lock.isolated`, lo que cierra y lo que no (`isolation.py`) |
+| Modo aislado | El interruptor `lock.isolated`, lo que cierra y lo que no (`isolation.py`), y su nivel estricto `lock.container`, con el aviso si este Windows no tiene el contenedor (`container.py`) |
 | Terminales (n) | Las terminales que Muse dejó abiertas: verlas, escribir en ellas o cerrarlas. También tiene su entrada en el menú |
 | Ya aceptado (n) | Lo que se marcó con «No volver a preguntarme por esto mismo», para quitarlo |
 
@@ -2711,6 +2819,7 @@ Dicho tal cual, para la versión que incluye el modo aislado y lo que vino con �
 | Actualizar desde la versión anterior | En ese PC, en cada versión, con la app en uso. Desde versiones antiguas, no. |
 | Vinculación | A mano en ese PC, varias veces, hasta la serie 0.1.8x. No se repite en cada versión, ni se ha hecho en un PC limpio o con otros adaptadores. |
 | Modo aislado | Con Windows de verdad, pero en carpetas temporales y con carpetas de apps de mentira: un comando aislado recibe «Access is denied» y no puede quitar la marca. No con carpetas personales, apps excluidas ni servidores MCP reales. |
+| Nivel estricto del modo aislado | Con el contenedor real de Microsoft en el PC del autor (Windows 11 Home, compilación 26300), en carpetas temporales: archivos, otros caminos a la carpeta cerrada, `localhost`, lo que queda en marcha y una terminal de `muse-session`. No con carpetas personales, apps excluidas ni servidores MCP reales, ni con npm o pip instalando, ni en otro Windows. |
 | Ocultar las claves | Un comando y un comando de administrador reales no ven una clave de prueba. No con herramientas reales que usen las suyas. |
 | Sello de las rutinas | En una copia de la app con el cifrado real de Windows: una rutina metida por fuera no salió a su hora. |
 | El motor que no arranca | Con tres motores de mentira (uno que falla, uno que dice que hay otra copia, uno que se cierra sin decir nada). No con un fallo real en otro PC. |

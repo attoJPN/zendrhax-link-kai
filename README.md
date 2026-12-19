@@ -229,6 +229,39 @@ settings:
 
 Turning it off, or uninstalling the app, removes the marks.
 
+**Strict level** (same tab, off by default; it only counts with isolated mode
+on): what Muse launches also runs inside a Windows 11 container (Microsoft
+Execution Containers, by Microsoft). Normal isolated mode lets a command read
+almost the whole PC except what is closed; the container only lets it read
+what is named. With it:
+
+- A command only reads your Projects, their tools (the PATH folders), Windows
+  and installed programs. The rest of your profile and drives gets "Access is
+  denied" without you having to close it.
+- The folders where excluded apps are installed are refused too.
+- `localhost` and your home network are closed to commands; the internet
+  stays open, and `curl` works again.
+- It puts no marks on your folders: the list travels with each command.
+
+What changes and what it does **not** close:
+
+- A command can still take a picture of the screen, and Muse's mouse and
+  keyboard are unchanged.
+- A server Muse starts (a site on `localhost`) cannot be opened from your
+  browser.
+- What a command leaves running is closed when it ends, except Muse's
+  terminals.
+- git uses a copy of your `.gitconfig` and npm does not read your `.npmrc`. A
+  tool installed in your profile and outside the PATH does not start.
+- Programs installed from the Microsoft Store (winget, the Store's Python)
+  may not start inside. If your PowerShell 7 comes from the Store, Muse's
+  terminals use the PowerShell that ships with Windows (5.1).
+- It needs Windows 11 24H2 or later, fully updated. If that is missing,
+  normal isolated mode stays and the app says so.
+- The container is Microsoft's and sends Microsoft diagnostic data about each
+  run (when it starts and ends, and whether it fails). That cannot be turned
+  off; if you do not want it, leave the strict level off.
+
 For direct actions you can authorize up to ten operations of the same kind
 in the same window for three minutes. Activating a button or ticking a box
 covers only that same control; selecting, expanding or collapsing covers any

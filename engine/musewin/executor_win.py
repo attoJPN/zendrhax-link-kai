@@ -42,7 +42,7 @@ from pathlib import Path
 
 from musegadget import __version__, config, fileops
 from musewin import screen_actions
-from musewin import clipboard, isolation, pc_controls, secret_env, window_arrange
+from musewin import clipboard, container, isolation, pc_controls, secret_env, window_arrange
 from musewin import desktop_input, elevated, file_backup, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
@@ -458,6 +458,8 @@ class WindowsExecutor(base.Executor):
         self.outputs = None
         # Lo pone el servicio: las herramientas de los servidores MCP del dueño (``mcp_servers.Hub``).
         self.mcp = None
+        # Con el nivel estricto del modo aislado, las terminales de muse-session las arranca el motor (``container``).
+        self.hosts = container.Hosts(sessions_dir, lambda: self._child_options(True))
 
     def specs(self, *, node_id: str = "", display_name: str = "", version: str = __version__,
               model_id: str = DEFAULT_MODEL_ID, model_name: str = DEFAULT_MODEL_NAME,
@@ -669,7 +671,7 @@ class WindowsExecutor(base.Executor):
         env["MUSEWIN_WATCH_SCREEN"] = "on" if self.may_send_screen is not None and self.may_send_screen() else "off"
         env["MUSEWIN_WATCH"] = "off" if self.may_notify is not None and not self.may_notify() else "on"
         if isolated:        # lo temporal y las cachés, donde un proceso aislado puede escribir
-            env = isolation.environment(env)
+            env = container.environment(env)
         return {
             "env": env,
             "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,
@@ -689,11 +691,14 @@ class WindowsExecutor(base.Executor):
         if isolated and not isolation.wait_ready():
             log.info("system.run not started: the isolated mode is still closing folders")
             return error(isolation.NOT_READY)
+        if isolated and container.active():
+            self.hosts.ensure()     # por si el comando pide una terminal: dentro del contenedor no puede arrancarla
         log.info("system.run as %s (timeout %ss)", self.account.name, timeout_s)
         started = time.monotonic()
         streams = (long_output.Spool(self.outputs, "stdout"), long_output.Spool(self.outputs, "stderr"))
         try:
-            # Con el modo aislado, el comando y todo lo que arranque nacen con el nivel Bajo de Windows.
+            # Con el modo aislado, el comando y todo lo que arranque nacen con el nivel Bajo de Windows, o dentro
+            # de un contenedor de Microsoft si el dueño pidió el nivel estricto (``container``).
             _stdout, _stderr, exit_code, timed_out = self._run_child(
                 [self.shell, *_SHELL_FLAGS, _PRELUDE + command], cwd, timeout_s, sinks=streams,
                 isolated=isolated)
@@ -1327,7 +1332,7 @@ class WindowsExecutor(base.Executor):
         """
         self._turn.cut = False
         proc = subprocess.Popen(
-            isolation.wrap(argv) if isolated else argv, cwd=cwd,
+            container.wrap(argv) if isolated else argv, cwd=cwd,
             stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
             **self._child_options(isolated),

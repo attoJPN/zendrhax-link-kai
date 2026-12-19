@@ -34,7 +34,7 @@ from musegadget.muse_turn import Reply, _bare_message_id, _update_reply
 from musegadget.service import Service
 
 from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects, writing_from
-from musewin import approvals, exclusions, folder_lock, isolation, local_paths, screen_text, secret_env, vaults, write_view
+from musewin import approvals, container, exclusions, folder_lock, isolation, local_paths, screen_text, secret_env, vaults, write_view
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -599,7 +599,7 @@ class WindowsService(Service):
             app_version=self.app_update.installed if self.app_update is not None else "",
             app_update=self.app_update.available if self.app_update is not None else "",
             projects=self.projects,
-            isolated=(isolation.topic(self.projects.listing() if self.projects is not None else [])
+            isolated=(container.topic(self.projects.listing() if self.projects is not None else [])
                       if isolation.enabled() else ""),
             secrets=secret_env.on(),
             paused=self.pause is not None and self.pause.active,
@@ -1140,12 +1140,13 @@ def run(app: bool = False) -> int:
     folder_lock.current = permissions.as_dict       # las carpetas que el dueño le cerró a Muse
     isolation.current = permissions.as_dict         # y si sus comandos van aislados
     def launch_server(argv: list, env: dict) -> tuple[list, dict]:
-        """Con el modo aislado, el servidor nace aislado, y solo cuando las carpetas ya están cerradas."""
+        """Con el modo aislado, el servidor nace aislado, y solo cuando las carpetas ya están cerradas. Con el
+        nivel estricto va en un contenedor que sí llega a ``localhost``: así habla con el programa del dueño."""
         if not isolation.enabled():
             return argv, env
         if not isolation.wait_ready():
             raise mcp_servers.McpError(isolation.NOT_READY)
-        return isolation.wrap(argv), isolation.environment(env)
+        return container.wrap(argv, loopback=True), container.environment(env)
 
     mcp_servers.launch = launch_server
     desktop_input.vault_page = screen_text.vault_page       # las páginas de contraseñas de los navegadores
@@ -1176,6 +1177,7 @@ def run(app: bool = False) -> int:
     update = app_update.AppUpdate(config.state_dir().parent / "app-update.json", platform.node() or "PC",
                                   language=spoken)
     listed = projects.Projects(config.state_dir().parent / "projects.json")
+    container.projects = listed.listing             # lo que un contenedor puede leer y escribir sale de ellos
     # Los servidores MCP que añade el dueño (mcp_servers.py): sus herramientas son comandos de Muse.
     mcp_list = mcp_servers.Servers(config.state_dir().parent / "mcp-servers.json")
     hub = mcp_servers.Hub(mcp_list, permissions.mode, __version__)
@@ -1305,14 +1307,16 @@ def run(app: bool = False) -> int:
                     if switched and isolation.enabled(saved):
                         sessions.stop_open(sessions_dir())
                         link.send({"event": "sessions", "sessions": sessions.listing(sessions_dir())})
-                    link.send({**isolation.status(saved), "busy": True})
+                    if switched and saved.get(container.KEY) == container.ON:
+                        container.probe(fresh=True)     # si este Windows tiene el contenedor, preguntado de nuevo
+                    link.send({**isolation.status(saved), **container.status(saved), "busy": True})
                     try:
                         # Los permisos y los proyectos se leen ya dentro del turno: manda siempre lo último.
-                        link.send(isolation.settle(lambda: (permissions.as_dict(), listed.listing()),
-                                                   own_files.data_folder()))
+                        link.send({**isolation.settle(lambda: (permissions.as_dict(), listed.listing()),
+                                                      own_files.data_folder()), **container.status()})
                     except Exception:
                         log.exception("isolation: the marks could not be gone over")
-                        link.send(isolation.status())
+                        link.send({**isolation.status(), **container.status()})
                     if switched:
                         # Los servidores MCP se vuelven a lanzar con las marcas ya puestas (o ya quitadas).
                         for item in hub.servers.items():
@@ -1363,9 +1367,9 @@ def run(app: bool = False) -> int:
                     if message.get("command") == pause.TERMINALS:
                         close_terminals()       # encenderlo ya en pausa las cierra ahora
                     if took and (
-                            wanted in (isolation.KEY, folder_lock.PERSONAL, vaults.SWITCH)
+                            wanted in (isolation.KEY, container.KEY, folder_lock.PERSONAL, vaults.SWITCH)
                             or wanted.startswith((folder_lock.PREFIX, modes.BLOCK_PREFIX))):
-                        seal(switched=wanted == isolation.KEY)
+                        seal(switched=wanted in (isolation.KEY, container.KEY))
                     if took and wanted == secret_env.SWITCH:
                         hide_keys()
                 elif message.get("op") == "set_profile":

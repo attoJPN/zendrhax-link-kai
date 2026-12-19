@@ -119,8 +119,12 @@ Step 'Copiando el motor'
 # La biblioteca Opus de la videollamada (la mascota hablando en directo): se baja fijada por su huella y va con el motor.
 & (Join-Path $venv 'Scripts\python.exe') -X utf8 (Join-Path $root 'tools\get_opus.py')
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo poner la biblioteca Opus (tools\get_opus.py).' }
+# El ejecutor de contenedores de Microsoft (el nivel estricto del modo aislado): también fijado por su huella.
+& (Join-Path $venv 'Scripts\python.exe') -X utf8 (Join-Path $root 'tools\get_mxc.py')
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo poner el ejecutor de contenedores de Microsoft (tools\get_mxc.py).' }
 Copy-Tree (Join-Path $root 'engine\musewin') (Join-Path $stage 'engine\musewin') -skipDirs '__pycache__' -skipFiles '*.pyc'
 if (-not (Test-Path (Join-Path $stage 'engine\musewin\bin\opus.dll'))) { throw 'El instalador se quedaría sin la biblioteca Opus.' }
+if (-not (Test-Path (Join-Path $stage 'engine\musewin\bin\wxc-exec.exe'))) { throw 'El instalador se quedaría sin el ejecutor de contenedores de Microsoft.' }
 Copy-Tree (Join-Path $root 'engine\tools') (Join-Path $stage 'engine\tools') -skipDirs '__pycache__' -skipFiles '*.pyc'
 # De docs/ solo va la guía que la app muestra; la documentación técnica se queda en el repositorio.
 Copy-Tree (Join-Path $root 'docs') (Join-Path $stage 'docs') -skipFiles '*.md'

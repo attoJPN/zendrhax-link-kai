@@ -426,8 +426,12 @@ public sealed class PairAgain
 /// <summary>El modo aislado: encendido, poniendo marcas, y las carpetas que Windows cerró, abrió o no aceptó.</summary>
 /// <param name="Left">Las que siguen marcadas porque Windows no dejó quitarles la marca: se reintenta.</param>
 /// <param name="Wide">Los proyectos cerrados demasiado amplios para cerrarlos con Windows.</param>
+/// <param name="Strict">El dueño pidió el nivel estricto: los comandos, dentro de un contenedor de Microsoft.</param>
+/// <param name="StrictOk">Este Windows tiene ese contenedor; si no, sigue el modo aislado normal.</param>
+/// <param name="StrictWhy">Por qué no lo tiene: «missing» (falta el ejecutor) o «windows» (este Windows no lo trae).</param>
 public sealed record IsolationState(bool On, bool Busy, IReadOnlyList<string> Closed, IReadOnlyList<string> Open,
-    IReadOnlyList<string> Failed, IReadOnlyList<string> Barred, IReadOnlyList<string> Left, IReadOnlyList<string> Wide);
+    IReadOnlyList<string> Failed, IReadOnlyList<string> Barred, IReadOnlyList<string> Left, IReadOnlyList<string> Wide,
+    bool Strict = false, bool StrictOk = false, string StrictWhy = "");
 
 public sealed class McpServer
 {
@@ -1448,7 +1452,8 @@ public sealed class EngineClient
                 case "isolation":
                     Isolation = new IsolationState(Flag(message, "on"), Flag(message, "busy"), TextList(message, "closed"),
                         TextList(message, "open"), TextList(message, "failed"), TextList(message, "barred"),
-                        TextList(message, "left"), TextList(message, "wide"));
+                        TextList(message, "left"), TextList(message, "wide"),
+                        Flag(message, "strict"), Flag(message, "strict_ok"), ActivityEntry.Text(message, "strict_why"));
                     IsolationChanged?.Invoke();
                     break;
                 case "awake":

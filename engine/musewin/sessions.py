@@ -240,6 +240,91 @@ def _pid_alive(pid: object) -> bool:
         kernel32.CloseHandle(handle)
 
 
+# Dentro de un contenedor (el nivel estricto del modo aislado, ``container.py``) un proceso no ve los de otro
+# contenedor ni el del motor, así que «sigue vivo» no se pregunta por su número de proceso: quien vive tiene tomado
+# un candado sobre un archivo, y Windows lo suelta solo cuando el proceso termina.
+ALIVE = "alive.lock"            # el del anfitrión de una sesión, en su carpeta
+ENGINE_LOCK = "engine.lock"     # el del motor, en la carpeta de las sesiones
+KILL = "kill.request"           # «mata tú esta sesión»: se lo pide al motor quien no puede verla
+_held: list[int] = []           # los que tiene este proceso, hasta que termine
+_LOCK_AT = 1 << 30              # el byte que se toma: lejos del principio, para que el archivo (vacío) se pueda leer
+
+
+def _hold(path: Path) -> int | None:
+    """Toma el candado de ``path`` y lo conserva mientras este proceso viva (o hasta ``_release``). None si no pudo."""
+    import msvcrt
+    for _ in range(40):
+        try:
+            handle = os.open(path, os.O_RDWR | os.O_CREAT)
+        except OSError:
+            return None
+        try:
+            os.lseek(handle, _LOCK_AT, os.SEEK_SET)
+            msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+        except OSError:                 # alguien lo está mirando justo ahora
+            os.close(handle)
+            time.sleep(0.05)
+            continue
+        _held.append(handle)
+        return handle
+    return None
+
+
+def _release(handle: int | None) -> None:
+    """Suelta un candado tomado con ``_hold``."""
+    if handle in _held:
+        _held.remove(handle)
+        with contextlib.suppress(OSError):
+            os.close(handle)
+
+
+def _lock_held(path: Path) -> bool | None:
+    """Si otro proceso tiene tomado el candado de ``path``. None si no hay tal archivo o no se deja abrir."""
+    import msvcrt
+    try:
+        handle = os.open(path, os.O_RDWR)
+    except OSError:
+        return None
+    try:
+        try:
+            os.lseek(handle, _LOCK_AT, os.SEEK_SET)
+            msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return True
+        os.lseek(handle, _LOCK_AT, os.SEEK_SET)
+        msvcrt.locking(handle, msvcrt.LK_UNLCK, 1)
+        return False
+    finally:
+        os.close(handle)
+
+
+def _host_alive(directory: Path, pid: object) -> bool:
+    """Si el anfitrión de una sesión sigue en marcha: por su candado y, si no lo hay, por su proceso."""
+    held = _lock_held(directory / ALIVE)
+    return _pid_alive(pid) if held is None else held
+
+
+def _engine_gone(env: dict, directory: Path):
+    """Una función que dice si el motor ya no está: la app se cerró y no queda nada de Muse en marcha."""
+    if env.get("MUSEWIN_CONTAINED") == "1":
+        lock = directory.parent / ENGINE_LOCK
+        return lambda: _lock_held(lock) is False
+    pid = env.get("MUSEWIN_ENGINE_PID", "")
+    engine = _open_process(int(pid)) if pid.isdigit() else None
+    return lambda: bool(engine) and not _handle_alive(engine)
+
+
+def _shell(meta: dict, env: dict) -> str:
+    """El intérprete de la sesión. Dentro de un contenedor, uno instalado desde la Tienda de Microsoft no arranca
+    desde otro programa (se probó: «The file cannot be accessed by the system»), así que ahí se usa el PowerShell
+    que trae Windows."""
+    shell = meta.get("shell") or env.get("MUSEWIN_SHELL") or "powershell.exe"
+    if env.get("MUSEWIN_CONTAINED") == "1" and "\\windowsapps\\" in shell.lower():
+        return os.path.join(env.get("SystemRoot") or "C:\\Windows", "System32", "WindowsPowerShell", "v1.0",
+                            "powershell.exe")
+    return shell
+
+
 def _taskkill() -> str:
     """El de Windows, por su carpeta, no el primero del PATH. (Este archivo corre solo: no importa ``elevated``.)"""
     room = ctypes.create_unicode_buffer(260)
@@ -276,7 +361,7 @@ def _host_tty(directory: Path, meta: dict, env: dict) -> int:
     """El anfitrión de una terminal: mantiene la pseudoconsola y publica su pantalla."""
     terminal = _terminal()
     cols, rows = meta["tty"]
-    shell = meta.get("shell") or env.get("MUSEWIN_SHELL") or "powershell.exe"
+    shell = _shell(meta, env)
     lock = threading.Lock()
     gone: list[str] = []                    # líneas que salieron por arriba y aún no están en el registro
     screen = terminal.Screen(cols, rows, gone.append)
@@ -322,8 +407,7 @@ def _host_tty(directory: Path, meta: dict, env: dict) -> int:
     reader.start()
     publish()
     _update_meta(directory, state="running", pid=os.getpid(), child_pid=pty.pid)
-    engine_pid = env.get("MUSEWIN_ENGINE_PID", "")
-    engine = _open_process(int(engine_pid)) if engine_pid.isdigit() else None
+    engine_gone = _engine_gone(env, directory)
     position, stopped, code = 0, False, None
     while (code := pty.exit_code()) is None:
         position, messages = _new_inputs(directory, position)
@@ -339,7 +423,7 @@ def _host_tty(directory: Path, meta: dict, env: dict) -> int:
                 pty.resize(new_cols, new_rows)
                 _update_meta(directory, tty=[new_cols, new_rows])
                 dirty.set()
-        if engine and not _handle_alive(engine):
+        if engine_gone():
             stopped = True
         if stopped:
             _kill_tree(pty.pid)
@@ -361,9 +445,10 @@ def host(directory: Path) -> int:
     meta = _read_json(directory / "meta.json") or {}
     env = dict(os.environ)
     env["MUSEWIN_SESSION_DIR"] = str(directory)
+    _hold(directory / ALIVE)            # mientras este proceso viva, la sesión está abierta
     if meta.get("tty"):
         return _host_tty(directory, meta, env)
-    shell = meta.get("shell") or env.get("MUSEWIN_SHELL") or "powershell.exe"
+    shell = _shell(meta, env)
     # La consola oculta de la sesión nace con la página de códigos antigua, y
     # PowerShell fija con ella cómo lee su entrada: se cambia a UTF-8 antes de
     # que arranque, o una respuesta con acentos llegaría rota.
@@ -408,8 +493,7 @@ def host(directory: Path) -> int:
     outbox.put(_BOOT.encode("utf-8"))
     _update_meta(directory, state="running", pid=os.getpid(), child_pid=child.pid)
 
-    engine_pid = env.get("MUSEWIN_ENGINE_PID", "")
-    engine = _open_process(int(engine_pid)) if engine_pid.isdigit() else None
+    engine_gone = _engine_gone(env, directory)
     position, stopped = 0, False
     while child.poll() is None:
         position, messages = _new_inputs(directory, position)
@@ -421,7 +505,7 @@ def host(directory: Path) -> int:
                 outbox.put((line + "\n").encode("utf-8"))
             elif isinstance(message.get("raw"), str):
                 outbox.put((message["raw"] + "\n").encode("utf-8"))
-        if engine and not _handle_alive(engine):
+        if engine_gone():
             stopped = True              # la app se cerró: no queda nada de Muse en marcha
         if stopped:
             _kill_tree(child.pid)
@@ -476,7 +560,7 @@ class State:
         self.pending = _read_json(directory / "pending.json")
         self.result: tuple[bool, str] | None = None     # del último comando: fue bien, código
         state = self.meta.get("state")
-        if state == "running" and not _pid_alive(self.meta.get("pid")):
+        if state == "running" and not _host_alive(directory, self.meta.get("pid")):
             # El anfitrión murió sin despedirse.
             self.meta = _update_meta(directory, state="closed", exit_code=None, ended=time.time())
             state = "closed"
@@ -637,6 +721,12 @@ def _stop(state: State) -> None:
         if State(state.directory).open:
             _kill_tree(state.meta.get("child_pid"))
             _kill_tree(state.meta.get("pid"))
+            if state.meta.get("contained"):     # está en otro contenedor y desde este no se ve: la mata el motor
+                with contextlib.suppress(OSError):
+                    (state.directory / KILL).write_bytes(b"")
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline and _lock_held(state.directory / ALIVE):
+                    time.sleep(POLL_S)
     _forget(state.directory)
 
 
@@ -664,14 +754,19 @@ def _open(root: Path, name: str | None, cwd: str | None, prefix: str,
         raise Problem(f"the folder {folder} does not exist")
     directory = root / name
     directory.mkdir()
+    # Dentro de un contenedor, lo que este comando arranque muere con él: el anfitrión lo arranca el motor, que ve
+    # la carpeta con ``contained`` (``container.Hosts``).
+    contained = os.environ.get("MUSEWIN_CONTAINED") == "1"
     _write_json(directory / "meta.json", {
         "state": "starting", "cwd": folder, "created": time.time(),
         "shell": os.environ.get("MUSEWIN_SHELL") or "", "tty": list(tty) if tty else None,
+        "contained": contained,
     })
-    subprocess.Popen(
-        [sys.executable, "-I", os.path.abspath(__file__), "host", str(directory)],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        cwd=str(directory), creationflags=_host_flags())
+    if not contained:
+        subprocess.Popen(
+            [sys.executable, "-I", os.path.abspath(__file__), "host", str(directory)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            cwd=str(directory), creationflags=_host_flags())
     deadline = time.monotonic() + START_TIMEOUT_S
     while time.monotonic() < deadline:
         meta = _read_json(directory / "meta.json") or {}

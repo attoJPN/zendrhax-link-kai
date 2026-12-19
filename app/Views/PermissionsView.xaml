@@ -324,6 +324,16 @@
                                          Description="Ejecutar aislado todo lo que Muse lanza en este PC. Al encenderlo se cierran las terminales que Muse tuviera abiertas y sus servidores MCP arrancan de nuevo."
                                          Glyph="&#xE72E;"
                                          Header="Modo aislado" />
+                <controls:PermissionCard x:Name="ContainerCard"
+                                         CanAsk="False"
+                                         Command="lock.container"
+                                         Description="Con el modo aislado encendido, lo que Muse lanza va además dentro de un contenedor de Windows 11 (Microsoft Execution Containers). Solo lee tus Proyectos, sus herramientas, Windows y los programas instalados, no el resto de tus carpetas; no llega a localhost ni a la red de casa; y Windows le niega también las carpetas donde están instaladas las apps excluidas. Viene apagado. Al cambiarlo se cierran las terminales de Muse y sus servidores MCP arrancan de nuevo."
+                                         Glyph="&#xEA18;"
+                                         Header="Nivel estricto: contenedor de Microsoft" />
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Text="Lo que cambia con el nivel estricto: un servidor que Muse arranque (una web en localhost) no se ve desde tu navegador; lo que un comando deja en marcha se cierra al acabar, salvo las terminales de Muse; git usa una copia de tu .gitconfig y npm no lee tu .npmrc; los programas instalados desde la Tienda de Microsoft pueden no arrancar dentro. No cierra la foto de pantalla hecha por un comando, ni el ratón y el teclado de Muse. Necesita Windows 11 24H2 o posterior con las actualizaciones al día: si falta, sigue el modo aislado normal y aquí se avisa. El contenedor es de Microsoft y envía a Microsoft datos de diagnóstico de cada ejecución (cuándo empieza y acaba, y si falla); eso no se puede apagar."
+                           TextWrapping="Wrap" />
                 <InfoBar x:Name="IsolationBar"
                          IsClosable="False"
                          IsOpen="False"
