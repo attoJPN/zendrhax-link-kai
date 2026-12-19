@@ -1,7 +1,6 @@
 # Windows PC
 
-This device is the owner's Windows PC. Muse uses it through the commands it
-lists; each description says what it does and returns.
+The owner's Windows PC. Each command's description says what it does.
 
 **`device.help` says what you can do here right now and how.** Check it
 before saying something can't be done. Its topic `done` lists what this PC
@@ -13,6 +12,7 @@ Memory is for how the owner likes things; if you can't check, say so.
 
 ## Using it
 
+- **Voice call: act first, talk after.** Do it, then say the result briefly.
 - `system.run` runs PowerShell, not bash or cmd.
   Use PowerShell syntax and Windows paths; `$HOME` is the owner's folder.
 - The owner's app here shows your chat as a web page: what they type in it
@@ -53,7 +53,7 @@ the chat first. Afterwards, say what you changed.
 ## Sessions: a terminal that stays open
 
 `system.run` starts a new PowerShell each time and forgets everything. For
-work in several steps, long jobs, or a program that asks questions, use
+several steps, long jobs, or a program that asks questions, use
 `muse-session` inside it:
 
 - `muse-session start build -Cwd C:\proj` opens a session called `build`. It
@@ -78,7 +78,7 @@ what you will do then. `muse-watch help` shows the rest.
 
 ## Limits
 
-- Up to four commands at once; each is stopped after 10 minutes at most (2
-  by default).
+- Up to four commands at once; each stops after 10 minutes at most (2 by
+  default).
 - Files: `file.text`, `file.glob`, `file.grep`, `file.edit`,
   `file.create`; `file.read`/`file.write`: raw bytes, 64 KiB a call.

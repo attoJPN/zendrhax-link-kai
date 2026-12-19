@@ -148,6 +148,16 @@ class Step:
     gone: bool = False              # ``wait_for``: se espera a que deje de estar
 
 
+def shape(raw: object) -> str:
+    """La forma de unos pasos para el registro: qué hace cada uno y qué campos trae, sin ningún valor."""
+    if not isinstance(raw, list):
+        return type(raw).__name__
+    return ", ".join(
+        f"{str(item.get('do'))[:20] if isinstance(item.get('do'), str) else '?'}"
+        f"[{','.join(sorted(str(key)[:12] for key in item if key != 'do')[:8])}]" if isinstance(item, dict)
+        else type(item).__name__ for item in raw[:MAX_STEPS + 1])
+
+
 def flows(steps: list[Step]) -> bool:
     """Si algún paso espera a algo o lo busca por su nombre: entonces los lleva ``screen_flow``."""
     return any(step.do == WAIT_FOR or step.name for step in steps)

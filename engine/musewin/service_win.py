@@ -425,6 +425,9 @@ class WindowsService(Service):
         problem = objection(name, params) if objection is not None else None
         if problem:      # una petición mal hecha no llega a preguntarse ni se anota como negada
             log.info("%s not run: the request is not valid", name)
+            if name == "screen.input" and isinstance(params, dict):
+                # Para saber en qué se equivoca Muse con los pasos, sin anotar nada de lo que escribe o señala.
+                log.info("screen.input: the steps were %s", desktop_input.shape(params.get("steps")))
             return error(problem)
         if name == file_backup.RESTORE and backups is not None:
             params = backups.resolved(params)   # el dueño ve qué archivo es, no un identificador

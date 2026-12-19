@@ -999,7 +999,9 @@ class WindowsExecutor(base.Executor):
             return error(f"{exc}. Do not go on by yourself: ask the owner what they want.")
         except desktop_input.InputError as exc:
             return error(str(exc))
-        log.info("screen.input: %d steps done", done["done"])
+        log.info("screen.input: %d steps done (%d waited for something, %d pointed by name)", done["done"],
+                 sum(step.do == desktop_input.WAIT_FOR for step in steps),
+                 sum(bool(step.name) and step.do != desktop_input.WAIT_FOR for step in steps))
         if self.may_read_screen is None or not self.may_read_screen():
             return ok({**done, "note": _NO_VIEW})
         plain = dict(done)      # lo hecho, sin nada de la pantalla: lo que sale si el permiso se retira por el camino

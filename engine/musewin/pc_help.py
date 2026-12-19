@@ -310,6 +310,9 @@ Seeing and using the screen.
 - A minimized window: if you may use `screen.input` without asking, `screen.read` and
   `screen.capture` restore it for you. Otherwise restore it yourself with `screen.input`, that
   `window` and one `wait` step.
+- On a voice call, do not announce what you are about to do: each announcement is a spoken turn the owner
+  waits through before anything happens. Do it first, then say the result in a few words. Speak before
+  acting only when you need them to decide something.
 - Something is loading: end with one `wait` of 3 to 5 seconds. It ends sooner by itself once the window has
   changed and stayed still, and the result brings the new reading: do not read again in between.
 - A sequence you can predict (a save dialog, an installer, a form): send it whole in one `screen.input`, so
