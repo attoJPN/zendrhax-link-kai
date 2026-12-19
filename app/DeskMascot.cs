@@ -27,8 +27,7 @@ internal sealed class DeskMascot : IDisposable
     private double _frameMs = 100;
     private IntPtr _window;
     private int _frame, _left, _top;
-    private bool _wanted, _dragging, _moved, _once, _news, _onBadge;
-    private MicSign _mic;
+    private bool _wanted, _dragging, _moved, _once, _news;
     private long _clickedAt = long.MinValue / 2;
     private Win32.POINT _grabbed;
     private (int Left, int Top) _before;
@@ -52,9 +51,6 @@ internal sealed class DeskMascot : IDisposable
 
     /// <summary>Apareció o se fue.</summary>
     public event Action? Changed;
-
-    /// <summary>Un clic en la insignia del micrófono: silenciarlo o devolverlo.</summary>
-    public event Action? MicClicked;
 
     /// <param name="hiddenFromCaptures">Falso solo en las pruebas, para poder fotografiarla.</param>
     public DeskMascot(DispatcherQueue ui, bool hiddenFromCaptures = true)
@@ -83,23 +79,6 @@ internal sealed class DeskMascot : IDisposable
             if (_news != value)
             {
                 _news = value;
-                if (Visible)
-                {
-                    Draw();
-                }
-            }
-        }
-    }
-
-    /// <summary>Hay una llamada o «Solo actuar»: un aro y la insignia del micrófono, del color de lo que pasa con él.</summary>
-    public MicSign Mic
-    {
-        get => _mic;
-        set
-        {
-            if (_mic != value)
-            {
-                _mic = value;
                 if (Visible)
                 {
                     Draw();
@@ -271,8 +250,7 @@ internal sealed class DeskMascot : IDisposable
     private void Draw()
     {
         var frame = _live ?? _frames[Math.Min(_frame, _frames.Length - 1)];
-        var pixels = _news ? CursorArt.Dotted(frame) : frame.Pixels;
-        Overlay.Paint(_window, _left, _top, Width, Height, MicArt.Badged(pixels, Width, Height, _mic));
+        Overlay.Paint(_window, _left, _top, Width, Height, _news ? CursorArt.Dotted(frame) : frame.Pixels);
     }
 
     /// <summary>Entera dentro de alguna pantalla: la de antes puede no estar ya.</summary>
@@ -302,9 +280,6 @@ internal sealed class DeskMascot : IDisposable
             case ButtonDown:
                 Win32.GetCursorPos(out _grabbed);
                 (_before, _dragging, _moved) = ((_left, _top), true, false);
-                // Dónde cayó, dentro de la ventana: las dos mitades del parámetro, con su signo.
-                _onBadge = _mic != MicSign.None && MicArt.OnBadge(Width, Height,
-                    (short)(lParam.ToInt64() & 0xFFFF), (short)(lParam.ToInt64() >> 16 & 0xFFFF));
                 SetCapture(window);
                 return IntPtr.Zero;
             case MouseMove when _dragging:
@@ -325,11 +300,6 @@ internal sealed class DeskMascot : IDisposable
                 if (_moved)
                 {
                     Drop(window);
-                }
-                else if (_onBadge && _mic != MicSign.None)
-                {
-                    _clickedAt = long.MinValue / 2;
-                    _ui.TryEnqueue(() => MicClicked?.Invoke());
                 }
                 else
                 {

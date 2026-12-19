@@ -20,8 +20,8 @@ public enum MicSign
 }
 
 /// <summary>
-/// La señal de que el micrófono está abierto: un aro y una insignia sobre la mascota y, si la mascota no está a la
-/// vista, una pastilla junto al reloj. Solo dibuja, punto a punto (ARGB con el color ya multiplicado por su opacidad);
+/// La señal de que el micrófono está abierto: una insignia suelta pegada a la mascota por fuera (nada se pinta encima
+/// de ella: ni la figura ni sus animaciones se tapan) y, si la mascota no está a la vista, una pastilla junto al reloj. Solo dibuja, punto a punto (ARGB con el color ya multiplicado por su opacidad);
 /// no sabe nada de ventanas.
 /// </summary>
 public static class MicArt
@@ -47,43 +47,30 @@ public static class MicArt
         _ => 0x6E6E6E,
     };
 
-    /// <summary>Dónde va la insignia en un cuadro de ese tamaño: abajo a la derecha, entera dentro.</summary>
-    public static (double X, double Y, double Radius) Badge(int width, int height)
+    /// <summary>Lo que mide la insignia suelta junto a una mascota de ese lado.</summary>
+    public static int DotSize(int side) => (int)Math.Clamp(side * 0.2, 22, 44);
+
+    /// <summary>La insignia suelta: un círculo del color de la señal, con su borde blanco y su dibujo.</summary>
+    public static Sprite Dot(int size, MicSign sign)
     {
-        var radius = Math.Max(8, Math.Min(width, height) * 0.16);
-        var rim = radius * 1.18;
-        return (width - rim - 1, height - rim - 1, radius);
+        var pixels = new int[size * size];
+        Disc(pixels, size, size, size / 2.0, size / 2.0, size / 2.0 / 1.18 - 0.5, sign, rim: true);
+        return new Sprite(size, size, pixels);
     }
 
-    /// <summary>Si ese punto del cuadro cae en la insignia (con su borde): ahí un clic silencia o devuelve el micrófono.</summary>
-    public static bool OnBadge(int width, int height, int x, int y)
+    /// <summary>Dónde va la insignia: FUERA de la mascota, para no taparle nada, pegada a su esquina de abajo a la
+    /// derecha; a la izquierda si ahí no cabe en su pantalla.</summary>
+    public static (int Left, int Top) Beside(Box mascot, int size, Box[] screens)
     {
-        var (middleX, middleY, radius) = Badge(width, height);
-        return Math.Sqrt(Math.Pow(x + 0.5 - middleX, 2) + Math.Pow(y + 0.5 - middleY, 2)) <= radius * 1.18 + 1;
-    }
-
-    /// <summary>El mismo cuadro con un aro alrededor y la insignia del micrófono abajo a la derecha.</summary>
-    public static int[] Badged(int[] from, int width, int height, MicSign sign)
-    {
-        if (sign == MicSign.None || width <= 0 || height <= 0)
+        int x = mascot.Left + mascot.Width / 2, y = mascot.Top + mascot.Height / 2;
+        var screen = screens.FirstOrDefault(one => x >= one.Left && x < one.Right && y >= one.Top && y < one.Bottom,
+            screens.Length > 0 ? screens[0] : mascot);
+        var left = mascot.Right + 2;
+        if (left + size > screen.Right)
         {
-            return from;
+            left = mascot.Left - size - 2;
         }
-        var pixels = (int[])from.Clone();
-        var color = Color(sign);
-        double side = Math.Min(width, height), thick = Math.Max(2, side * 0.035);
-        double ring = side / 2 - thick / 2 - 0.5;
-        var (middleX, middleY, radius) = Badge(width, height);
-        for (var y = 0; y < height; y++)
-        {
-            for (var x = 0; x < width; x++)
-            {
-                var far = Math.Sqrt(Math.Pow(x + 0.5 - width / 2.0, 2) + Math.Pow(y + 0.5 - height / 2.0, 2));
-                Cover(ref pixels[y * width + x], color, Math.Clamp(thick / 2 - Math.Abs(far - ring) + 0.5, 0, 1));
-            }
-        }
-        Disc(pixels, width, height, middleX, middleY, radius, sign, rim: true);
-        return pixels;
+        return (left, mascot.Bottom - size);
     }
 
     /// <summary>Lo que mide la pastilla con ese texto.</summary>

@@ -984,19 +984,23 @@ encendida.
   encendido. Si no puede abrirlo (sin conexión), saca el chat rápido, que dice
   por qué. El texto del icono de la bandeja dice que el micrófono está abierto
   durante cualquier llamada.
-- **La señal del micrófono (`MicArt.cs`, `MicPill.cs`, `DeskMascot.Mic`).** En
-  cualquier llamada, `App.ShowMic` calcula `MicArt.Of(CallState, CallMicOff)`
-  (abriendo, escucha, trabaja, silenciado) y lo pone en la mascota: un aro y
-  una insignia abajo a la derecha, pintados sobre cada cuadro (también sobre
-  el vídeo en directo). Un clic que cae en la insignia (`MicArt.OnBadge`)
-  manda `call_mute` en vez de abrir el chat rápido. Si la mascota no está a la
-  vista y el chat rápido tampoco, sale `MicPill`: una ventana pequeña abajo a
-  la derecha de la pantalla principal, con la insignia (silenciar), el texto
-  (chat rápido) y una equis (`call_stop`). Ni la insignia ni la pastilla salen
-  en las capturas, como el resto de lo que la app pone encima. Un final con
-  texto (`CallTexts.Ended`: se cerró solo o falló) lo dice el globo de la
-  mascota, o un aviso de Windows, cuando el chat rápido no está a la vista; el
-  globo respeta «No molestar», la señal no.
+- **La señal del micrófono (`MicArt.cs`, `MicPill.cs`).** En cualquier
+  llamada, `App.ShowMic` calcula `MicArt.Of(CallState, CallMicOff)` (abriendo,
+  escucha, trabaja, silenciado) y lo enseña en una ventana propia, `MicPill`,
+  que tiene dos formas. Con la mascota a la vista es una insignia suelta
+  (`MicArt.Dot`, un 20 % del lado de la mascota, entre 22 y 44 puntos) que
+  `MicArt.Beside` coloca FUERA de ella, pegada a su esquina de abajo a la
+  derecha, o a la izquierda si ahí no cabe en su pantalla; la sigue al
+  arrastrarla y un clic manda `call_mute`. Sobre la mascota no se pinta nada:
+  una primera versión con un aro y una insignia encima tapaba la figura y sus
+  animaciones, y se quitó. Si la mascota no está a la vista, es una pastilla
+  abajo a la derecha de la pantalla principal, con la insignia (silenciar),
+  el texto (chat rápido) y una equis (`call_stop`). Con el chat rápido a la
+  vista no sale ninguna de las dos: lo dice su barra. No salen en las
+  capturas, como el resto de lo que la app pone encima. Un final con texto
+  (`CallTexts.Ended`: se cerró solo o falló) lo dice el globo de la mascota, o
+  un aviso de Windows, cuando el chat rápido no está a la vista; el globo
+  respeta «No molestar», la señal no.
 - **Lo que la app sabe.** El evento `call` lleva el estado (`connecting`,
   `listening`, `speaking`, `working`, `ended`), los silencios y, al acabar, el
   motivo o el fallo (`unpaired`, `offline`, `microphone`, `no_audio`,

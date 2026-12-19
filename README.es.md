@@ -134,8 +134,9 @@ rápido.
 - Muse no sabe que no le oyes: sigue diciendo lo que va a hacer. Eso no
   retrasa lo que hace (la orden llega al PC mientras habla), y lo que diga lo
   ves escrito en el chat rápido. Si te pregunta algo, lo lees ahí.
-- **Con el atajo no se abre nada:** queda a la vista solo la mascota, con un
-  aro y una insignia de micrófono. Verde: te escucha. Azul con un rayo: está
+- **Con el atajo no se abre nada:** queda a la vista solo la mascota, con una
+  insignia pequeña de micrófono pegada a ella por fuera, que no le tapa nada
+  y la sigue si la mueves. Verde: te escucha. Azul con un rayo: está
   trabajando. Rojo con el micrófono tachado: lo has silenciado. Un clic en la
   insignia lo silencia o lo devuelve; un clic en la mascota saca el chat
   rápido. La misma insignia sale en las llamadas normales.

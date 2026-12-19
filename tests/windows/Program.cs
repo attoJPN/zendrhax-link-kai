@@ -595,17 +595,23 @@ Check(new[] { "connecting", "listening", "speaking", "working" }.All(state => Mi
 Check(new[] { MicSign.Opening, MicSign.Listening, MicSign.Working, MicSign.Muted }.Select(MicArt.Color).Distinct().Count() == 4,
     "cada estado del micrófono tiene su color");
 {
-    var micPlain = new int[96 * 96];
-    Check(ReferenceEquals(MicArt.Badged(micPlain, 96, 96, MicSign.None), micPlain), "sin llamada, la mascota se pinta tal cual");
-    var micBadged = MicArt.Badged(micPlain, 96, 96, MicSign.Listening);
-    var (micX, micY, _) = MicArt.Badge(96, 96);
-    Check(micPlain.All(point => point == 0) && (micBadged[(int)micY * 96 + (int)micX] >>> 24) == 255 && micBadged[48 * 96 + 48] == 0,
-        "la insignia se pinta en una copia, abajo a la derecha, sin tapar la cara");
-    Check(MicArt.OnBadge(96, 96, (int)micX, (int)micY) && !MicArt.OnBadge(96, 96, 48, 48) && !MicArt.OnBadge(96, 96, 4, 4),
-        "solo un clic en la insignia toca el micrófono");
-    var micMuted = MicArt.Badged(micPlain, 96, 96, MicSign.Muted);
-    Check(!micBadged.SequenceEqual(micMuted) && !micBadged.SequenceEqual(MicArt.Badged(micPlain, 96, 96, MicSign.Working)),
+    var micDot = MicArt.Dot(34, MicSign.Listening);
+    Check((micDot.Width, micDot.Height) == (34, 34) && micDot.Pixels[17 * 34 + 17] >>> 24 == 255 && micDot.Pixels[0] == 0,
+        "la insignia suelta es un círculo: opaca en el centro, libre en las esquinas");
+    Check(!micDot.Pixels.SequenceEqual(MicArt.Dot(34, MicSign.Muted).Pixels) && !micDot.Pixels.SequenceEqual(MicArt.Dot(34, MicSign.Working).Pixels),
         "silenciado y trabajando no se pintan como escuchando");
+    Check(MicArt.DotSize(60) == 22 && MicArt.DotSize(168) == 33 && MicArt.DotSize(400) == 44, "la insignia crece con la mascota, sin pasarse");
+    var micScreen = new Box(0, 0, 1920, 1040);
+    foreach (var micPet in new[] { new Box(600, 500, 168, 168), new Box(1920 - 168 - 24, 1040 - 168 - 12, 168, 168), new Box(0, 0, 96, 96) })
+    {
+        var micSize = MicArt.DotSize(micPet.Width);
+        var (micLeft, micTop) = MicArt.Beside(micPet, micSize, [micScreen]);
+        Check((micLeft >= micPet.Right || micLeft + micSize <= micPet.Left) && micLeft >= 0 && micLeft + micSize <= micScreen.Right
+            && micTop + micSize == micPet.Bottom, "la insignia va fuera de la mascota, a su altura de abajo y dentro de la pantalla");
+    }
+    Check(MicArt.Beside(new Box(600, 500, 168, 168), 33, [micScreen]).Left == 600 + 168 + 2
+        && MicArt.Beside(new Box(1920 - 168 - 24, 500, 168, 168), 33, [micScreen]).Left == 1920 - 168 - 24 - 33 - 2,
+        "a la derecha si cabe; si no, a la izquierda");
     var micPill = MicArt.Pill((40, 12, new int[40 * 12]), 1, MicSign.Listening, dark: false);
     Check((micPill.Width, micPill.Height) == MicArt.PillSize(40, 1) && micPill.Pixels[micPill.Height / 2 * micPill.Width + micPill.Width / 2] >>> 24 == 255
         && micPill.Pixels[0] == 0, "la pastilla es opaca por dentro y deja libres las esquinas");

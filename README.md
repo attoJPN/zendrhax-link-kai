@@ -137,8 +137,9 @@ button shows up in the quick chat.
   do. That does not delay the action (the command reaches the PC while it
   talks), and whatever it says shows up written in the quick chat. If it asks
   you something, you read it there.
-- **The shortcut opens nothing:** only the mascot stays in view, with a ring
-  and a microphone badge. Green: it is listening. Blue with a bolt: it is
+- **The shortcut opens nothing:** only the mascot stays in view, with a small
+  microphone badge next to it, outside the figure, which covers nothing of
+  it and follows it when you move it. Green: it is listening. Blue with a bolt: it is
   working. Red with a crossed-out microphone: you muted it. A click on the
   badge mutes or unmutes; a click on the mascot brings up the quick chat. The
   same badge shows in ordinary calls.

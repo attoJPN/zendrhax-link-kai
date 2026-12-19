@@ -113,8 +113,8 @@ public partial class App : Application
         _pill.MicClicked += ToggleMic;
         _pill.Closed += _engine.StopCall;
         _pill.Clicked += () => OpenQuickChat(always: true);
-        _mascot.MicClicked += ToggleMic;
         _mascot.Changed += ShowMic;
+        _mascot.Moved += ShowMic;
         _mascot.Finished += () => { _mood.Finished(); DressMascot(); };
         _engine.DoingChanged += () => { _mood.Now(_engine.Doing, DateTimeOffset.Now); DressMascot(); };
         _engine.CallChanged += () => { _mood.Call(_engine.CallState); DressMascot(); ShowMic(); TellCallEnd(); };
@@ -415,15 +415,20 @@ public partial class App : Application
         }
     }
 
-    /// <summary>La señal de que el micrófono está abierto, en una llamada o en «Solo actuar»: en la mascota si está a la
-    /// vista y, si no, en una pastilla junto al reloj. Con el chat rápido delante lo dice su barra.</summary>
+    /// <summary>La señal de que el micrófono está abierto, en una llamada o en «Solo actuar»: una insignia pegada a la
+    /// mascota por fuera (no le tapa nada) si está a la vista y, si no, una pastilla junto al reloj. Con el chat rápido
+    /// delante lo dice su barra.</summary>
     private void ShowMic()
     {
         var sign = _quitting ? MicSign.None : MicArt.Of(_engine.CallState, _engine.CallMicOff);
-        _mascot.Mic = sign;
-        if (sign == MicSign.None || _mascot.Visible || _quick?.Showing == true)
+        if (sign == MicSign.None || _quick?.Showing == true)
         {
             _pill.Hide();
+            return;
+        }
+        if (_mascot.Area is { } mascot)
+        {
+            _pill.Beside(sign, mascot);
             return;
         }
         var text = sign == MicSign.Muted ? Loc.T("Micrófono silenciado") : _engine.CallQuiet ? Loc.T("Solo actuar") : Loc.T("En llamada");
@@ -501,7 +506,7 @@ public partial class App : Application
         }
         if (id == HotKeys.Act && AppSettings.ActOnly && _engine.State == LinkState.Connected)
         {
-            // Sin abrir nada: que el micrófono está abierto lo dice la mascota, o la pastilla de junto al reloj.
+            // Sin abrir nada: que el micrófono está abierto lo dice la insignia de la mascota, o la pastilla de junto al reloj.
             _engine.StartCall(AppSettings.CallHeadphones, quiet: true);
             return;
         }

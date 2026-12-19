@@ -4,9 +4,11 @@ using Microsoft.UI.Dispatching;
 namespace MuseWindows;
 
 /// <summary>
-/// La señal de que el micrófono está abierto cuando la mascota no está a la vista (no está puesta, la app está delante
-/// o Muse usa la pantalla): una pastilla abajo a la derecha, junto al reloj. Un clic en la insignia silencia o devuelve
-/// el micrófono, la equis cuelga y el resto saca el chat rápido. No coge el foco ni sale en las capturas.
+/// La señal de que el micrófono está abierto, en su propia ventana para no pintar nada encima de la mascota. Con la
+/// mascota a la vista es una insignia suelta pegada a ella por fuera: un clic silencia o devuelve el micrófono. Sin la
+/// mascota (no está puesta, la app está delante o Muse usa la pantalla) es una pastilla abajo a la derecha, junto al
+/// reloj: un clic en la insignia silencia o devuelve el micrófono, la equis cuelga y el resto saca el chat rápido. No
+/// coge el foco ni sale en las capturas.
 /// </summary>
 internal sealed class MicPill : IDisposable
 {
@@ -19,9 +21,10 @@ internal sealed class MicPill : IDisposable
     private readonly DispatcherQueue _ui;
     private readonly Win32.WndProc _procedure;      // debe vivir tanto como la ventana
     private IntPtr _window;
-    private (MicSign Sign, string Text, bool Dark) _shown;
+    private (MicSign Sign, string Text, bool Dark, int Left, int Top) _shown;
     private int _width, _height;
     private double _scale = 1;
+    private bool _dot;          // es la insignia suelta, no la pastilla
 
     /// <summary>La insignia: silenciar el micrófono o devolverlo.</summary>
     public event Action? MicClicked;
@@ -41,7 +44,25 @@ internal sealed class MicPill : IDisposable
 
     public bool Visible => _window != IntPtr.Zero;
 
-    /// <summary>La pone, o la cambia si ya estaba.</summary>
+    /// <summary>La insignia suelta, pegada por fuera a la mascota que está ahí; la sigue si se mueve.</summary>
+    public void Beside(MicSign sign, Box mascot)
+    {
+        if (sign == MicSign.None || Overlay.Screens() is not { Count: > 0 } screens)
+        {
+            Hide();
+            return;
+        }
+        var size = MicArt.DotSize(Math.Min(mascot.Width, mascot.Height));
+        var (left, top) = MicArt.Beside(mascot, size, [.. screens.Select(screen => new Box(screen.Work.Left, screen.Work.Top,
+            screen.Work.Right - screen.Work.Left, screen.Work.Bottom - screen.Work.Top))]);
+        if (Visible && _shown == (sign, "", false, left, top) && _dot && _width == size)
+        {
+            return;
+        }
+        Put(MicArt.Dot(size, sign), left, top, (sign, "", false, left, top), dot: true);
+    }
+
+    /// <summary>La pastilla de junto al reloj: la pone, o la cambia si ya estaba.</summary>
     public void Show(MicSign sign, string text, bool dark)
     {
         if (sign == MicSign.None || Overlay.Screens() is not { Count: > 0 } screens)
@@ -49,21 +70,25 @@ internal sealed class MicPill : IDisposable
             Hide();
             return;
         }
-        if (Visible && _shown == (sign, text, dark))
+        if (Visible && !_dot && (_shown.Sign, _shown.Text, _shown.Dark) == (sign, text, dark))
         {
             return;
         }
-        _shown = (sign, text, dark);
         var screen = Overlay.Primary(screens);
         _scale = screen.Dpi / 96.0;
         var pill = MicArt.Pill(Overlay.Text(text, (int)(260 * _scale), (int)(13 * _scale), 600), _scale, sign, dark);
         int left = screen.Work.Right - pill.Width - (int)(12 * _scale), top = screen.Work.Bottom - pill.Height - (int)(10 * _scale);
-        if (Visible && (pill.Width, pill.Height) != (_width, _height))
+        Put(pill, left, top, (sign, text, dark, left, top), dot: false);
+    }
+
+    private void Put(Sprite art, int left, int top, (MicSign, string, bool, int, int) shown, bool dot)
+    {
+        if (Visible && (art.Width, art.Height) != (_width, _height))
         {
-            Hide();             // otro texto, otro tamaño: una ventana nueva
-            _shown = (sign, text, dark);
+            Hide();             // otro tamaño: una ventana nueva
         }
-        (_width, _height) = (pill.Width, pill.Height);
+        (_shown, _dot) = (shown, dot);
+        (_width, _height) = (art.Width, art.Height);
         if (!Visible)
         {
             Register();
@@ -78,7 +103,7 @@ internal sealed class MicPill : IDisposable
                 Overlay.HideFromCaptures(_window);
             }
         }
-        Overlay.Paint(_window, left, top, _width, _height, pill.Pixels);
+        Overlay.Paint(_window, left, top, _width, _height, art.Pixels);
         Overlay.Raise(_window);
     }
 
@@ -116,7 +141,7 @@ internal sealed class MicPill : IDisposable
                 return 3;       // MA_NOACTIVATE: lo que el dueño tenía delante sigue delante
             case LeftUp:
                 var x = (short)(lParam.ToInt64() & 0xFFFF);
-                var hit = MicArt.OnClose(_width, _height, x, _scale) ? Closed
+                var hit = _dot ? MicClicked : MicArt.OnClose(_width, _height, x, _scale) ? Closed
                     : x <= (8 + 22 + 4) * _scale ? MicClicked : Clicked;
                 _ui.TryEnqueue(() => hit?.Invoke());
                 return IntPtr.Zero;
