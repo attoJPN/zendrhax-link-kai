@@ -89,27 +89,34 @@ public static class Routines
 
     // Las que les tocó salir con Muse en pausa (rutina y día). Salen al quitar la pausa, si sigue siendo ese día
     // y la app no se cerró entre medias; no se guardan en disco.
-    private static readonly Dictionary<string, string> Held = [];
+    // Se retiene LA VERSIÓN a la que le tocó (su huella: nombre, hora y texto): si el dueño la cambia durante la
+    // pausa, lo retenido ya no vale y la nueva espera a su propia hora.
+    private static readonly Dictionary<string, (string Day, string Print)> Held = [];
 
     /// <summary>A estas les tocaba ahora y Muse está en pausa: se retienen.</summary>
     public static void Hold(IEnumerable<Routine> due, DateTime now)
     {
         foreach (var routine in due)
         {
-            Held[routine.Id] = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            Held[routine.Id] = (now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Print(routine));
         }
     }
 
-    /// <summary>Las retenidas por la pausa que toca mandar ya: son de hoy, siguen con hora, siguen siendo del
-    /// dueño y hoy no se mandaron. Una que no salga (sin conexión) sigue retenida hasta que salga o acabe el día.</summary>
+    /// <summary>Las retenidas por la pausa que toca mandar ya: son de hoy, son la misma versión a la que le tocó,
+    /// siguen siendo del dueño y hoy no se mandaron. Una que no salga (sin conexión) sigue retenida hasta que
+    /// salga o acabe el día. La que cambió, se quitó o es de otro día deja de estar retenida.</summary>
     public static List<Routine> Freed(IEnumerable<Routine> all, DateTime now)
     {
         var today = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        foreach (var old in Held.Where(held => held.Value != today).Select(held => held.Key).ToList())
+        var list = all.ToList();
+        foreach (var (id, held) in Held.ToList())
         {
-            Held.Remove(old);
+            if (held.Day != today || list.FirstOrDefault(routine => routine.Id == id) is not { } found || Print(found) != held.Print)
+            {
+                Held.Remove(id);
+            }
         }
-        return Unsealed ? [] : [.. all.Where(routine => Held.ContainsKey(routine.Id) && routine.Timed && !routine.Strange && routine.LastRun != today)];
+        return Unsealed ? [] : [.. list.Where(routine => Held.ContainsKey(routine.Id) && routine.Timed && !routine.Strange && routine.LastRun != today)];
     }
 
     /// <summary>Lo guardado, sin lo que no se entienda.</summary>
@@ -142,11 +149,29 @@ public static class Routines
     public static string Write(IEnumerable<Routine> all) => JsonSerializer.Serialize(
         all.Select(routine => new { id = routine.Id, name = routine.Name, text = routine.Text, at = routine.At, last_run = routine.LastRun, state = routine.State }));
 
-    private static string? ReadFile()
+    private static string? ReadFile() => ReadWhole(File);
+
+    private static bool WriteFile(string json) => WriteWhole(File, json);
+
+    /// <summary>Una lista entera: se entiende y es una lista (aunque esté vacía). Media lista no lo es.</summary>
+    internal static bool Whole(string? json)
     {
         try
         {
-            return System.IO.File.ReadAllText(File);
+            using var saved = JsonDocument.Parse(json ?? "");
+            return saved.RootElement.ValueKind == JsonValueKind.Array;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static string? Text(string path)
+    {
+        try
+        {
+            return System.IO.File.ReadAllText(path);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -154,16 +179,56 @@ public static class Routines
         }
     }
 
-    private static bool WriteFile(string json)
+    /// <summary>Lo guardado. Si el archivo está pero no es una lista entera (se cortó, o lo estropeó otro), vale la
+    /// copia de la vez anterior; un archivo que no se deja leer NO se cambia por la copia, que puede ser más vieja.</summary>
+    internal static string? ReadWhole(string file)
     {
+        var saved = Text(file);
+        if (saved is null || Whole(saved)) return saved;
+        return Text(file + ".bak") is { } kept && Whole(kept) ? kept : saved;
+    }
+
+    /// <summary>
+    /// Guarda sin dejar nunca media lista: se escribe aparte, se comprueba que quedó entera y solo entonces ocupa
+    /// el sitio del archivo, de una vez. La versión anterior queda de copia (<c>.bak</c>), salvo que estuviera rota.
+    /// Si algo falla, el archivo sigue como estaba.
+    /// </summary>
+    /// <param name="failed">Quién anota el fallo; si no se dice, el registro de la app.</param>
+    internal static bool WriteWhole(string file, string json, Action<Exception>? failed = null)
+    {
+        var partial = file + ".tmp";
         try
         {
-            System.IO.File.WriteAllText(File, json);
+            System.IO.File.WriteAllText(partial, json);
+            if (System.IO.File.ReadAllText(partial) != json)
+            {
+                throw new IOException("the routines file was not written whole");
+            }
+            if (System.IO.File.Exists(file) && Whole(Text(file)))
+            {
+                try
+                {
+                    System.IO.File.Replace(partial, file, file + ".bak", ignoreMetadataErrors: true);
+                    return true;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+                {
+                    // Sin copia (otro programa la tiene cogida, un disco que no lo admite): al menos, de una vez.
+                }
+            }
+            System.IO.File.Move(partial, file, overwrite: true);
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            Paths.LogAppError(error);
+            (failed ?? Paths.LogAppError)(error);
+            try
+            {
+                if (System.IO.File.Exists(partial)) System.IO.File.Delete(partial);
+            }
+            catch (Exception again) when (again is IOException or UnauthorizedAccessException)
+            {
+            }
             return false;
         }
     }

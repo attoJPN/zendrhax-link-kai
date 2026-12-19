@@ -44,7 +44,19 @@ def task_scope(params, desktop):
     return info, task, steps[0].do, mark.identity if steps[0].do in ("invoke", "toggle") else ""
 
 
-def run_direct(step, window, desktop, run):
+def _owner_lets(still) -> None:
+    """La pausa, o el permiso de ratón y teclado retirado desde que esto empezó: no se hace."""
+    if di.halted():
+        raise di.Stopped("the owner paused Zendrhax Link, so nothing was done")
+    if still is not None and not still():
+        raise di.Stopped("the owner no longer lets you use the mouse and keyboard the way they did when this began, "
+                         "so nothing was done")
+
+
+def run_direct(step, window, desktop, run, still=None):
+    """``still``: deja de ser cierto si el dueño retiró el permiso con el que esto empezó. Se mira al empezar, tras
+    preparar y justo antes de mandar la acción: es la misma regla que en ``desktop_input.perform``."""
+    _owner_lets(still)
     info, mark = target(step, window, desktop)
     if desktop.escape_held():
         raise di.Stopped("the owner is holding Esc")
@@ -54,6 +66,7 @@ def run_direct(step, window, desktop, run):
     di._tell(spot)
     signature = "\t".join((mark.identity, mark.kind, mark.name, mark.value, mark.marks.replace("f", "")))
     command = screen_text._command("-Handles", str(info.handle), "-TargetPid", str(info.pid), "-Act", step.do)
+    _owner_lets(still)      # lo último antes de tocar el control
     data, _, code, late = run(command, os.environ.get("SystemRoot", r"C:\Windows"), 10,
                               stdin=base64.b64encode(signature.encode()) + b"\n")
     state = data.strip()

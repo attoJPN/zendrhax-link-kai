@@ -178,7 +178,8 @@ te la enseña entera y espera a que digas «Es mía» o la quites. El sello sube
 el listón, no es un muro: otro programa que corra con tu misma cuenta de
 Windows podría falsificarlo. Si la app no consigue guardar ese sello la
 primera vez, te avisa y ninguna sale sola hasta que pueda (a mano sí). Y si un
-guardado falla a medias, la rutina que tenías sigue como estaba.
+guardado falla a medias, la rutina que tenías sigue como estaba: la lista se
+escribe aparte y se cambia de una vez, con la versión anterior de copia.
 
 <p>
   <img src="media/capturas/13-mascota-globo.png" width="49%" alt="La mascota dice el mensaje de Muse en un globo con barra de tiempo">
@@ -404,11 +405,14 @@ es cuánto puede hacer sin que lo veas antes.
   junto al reloj o en Permisos: el PC rechaza todo hasta que reanudes. La
   pausa cuelga también la llamada o «Solo actuar» que hubiera y no deja abrir
   otra, y las rutinas con hora no salen: las que tocaban salen al reanudar si
-  sigue siendo ese día y no cerraste la app. Si lo eliges, la pausa cierra
+  sigue siendo ese día, no las cambiaste y no cerraste la app. Si lo eliges, la pausa cierra
   también las terminales que Muse dejó abiertas.
 - Si pones el ratón y el teclado en «Bloquear» o «Preguntar» mientras Muse
   está a mitad de una orden de varios pasos, la orden se corta antes del paso
   siguiente.
+- En una llamada, la app enseña el micrófono como silenciado solo cuando el
+  motor lo confirma. Mientras tanto dice «silenciando…», y si la confirmación
+  no llega en tres segundos dice que sigue abierto.
 - Los [términos de Muse](https://muse.ai/terms) piden supervisión humana: no
   dejes que borre datos o cambie la configuración del sistema sin revisarlo.
 - Lo que Muse haga en tu PC es responsabilidad tuya. La app se entrega tal

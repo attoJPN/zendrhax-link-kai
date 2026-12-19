@@ -967,16 +967,17 @@ class WindowsExecutor(base.Executor):
         self._last_marks.clear()        # lo que cambie ahora lo cambia él
         self._ask_first = False
         try:
+            # Con qué permiso empieza: si el dueño lo retira a mitad, nada de esto sigue (ni por la vía directa).
+            turn = self.control_turn() if self.control_turn is not None else None
+            still = None if turn is None else lambda: self.control_turn() == turn
             steps = desktop_input.parse(params.get("steps"))
             window = desktop_input.window_of(params)
             before = self._progress.check(steps, window)
             if steps[0].do in desktop_input.DIRECT:
-                return self._direct(steps[0], window, before)
-            turn = self.control_turn() if self.control_turn is not None else None
+                return self._direct(steps[0], window, before, still)
             done = desktop_input.perform(steps, window, self._desktop(), observe=self.may_read_screen, calm=self._calm,
                                          brake=self._hold if self.may_hold is not None and self.may_hold() else None,
-                                         look=self._look, stop_if=desktop_input.stops_of(params),
-                                         still=None if turn is None else lambda: self.control_turn() == turn)
+                                         look=self._look, stop_if=desktop_input.stops_of(params), still=still)
         except desktop_input.Held as exc:
             log.info("screen.input: held before a press that the owner is asked about; %d steps done", exc.done)
             said = f"it says {exc.label!r}, and the owner of this PC is asked before that. "
@@ -1155,12 +1156,12 @@ class WindowsExecutor(base.Executor):
                 found.append((place[5], *(round(int(n) / (shot.scale or 1)) for n in place.groups()[:4])))
         return found
 
-    def _direct(self, step, window, before):
+    def _direct(self, step, window, before, still=None):
         if self.may_read_screen is None or not self.may_read_screen():
             return error("Direct actions require permission to see the screen.")
         desktop = self._desktop() or desktop_input.Desktop()
         previous = desktop.foreground().handle
-        info, mark = screen_actions.run_direct(step, window, desktop, self._run_child)
+        info, mark = screen_actions.run_direct(step, window, desktop, self._run_child, still)
         done = {"done": 1, "method": "uia", "verification": "unconfirmed"}
         desktop_input.forget()
         time.sleep(READ_AFTER_INPUT_S)

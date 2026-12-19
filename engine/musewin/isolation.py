@@ -119,10 +119,22 @@ READY_WAIT_S = 20.0
 NOT_READY = ("isolated mode is still closing the owner's folders, so nothing is run yet. Try again in a moment; "
              "if it goes on, tell the owner to look at Permissions > Isolated mode in the app.")
 # Un repaso terminado no basta: si lo que TENÍA que quedar cerrado no lo está, tampoco se lanza nada.
-NOT_SAFE = ("isolated mode could not close a folder that has to be closed (Windows refused), so nothing is run: a "
-            "command could read it. Only the owner can fix it: tell them to look at Permissions > Isolated mode in "
-            "the app, where the folder is named.")
+NOT_SAFE = ("isolated mode could not close a folder that has to be closed or read-only (Windows refused), so nothing "
+            "is run: a command could read it or write in it. Only the owner can fix it: tell them to look at "
+            "Permissions > Isolated mode in the app, where the folder is named.")
 _MUST = ("closed", "barred")    # lo que protege algo; que un proyecto no se pueda abrir solo le quita a Muse
+
+
+def _must(path: str, wanted: dict) -> bool:
+    """Si a esa carpeta le falta su marca, ¿los comandos de Muse pueden más de lo que el dueño pidió?"""
+    kind = wanted.get(path)
+    if kind in _MUST:
+        return True
+    # Un proyecto de solo lectura dentro de uno abierto: sin su marca hereda el «se puede escribir» del de fuera.
+    return kind == "plain" and any(mode == "open" and other != path and _inside(path, [other])
+                                   for other, mode in wanted.items())
+
+
 RETRY_S = 60.0                  # cada cuánto, como mucho, un lanzamiento rechazado pide otro repaso
 retry: Callable[[], None] | None = None     # lo pone el servicio: pide un repaso nuevo (``asked`` y ``settle``)
 _retried = 0.0
@@ -822,9 +834,9 @@ def settle(read: Callable[[], tuple[dict, list[dict]]], data: Path) -> dict:
             too_wide = wide(saved, projects)
             # Lo que deja a Muse más de lo pedido: algo que tenía que cerrarse y no se cerró, o una carpeta que sigue
             # abierta a sus comandos sin deber. Con eso no se lanza nada aislado (``wait_ready``).
-            unsafe = [path for path in failed if wanted.get(path) in _MUST] if enabled(saved) else []
+            unsafe = [path for path in failed if _must(path, wanted)] if enabled(saved) else []
             unsafe += [path for path in left if enabled(saved) and path not in unsafe
-                       and (wanted.get(path) in _MUST or marks.get(path, {}).get("kind") == "open")]
+                       and (_must(path, wanted) or marks.get(path, {}).get("kind") == "open")]
             if unsafe:
                 log.warning("isolation: %d folder(s) are not as closed as they must be; nothing is launched", len(unsafe))
             with _settled:

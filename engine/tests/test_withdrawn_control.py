@@ -6,9 +6,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # también lanzadas desde la raíz del repo
 
+from musewin import desktop_input, screen_text
+from musewin.executor_win import WindowsExecutor
 from musewin.permissions import Permissions
 from tests import test_screen_flow as flow        # el módulo, no la clase: así sus pruebas no corren dos veces
 from tests.test_screen_flow import element, reading
@@ -78,6 +81,82 @@ class WithdrawnWhileWaiting(flow.FlowTest):
         result = self.run_steps({"do": "wait_for", "name": "Guardar", "seconds": 5}, {"do": "click", "name": "Guardar"})
         self.assertTrue(result["ok"], result)
         self.assertIn(("left", True), self.desktop.did)
+
+
+class WithdrawnBeforeADirectAction(unittest.TestCase):
+    """Marcar una casilla, pulsar un botón o elegir, por accesibilidad: si el permiso se retira mientras se
+    prepara, la acción no llega al control. El lanzador es de mentira: no se toca ninguna ventana."""
+
+    def setUp(self) -> None:
+        self.desktop = flow.FakeDesktop()
+        self.executor = WindowsExecutor()
+        self.executor._desktop = lambda: self.desktop
+        self.executor.may_read_screen = lambda: True
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.permissions = Permissions(Path(self.folder.name) / "permissions.json")
+        self.permissions.set("screen.input", "allow")
+        self.executor.control_turn = lambda: self.permissions.tightened("screen.input")
+        self.sent = mock.Mock(return_value=(b"sent", b"", 0, False))
+        self.executor._run_child = self.sent
+        self.addCleanup(desktop_input.forget)
+
+    def act(self, do: str, kind: str, during=None) -> dict:
+        control = screen_text.Element(1, kind, "Exportar", "", "", 310, 220, 40, 30, "42.1")
+        window = screen_text.Reading(7, self.desktop.NOTEPAD.title, {"x": 300, "y": 200, "width": 800, "height": 600},
+                                     (control,), False, 70)
+        self.executor._read_window = lambda name: window
+        desktop_input.remember_reading(window)
+        if during is not None:
+            where = self.desktop.origin
+
+            def origin(handle):         # lo último que se prepara antes de mandar la acción
+                during()
+                return where(handle)
+            self.desktop.origin = origin
+        with mock.patch.object(screen_text, "read", return_value=window):
+            return self.executor.run("screen.input", {"steps": [{"do": do, "element": 1}], "task": "Opciones"})
+
+    KINDS = (("toggle", "CheckBox"), ("invoke", "Button"), ("select", "ListItem"))
+
+    def test_with_the_permission_as_it_was_the_action_is_sent(self) -> None:
+        for do, kind in self.KINDS:
+            self.sent.reset_mock()
+            self.assertTrue(self.act(do, kind)["ok"], do)
+            self.sent.assert_called_once()
+
+    def test_blocking_while_it_is_prepared_sends_nothing(self) -> None:
+        for do, kind in self.KINDS:
+            self.permissions.set("screen.input", "allow")
+            result = self.act(do, kind, during=lambda: self.permissions.set("screen.input", "deny"))
+            self.assertFalse(result["ok"], do)
+            self.assertIn("no longer lets you use the mouse and keyboard", result["error"])
+            self.sent.assert_not_called()
+            self.assertEqual([], self.desktop.did)
+
+    def test_blocking_and_allowing_again_does_not_revive_it(self) -> None:
+        def both() -> None:
+            self.permissions.set("screen.input", "deny")
+            self.permissions.set("screen.input", "allow")
+        self.assertFalse(self.act("toggle", "CheckBox", during=both)["ok"])
+        self.sent.assert_not_called()
+        self.assertEqual(self.permissions.mode("screen.input"), "allow")
+
+    def test_going_back_to_asking_stops_it_too(self) -> None:
+        self.assertFalse(self.act("invoke", "Button", during=lambda: self.permissions.set("screen.input", "ask"))["ok"])
+        self.sent.assert_not_called()
+
+    def test_the_pause_stops_it_too(self) -> None:
+        paused = [False]
+        with mock.patch.object(desktop_input, "halted", lambda: paused[0]):
+            result = self.act("toggle", "CheckBox", during=lambda: paused.__setitem__(0, True))
+        self.assertFalse(result["ok"])
+        self.assertIn("paused", result["error"])
+        self.sent.assert_not_called()
+
+    def test_another_permission_changing_does_not_stop_it(self) -> None:
+        self.assertTrue(self.act("toggle", "CheckBox", during=lambda: self.permissions.set("system.run", "deny"))["ok"])
+        self.sent.assert_called_once()
 
 
 class Tightened(unittest.TestCase):

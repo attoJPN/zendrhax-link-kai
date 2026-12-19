@@ -436,7 +436,10 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
   ratón y teclado: `Permissions.tightened("screen.input")` cuenta las veces
   que se restringió, la orden guarda la cuenta al empezar y, antes de cada
   paso con efecto y tras cada espera, comprueba que no cambió (`still`). Si
-  cambió, se corta («before step N of M») aunque después se vuelva a permitir. El freno de «borrar, enviar,
+  cambió, se corta («before step N of M») aunque después se vuelva a permitir.
+  Las acciones directas (`screen_actions.run_direct`) llevan la misma cuenta:
+  la miran al empezar, tras preparar y justo antes de mandar la acción al
+  control, igual que la pausa. El freno de «borrar, enviar,
   comprar» juzga el nombre antes de pedir permiso y vuelve a mirar lo de
   alrededor justo antes de pulsar. El permiso enseña cada paso con su nombre:
   «Esperar a que aparezca «Guardar»», «Hacer clic en «Guardar»». La orden
@@ -972,6 +975,15 @@ encendida.
   (`mic_turn` cuenta los cambios y cubre el silencio que empieza y acaba entre
   dos trozos). Con el sonido silenciado se reproducen ceros. Cada llamada
   empieza sin silencios.
+- **Silencio confirmado.** Cada `call_mute` lleva un número (`n`) y el motor
+  lo devuelve en todos los estados (`mute_n`). `CallMicOff` es lo que el motor
+  confirmó; lo pedido queda en camino (`MicWanted`, de donde parte el
+  siguiente clic) y `MicShownOff` solo es cierto con el silencio confirmado y
+  sin un «ábrelo» pendiente. Un estado con un `mute_n` menor que el de la
+  última petición no la da por atendida. Si la orden no sale (`Send` devuelve
+  falso) o pasan 3 s sin respuesta (`MuteUnanswered`, con el reloj de
+  `App.WatchMute`), `MicChange` vale `failed`: la barra dice que el micrófono
+  sigue abierto y la señal se pone ámbar, no roja.
 - **Cuándo acaba.** Al colgar (`call_stop`, también en el menú de la bandeja),
   tras 60 s sin que nadie hable (`IDLE_S`), a los 30 minutos (`MAX_S`), al
   desvincular y al cerrarse el motor. El micrófono se cierra siempre, también
@@ -1127,11 +1139,21 @@ hora «HH:mm» opcional.
   para lo de antes y para lo nuevo (dos huellas por rutina, separadas por
   «|»), la lista, y el sello solo con lo nuevo. Se corte donde se corte, lo
   que hay en el archivo es una versión del dueño que el sello reconoce.
+- **El archivo, entero o nada** (`WriteWhole`, `ReadWhole`). La lista se
+  escribe en `routines.json.tmp`, se relee para comprobar que quedó entera y
+  ocupa el sitio del archivo de una vez (`File.Replace`), con la versión
+  anterior en `routines.json.bak`. Al leer, un archivo que está pero no es una
+  lista entera se cambia por esa copia; uno vacío (`[]`) no es un archivo
+  roto, y uno que no se deja leer no se cambia por la copia, que puede ser
+  más vieja. Lo recuperado de la copia puede salir como extraño si el sello
+  ya no lo reconoce: el dueño lo revisa.
 - **Respuestas tardías** (`Confirm`). De cada rutina se recuerda el número de
   su último envío; la respuesta de uno anterior no cambia su estado.
 - **Con Muse en pausa.** El reloj de la app no manda ninguna: las que tocaban
-  se apuntan en memoria (`Hold`) y `Freed` las da al reanudar si sigue siendo
-  ese día. Si la app se cierra entre medias, se pierden. El motor rechaza
+  se apuntan en memoria (`Hold`), con la huella de la versión a la que le
+  tocó, y `Freed` las da al reanudar si sigue siendo ese día y la rutina es
+  la misma. Una que el dueño cambió o quitó en la pausa deja de estar
+  retenida, y la versión nueva espera a su hora. Si la app se cierra entre medias, se pierden. El motor rechaza
   además un `chat_send` con `auto` en pausa (`problem: paused`). «Mandar
   ahora» es del dueño y sale también en pausa.
 - **Lo que no cierra.** Otro programa que corra con la cuenta del dueño puede
@@ -1339,7 +1361,9 @@ estaba, `settle` la deja en `unsafe` y `wait_ready` devuelve falso:
 `system.run`, las terminales y los servidores MCP no se lanzan y Muse recibe
 `NOT_SAFE`. Cada intento pide otro repaso, como mucho uno por minuto
 (`RETRY_S`), así que un fallo pasajero se arregla solo. Un proyecto que no se
-pudo abrir no retiene nada: le quita a Muse, no le da. La app lo enseña en
+pudo abrir no retiene nada: le quita a Muse, no le da. Sí retiene la marca
+`plain` de un proyecto de solo lectura que está dentro de uno abierto
+(`_must`): sin ella heredaría el «se puede escribir» del de fuera. La app lo enseña en
 Permisos → Modo aislado.
 Al arrancar el motor hay un turno pendiente: el primer repaso. Los servidores
 MCP se relanzan después del repaso, no antes.

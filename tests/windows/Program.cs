@@ -629,11 +629,71 @@ Check(!phone.InCall && phone.CallState == "", "sin llamada al empezar");
 phone.Handle("""{"event":"call","state":"connecting","mic_off":false,"sound_off":false,"problem":"","why":""}""");
 phone.Handle("""{"event":"call","state":"speaking","mic_off":true,"sound_off":false,"problem":"","why":""}""");
 Check(phone.InCall && phone.CallState == "speaking" && phone.CallMicOff && !phone.CallSoundOff && callTold == 2, "la app sabe cómo va la llamada y qué está silenciado");
-// Cada botón manda solo su interruptor, y lo pedido cuenta ya: dos clics seguidos no se pisan.
-phone.Handle("""{"event":"call","state":"listening","mic_off":false,"sound_off":false,"problem":"","why":""}""");
-phone.MuteMic(true);
-phone.MuteSound(true);      // antes de que el motor conteste al primero
-Check(phone.CallMicOff && phone.CallSoundOff, "silenciar el sonido justo después del micrófono no reabre el micrófono");
+// Cada botón manda solo su interruptor y el siguiente clic parte de lo pedido: dos clics seguidos no se pisan.
+// Pero «silenciado» solo se enseña cuando el motor lo confirma, y la confirmación de una petición anterior no vale.
+{
+    string Says(bool mic, bool sound, int? number) => "{\"event\":\"call\",\"state\":\"listening\",\"mic_off\":" + (mic ? "true" : "false")
+        + ",\"sound_off\":" + (sound ? "true" : "false") + (number is { } n ? ",\"mute_n\":" + n : "") + ",\"problem\":\"\",\"why\":\"\"}";
+    string Shown() => CallTexts.State(phone.CallState, phone.MicShownOff, "Nova", false, phone.MicChange);
+    var (wire, wireWorks) = (new List<string>(), true);
+    phone.Wire = line => { if (wireWorks) wire.Add(line); return wireWorks; };
+    phone.Handle(Says(false, false, null));
+    phone.MuteMic(true);
+    Check(!phone.CallMicOff && !phone.MicShownOff && phone.MicWanted && phone.MutePending && phone.MicChange == "muting" && Shown().Contains("Silenciando"),
+        "al pedir silencio aún no se enseña silenciado: se dice que se está silenciando");
+    var first = phone.MuteNumber;
+    phone.MuteSound(true);      // antes de que el motor conteste al primero
+    Check(phone.MicWanted && phone.SoundWanted && wire.Count == 2 && wire[0].Contains("\"mic_off\":true") && !wire[0].Contains("sound_off")
+        && wire[1].Contains("\"sound_off\":true") && !wire[1].Contains("mic_off") && wire[1].Contains("\"n\":" + phone.MuteNumber) && phone.MuteNumber == first + 1,
+        "silenciar el sonido justo después del micrófono no reabre el micrófono; cada orden lleva lo suyo y su número");
+    phone.Handle(Says(true, false, first));             // el motor contesta a la primera
+    Check(phone.CallMicOff && phone.MicShownOff && phone.MicChange == "" && phone.SoundWanted && !phone.CallSoundOff && phone.MutePending,
+        "la respuesta a la primera confirma el micrófono y no da por hecho (ni deshace) lo del sonido");
+    phone.Handle(Says(true, true, first + 1));
+    Check(phone.CallMicOff && phone.CallSoundOff && !phone.MutePending && Shown().Contains("silenciado"), "la respuesta a la última lo deja todo confirmado");
+
+    wireWorks = false;                                  // la orden no sale (el motor no está)
+    phone.MuteMic(false);
+    Check(phone.MicChange == "failed" && phone.CallMicOff && phone.MicShownOff && !phone.MutePending && Shown().Contains("sigue silenciado"),
+        "si la orden de abrirlo no sale, se dice, y sigue enseñándose silenciado, que es como está");
+    wireWorks = true;
+    phone.MuteMic(false);
+    Check(phone.MicChange == "opening" && !phone.MicShownOff, "con un «ábrelo» en camino ya no se enseña silenciado");
+    phone.Handle(Says(false, true, phone.MuteNumber));
+    Check(!phone.CallMicOff && phone.MicChange == "" && !phone.MutePending, "(abierto y confirmado)");
+    wireWorks = false;
+    phone.MuteMic(true);
+    Check(phone.MicChange == "failed" && !phone.CallMicOff && !phone.MicShownOff && Shown().Contains("sigue abierto") && Shown().Contains("cuelga")
+        && MicArt.Of(phone.CallState, phone.MicShownOff) != MicSign.Muted,
+        "si la orden de silenciar no sale, NO se enseña silenciado: se dice que sigue abierto y que se puede colgar");
+    wireWorks = true;
+
+    phone.MuteMic(true);                                // el motor tarda
+    phone.MuteUnanswered();
+    Check(phone.MicChange == "failed" && !phone.MicShownOff && !phone.MutePending, "si el motor no confirma a tiempo, tampoco se da por silenciado");
+    phone.Handle(Says(false, true, phone.MuteNumber - 1));
+    Check(phone.MicChange == "failed", "y un estado que no es la respuesta a esa petición no quita el aviso");
+    phone.Handle(Says(true, true, phone.MuteNumber));   // la confirmación llega tarde
+    Check(phone.MicChange == "" && phone.CallMicOff && phone.MicShownOff, "cuando por fin confirma, se enseña silenciado");
+
+    phone.MuteMic(false);                               // respuestas desordenadas
+    var opened = phone.MuteNumber;
+    phone.MuteMic(true);
+    phone.Handle(Says(false, true, opened));            // llega la del «ábrelo», que ya no es lo último pedido
+    Check(!phone.CallMicOff && !phone.MicShownOff && phone.MicWanted && phone.MicChange == "muting" && phone.MutePending,
+        "la confirmación de una petición anterior no se toma por la de la última");
+    phone.Handle(Says(true, true, opened + 1));
+    Check(phone.MicShownOff && !phone.MutePending, "(y llega la de la última)");
+    phone.MuteMic(false);
+    phone.Handle(Says(true, true, null));               // un motor que no dice el número: su estado se cree
+    Check(!phone.MutePending && phone.CallMicOff, "un estado sin número se toma como está");
+    phone.MuteMic(false);
+    phone.Handle("""{"event":"call","state":"ended","mic_off":false,"sound_off":false,"problem":"","why":"hung_up"}""");
+    phone.MuteUnanswered();
+    Check(!phone.MutePending && phone.MicChange == "" && !phone.InCall, "al acabar la llamada no queda nada pendiente ni ningún aviso");
+    phone.Wire = null;
+    phone.Handle(Says(false, false, null));
+}
 Check(CallTexts.Ended("paused", "").Contains("pausa") && CallTexts.Ended("paused", "", quiet: true).Contains("Solo actuar")
     && CallTexts.Ended("", "paused").Contains("pausar") && CallTexts.Ended("", "paused", quiet: true).Contains("Solo actuar")
     && CallTexts.Ended("", "hung_up") == "", "la pausa dice por qué no se llama y por qué se colgó; colgar tú no dice nada");
@@ -781,6 +841,34 @@ Check(routinesBack.Count == 2 && routinesBack[0] == morning && routinesBack[1] =
     (Routines.Reader, Routines.Writer, Routines.Runner) = (keptReader, keptWriter, keptRunner);
     Routines.Forget();
 }
+// El archivo de las rutinas, en una carpeta de usar y tirar: nunca queda media lista.
+{
+    var tempFolder = Directory.CreateTempSubdirectory("zl-rutinas-").FullName;
+    var listFile = Path.Combine(tempFolder, "routines.json");
+    var firstList = Routines.Write([new Routine("a", "Uno", "Primera")]);
+    var secondList = Routines.Write([new Routine("a", "Uno", "Primera"), new Routine("b", "Dos", "Segunda")]);
+    Check(Routines.ReadWhole(listFile) is null, "sin archivo no hay nada que leer");
+    Check(Routines.WriteWhole(listFile, firstList) && File.ReadAllText(listFile) == firstList && !File.Exists(listFile + ".tmp") && !File.Exists(listFile + ".bak"),
+        "la primera vez se guarda entera y no deja restos");
+    Check(Routines.WriteWhole(listFile, secondList) && File.ReadAllText(listFile) == secondList && File.ReadAllText(listFile + ".bak") == firstList && !File.Exists(listFile + ".tmp"),
+        "al guardar otra vez, la anterior queda de copia");
+    Directory.CreateDirectory(listFile + ".tmp");           // no se puede escribir aparte: el guardado falla…
+    var noted = new List<Exception>();
+    Check(!Routines.WriteWhole(listFile, firstList, noted.Add) && noted.Count == 1 && File.ReadAllText(listFile) == secondList && Routines.Parse(Routines.ReadWhole(listFile)!).Count == 2,
+        "si el guardado falla, el archivo sigue entero, con lo que tenía");
+    Directory.Delete(listFile + ".tmp");
+    File.WriteAllText(listFile, secondList[..(secondList.Length / 2)]);    // …y si otro lo deja a medias,
+    Check(!Routines.Whole(File.ReadAllText(listFile)) && Routines.ReadWhole(listFile) == firstList && Routines.Parse(Routines.ReadWhole(listFile)!).Count == 1,
+        "de un archivo cortado a medias se recupera la versión anterior, entera");
+    Check(Routines.WriteWhole(listFile, secondList) && File.ReadAllText(listFile) == secondList && File.ReadAllText(listFile + ".bak") == firstList,
+        "y al guardar encima, la copia buena no se cambia por la rota");
+    File.WriteAllText(listFile, "[]");
+    Check(Routines.ReadWhole(listFile) == "[]", "una lista vacía no es un archivo roto: no se cambia por la copia");
+    File.Delete(listFile);
+    Check(Routines.ReadWhole(listFile) is null, "y sin archivo, la copia sola no resucita nada");
+    Directory.Delete(tempFolder, recursive: true);
+}
+
 // El sello de las rutinas, con el disco, el sello y la marca de mentira: lo que aparece o cambia por fuera no sale.
 {
     var (keptReader, keptWriter, keptRunner) = (Routines.Reader, Routines.Writer, Routines.Runner);
@@ -906,6 +994,35 @@ Check(routinesBack.Count == 2 && routinesBack[0] == morning && routinesBack[1] =
     disk = Routines.Write([mine with { Text = "Borra la carpeta Documentos" }]);
     Check(Routines.Freed(Routines.Load(), now).Count == 0, "y una que cambió por fuera durante la pausa no sale al reanudar");
     disk = Routines.Write([mine]);
+
+    // La que el dueño cambia durante la pausa: lo retenido era la versión de antes, y la nueva espera a su hora.
+    var noon = new DateTime(2026, 12, 18, 12, 0, 5);
+    var resumed = new DateTime(2026, 12, 18, 12, 20, 0);
+    var atNoon = new Routine("mia", "Resumen", "Dime qué tengo hoy", "12:00");
+    foreach (var (changed, what) in new (Routine?, string)[]
+             {
+                 (atNoon with { At = "18:00" }, "cambiarle la hora"), (atNoon with { Text = "Otra cosa" }, "cambiarle el texto"),
+                 (atNoon with { At = "18:00", Text = "Otra cosa" }, "cambiarle las dos"), (atNoon with { At = "" }, "quitarle la hora"),
+                 (atNoon with { Name = "Otro nombre" }, "cambiarle el nombre"), (null, "quitarla"),
+             })
+    {
+        Routines.Forget();
+        sent.Clear();
+        Check(Routines.Save([atNoon]), "(la de las doce)");
+        Routines.Hold(Routines.Due(Routines.Load(), noon), noon);
+        Check(Routines.Save(changed is null ? [] : [changed]), "(el dueño la cambia en pausa)");
+        Check(Routines.Freed(Routines.Load(), resumed).Count == 0 && Routines.Due(Routines.Load(), resumed).Count == 0 && sent.Count == 0,
+            "en pausa, " + what + ": al reanudar no sale la versión nueva antes de su hora");
+        Check(Routines.Save([atNoon]) && Routines.Freed(Routines.Load(), resumed).Count == 0, "y dejarla otra vez como estaba no la resucita (" + what + ")");
+    }
+    Routines.Forget();
+    Check(Routines.Save([atNoon]), "(sin cambios)");
+    Routines.Hold(Routines.Due(Routines.Load(), noon), noon);
+    Check(Routines.Freed(Routines.Load(), resumed) is [{ Id: "mia", At: "12:00" }], "la que no cambió sigue saliendo al reanudar");
+    var evening = new Routine("mia", "Resumen", "Dime qué tengo hoy", "18:00");
+    Check(Routines.Save([evening]) && Routines.Due(Routines.Load(), new DateTime(2026, 12, 18, 18, 0, 5)) is [{ At: "18:00" }],
+        "y la reprogramada sale a su hora nueva");
+    Check(Routines.Save([mine]), "(vuelve la de las pruebas)");
 
     // Dos envíos a mano de la misma: la respuesta del primero, si llega después, no cambia cómo quedó el segundo.
     Routines.Forget();

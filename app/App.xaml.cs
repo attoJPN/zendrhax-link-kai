@@ -137,6 +137,10 @@ public partial class App : Application
             OpenQuickChat(always: true);
             _quick?.Tell(note);         // el porqué, entero
         };
+        _muteTimer = _ui.CreateTimer();
+        _muteTimer.Interval = EngineClient.MuteWait;
+        _muteTimer.IsRepeating = false;
+        _muteTimer.Tick += (_, _) => { _muteWatched = 0; _engine.MuteUnanswered(); };
         _failTimer = _ui.CreateTimer();
         _failTimer.Interval = TimeSpan.FromSeconds(12);
         _failTimer.IsRepeating = false;
@@ -343,6 +347,8 @@ public partial class App : Application
     private MascotBubble _bubble = null!;
     private MicPill _pill = null!;
     private DispatcherQueueTimer _failTimer = null!;
+    private DispatcherQueueTimer _muteTimer = null!;
+    private int _muteWatched;
     private string _failText = "", _failNote = "";      // lo que dice la pastilla de un fallo, y el porqué entero
     private bool _wasInCall;
     private byte[] _face = [];              // lo que llegó del Muse del dueño: su imagen y sus animaciones
@@ -441,7 +447,7 @@ public partial class App : Application
     {
         if (_engine.InCall && !_quitting)
         {
-            _engine.MuteMic(!_engine.CallMicOff);
+            _engine.MuteMic(!_engine.MicWanted);
         }
     }
 
@@ -450,7 +456,14 @@ public partial class App : Application
     /// delante lo dice su barra.</summary>
     private void ShowMic()
     {
-        var sign = _quitting ? MicSign.None : MicArt.Of(_engine.CallState, _engine.CallMicOff);
+        var sign = _quitting ? MicSign.None : MicArt.Of(_engine.CallState, _engine.MicShownOff);
+        // Se pidió silenciar y el motor no lo confirmó: el micrófono sigue abierto, y se dice en ámbar, no en rojo.
+        var unmuted = sign != MicSign.None && _engine.MicChange == "failed" && !_engine.CallMicOff;
+        if (unmuted)
+        {
+            sign = MicSign.Failed;
+        }
+        WatchMute();
         var dark = ((FrameworkElement)_main.Content).ActualTheme == ElementTheme.Dark;
         if (sign != MicSign.None || _quick?.Showing == true || _quitting)
         {
@@ -472,8 +485,25 @@ public partial class App : Application
             _pill.Beside(sign, mascot);
             return;
         }
-        var text = sign == MicSign.Muted ? Loc.T("Micrófono silenciado") : _engine.CallQuiet ? Loc.T("Solo actuar") : Loc.T("En llamada");
+        var text = unmuted ? Loc.T("El micrófono no se silenció") : sign == MicSign.Muted ? Loc.T("Micrófono silenciado")
+            : _engine.CallQuiet ? Loc.T("Solo actuar") : Loc.T("En llamada");
         _pill.Show(sign, text, dark);
+    }
+
+    /// <summary>Un silencio pedido espera la confirmación del motor: si no llega a tiempo, no se da por hecho.</summary>
+    private void WatchMute()
+    {
+        if (!_engine.MutePending || _quitting)
+        {
+            _muteWatched = 0;
+            _muteTimer.Stop();
+        }
+        else if (_muteWatched != _engine.MuteNumber)      // una petición nueva: el plazo cuenta desde ella
+        {
+            _muteWatched = _engine.MuteNumber;
+            _muteTimer.Stop();
+            _muteTimer.Start();
+        }
     }
 
     private void ForgetFail()

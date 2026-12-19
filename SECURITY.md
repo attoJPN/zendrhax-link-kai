@@ -126,6 +126,31 @@ These were tested with stand-ins (a fake microphone, a fake desktop, Windows
 errors that the tests make up, storage in memory), not with a real call, a
 real folder that Windows refuses, or a disk that really fails.
 
+A second check of those nine fixes, the same day (version 0.1.125), confirmed
+them and found five more defects, three of them in the fixes themselves. All
+five are fixed, each with its test:
+
+1. Direct actions (ticking a box or pressing a button through accessibility)
+   did not look at the permission again before acting. Now they do, like the
+   other steps, and the pause stops them too.
+2. Isolated mode: a read-only project inside a writable one needs its own
+   mark, or it inherits "can be written". If Windows refused that mark, the
+   app warned but still launched commands. Now nothing is launched until it
+   is in place.
+3. A routine held by the pause went out on resuming even if you had changed
+   its hour or text meanwhile. Now what is held is the version that came due;
+   a changed one waits for its own hour.
+4. The routines file was written in place, so a write cut halfway could leave
+   it unreadable. Now it is written aside, checked and swapped in at once,
+   and the previous version is kept as a copy.
+5. The app showed the microphone as muted as soon as you asked, before the
+   engine confirmed it. Now it says "muting…" until the engine confirms that
+   very request, and if no confirmation comes within three seconds it says
+   the microphone is still open.
+
+Tested the same way: with stand-ins, and the routines file in a temporary
+folder. Not with a real call or a disk that really fails.
+
 ### What has not been tested
 
 - Isolated mode and "Hide my keys" with real personal folders, real excluded
@@ -283,6 +308,31 @@ Se probaron con dobles (un micrófono de mentira, un escritorio de mentira,
 errores de Windows inventados por las pruebas, almacenamiento en memoria), no
 con una llamada real, una carpeta real que Windows rechace ni un disco que
 falle de verdad.
+
+Una segunda comprobación de esos nueve arreglos, el mismo día (versión
+0.1.125), los confirmó y encontró cinco fallos más, tres de ellos en los
+propios arreglos. Los cinco están arreglados, cada uno con su prueba:
+
+1. Las acciones directas (marcar una casilla o pulsar un botón por
+   accesibilidad) no volvían a mirar el permiso antes de actuar. Ahora sí,
+   como los demás pasos, y la pausa también las corta.
+2. Modo aislado: un proyecto de solo lectura dentro de uno con escritura
+   necesita su propia marca, o hereda el «se puede escribir». Si Windows
+   rechazaba esa marca, la app avisaba pero seguía lanzando comandos. Ahora no
+   se lanza nada hasta que esté puesta.
+3. Una rutina retenida por la pausa salía al reanudar aunque le hubieras
+   cambiado la hora o el texto entre medias. Ahora lo retenido es la versión a
+   la que le tocó; una cambiada espera a su propia hora.
+4. El archivo de las rutinas se escribía en su sitio, así que una escritura
+   cortada a medias podía dejarlo ilegible. Ahora se escribe aparte, se
+   comprueba y se cambia de una vez, y la versión anterior queda de copia.
+5. La app enseñaba el micrófono silenciado en cuanto lo pedías, antes de que
+   el motor lo confirmara. Ahora dice «silenciando…» hasta que el motor
+   confirma esa misma petición, y si la confirmación no llega en tres
+   segundos dice que el micrófono sigue abierto.
+
+Probados igual: con dobles, y el archivo de rutinas en una carpeta temporal.
+No con una llamada real ni con un disco que falle de verdad.
 
 ### Lo que no está probado
 

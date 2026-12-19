@@ -75,9 +75,9 @@ public sealed partial class QuickChatWindow
         ShowCall();
     }
 
-    private void OnCallMic(object sender, RoutedEventArgs e) => _engine.MuteMic(!_engine.CallMicOff);
+    private void OnCallMic(object sender, RoutedEventArgs e) => _engine.MuteMic(!_engine.MicWanted);
 
-    private void OnCallSound(object sender, RoutedEventArgs e) => _engine.MuteSound(!_engine.CallSoundOff);
+    private void OnCallSound(object sender, RoutedEventArgs e) => _engine.MuteSound(!_engine.SoundWanted);
 
     private void OnCallChanged()
     {
@@ -99,7 +99,7 @@ public sealed partial class QuickChatWindow
         CallButton.Visibility = AppSettings.Calls && !live ? Visibility.Visible : Visibility.Collapsed;
         ActButton.Visibility = AppSettings.ActOnly && !live ? Visibility.Visible : Visibility.Collapsed;
         CallRow.Visibility = live || _callNote.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        CallText.Text = live ? CallTexts.State(_engine.CallState, _engine.CallMicOff, name, quiet) : _callNote;
+        CallText.Text = live ? CallTexts.State(_engine.CallState, _engine.MicShownOff, name, quiet, _engine.MicChange) : _callNote;
         CallMicButton.Visibility = HangUpButton.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         // En «Solo actuar» no hay voz que devolver: con altavoces Muse se oiría a sí mismo.
         CallSoundButton.Visibility = live && !quiet ? Visibility.Visible : Visibility.Collapsed;
@@ -108,10 +108,11 @@ public sealed partial class QuickChatWindow
         CallNoteButton.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
         CallIcon.Foreground = live ? new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 16, 160, 80))
             : (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
-        CallMicIcon.Glyph = _engine.CallMicOff ? CallTexts.MicOff : CallTexts.Mic;
-        CallSoundIcon.Glyph = _engine.CallSoundOff ? CallTexts.SoundOff : CallTexts.Sound;
-        Label(CallMicButton, _engine.CallMicOff ? Loc.T("Activar mi micrófono") : Loc.T("Silenciar mi micrófono"));
-        Label(CallSoundButton, _engine.CallSoundOff ? Loc.T("Volver a oír a {0}", name) : Loc.T("Dejar de oír a {0}", name));
+        // El micrófono tachado, solo con el silencio confirmado por el motor; el botón dice lo que hará el clic.
+        CallMicIcon.Glyph = _engine.MicShownOff ? CallTexts.MicOff : CallTexts.Mic;
+        CallSoundIcon.Glyph = _engine.SoundWanted ? CallTexts.SoundOff : CallTexts.Sound;
+        Label(CallMicButton, _engine.MicWanted ? Loc.T("Activar mi micrófono") : Loc.T("Silenciar mi micrófono"));
+        Label(CallSoundButton, _engine.SoundWanted ? Loc.T("Volver a oír a {0}", name) : Loc.T("Dejar de oír a {0}", name));
         if (held is Button { Visibility: Visibility.Collapsed } gone
             && (gone == CallButton || gone == ActButton || gone == HangUpButton || gone == CallNoteButton))
         {

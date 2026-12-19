@@ -300,6 +300,7 @@ class Talk:
         self.state = ""
         self._task: asyncio.Task | None = None
         self._stop_why = "hung_up"
+        self._mute_n = 0        # la última petición de silencio atendida, con el número que le puso la app
         self._working = False
         self._heard_at = float("-inf")
         self._chunks = self._replies = 0
@@ -348,7 +349,11 @@ class Talk:
         except (asyncio.CancelledError, Exception):
             pass
 
-    def mute(self, mic: object = None, sound: object = None) -> None:
+    def mute(self, mic: object = None, sound: object = None, number: object = None) -> None:
+        """``number``: el de la petición de la app. Vuelve en cada estado (``mute_n``): así la app sabe que esta, y no
+        una anterior, es la que se atendió, y no enseña «silenciado» antes de que lo esté."""
+        if isinstance(number, int) and not isinstance(number, bool):
+            self._mute_n = number
         if isinstance(mic, bool):
             self.switches.mic_off = mic
         if isinstance(sound, bool):
@@ -359,7 +364,8 @@ class Talk:
     def _say(self, state: str, problem: str = "", why: str = "") -> None:
         self.state = "" if state == ENDED else state
         self._tell({"event": "call", "state": state, "mic_off": self.switches.mic_off,
-                    "sound_off": self.switches.sound_off, "quiet": self.quiet, "problem": problem, "why": why})
+                    "sound_off": self.switches.sound_off, "quiet": self.quiet, "problem": problem, "why": why,
+                    "mute_n": self._mute_n})
 
     def _on_event(self, event) -> None:
         kind = type(event).__name__

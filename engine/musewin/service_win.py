@@ -1543,7 +1543,8 @@ def run(app: bool = False) -> int:
                         asyncio.run_coroutine_threadsafe(service.talk.stop(), loop)
                 elif message.get("op") == "call_mute":
                     if service.talk is not None:
-                        loop.call_soon_threadsafe(service.talk.mute, message.get("mic_off"), message.get("sound_off"))
+                        loop.call_soon_threadsafe(service.talk.mute, message.get("mic_off"), message.get("sound_off"),
+                                                  message.get("n"))
                 elif message.get("op") == "link_preview":
                     # El dueño pulsó «Ver vista previa»: solo entonces se visita la página.
                     threading.Thread(

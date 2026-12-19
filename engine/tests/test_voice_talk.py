@@ -144,7 +144,7 @@ class TalkTest(unittest.TestCase):
             await talk.stop()
             self.assertFalse(talk.active)
             self.assertEqual(self.told[-1], {"event": "call", "state": "ended", "mic_off": False, "sound_off": False,
-                                             "quiet": False, "problem": "", "why": "hung_up"})
+                                             "quiet": False, "problem": "", "why": "hung_up", "mute_n": 0})
             self.assertTrue(self.calls[0].hung_up)          # la llamada del SDK avisa a Muse al cancelarse
             self.assertTrue(self.sounds[0].closed)          # y el micrófono se cierra
             self.assertTrue(self.sessions[0].stopped)
@@ -231,6 +231,29 @@ class TalkTest(unittest.TestCase):
             self.assertEqual(written, [b"\x01\x02", b"\0\0"])
 
         asyncio.run(run())
+
+    def test_a_mute_answers_with_the_number_of_the_request(self) -> None:
+        """La app solo enseña «silenciado» con la respuesta a SU petición: el número vuelve en cada estado."""
+        async def run() -> None:
+            talk = self.talk()
+            talk.start(VM, "pc-1")
+            await self.settle(talk, lambda: "listening" in self.states())
+            self.assertEqual(self.told[-1]["mute_n"], 0)
+            talk.mute(True, None, 4)
+            self.assertEqual((self.told[-1]["mic_off"], self.told[-1]["mute_n"]), (True, 4))
+            talk.mute(None, True)                           # sin número: se queda el último
+            self.assertEqual((self.told[-1]["sound_off"], self.told[-1]["mute_n"]), (True, 4))
+            talk.mute(False, None, True)                    # un «número» que no lo es
+            self.assertEqual((self.told[-1]["mic_off"], self.told[-1]["mute_n"]), (False, 4))
+            talk.mute(True, None, 9)
+            self.assertEqual(self.told[-1]["mute_n"], 9)
+            await talk.stop()
+
+        asyncio.run(run())
+        from pathlib import Path
+        service = Path(voice_talk.__file__).with_name("service_win.py").read_text(encoding="utf-8")
+        self.assertIn('service.talk.mute, message.get("mic_off"), message.get("sound_off"),\n'
+                      '                                                  message.get("n"))', service)
 
     def test_the_pause_refuses_a_call_and_says_why(self) -> None:
         async def run() -> None:

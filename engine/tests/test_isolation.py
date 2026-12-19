@@ -664,6 +664,35 @@ class IsolatedMode(unittest.TestCase):
             self.assertEqual([isolation._key(str(self.app))], state["unsafe"])
             self.assertFalse(isolation.wait_ready(0.1))
 
+    def test_a_read_only_project_inside_an_open_one_that_was_not_marked_holds_every_launch(self) -> None:
+        """Sin su marca heredaría el «se puede escribir» del proyecto de fuera: es tan obligatoria como cerrar."""
+        inner = self.project / "solo-lectura"
+        inner.mkdir()
+        projects = [self.projects[0], {"path": str(inner), "access": "read"}]
+        from musewin.executor_win import WindowsExecutor
+        executor = WindowsExecutor()
+        with self.refusing(inner), self.launching(), mock.patch.object(isolation.wait_ready, "__defaults__", (0.1,)), \
+                mock.patch.object(executor, "_run_child") as run:
+            state = self.sync(projects=projects)
+            self.assertEqual([isolation._key(str(inner))], state["failed"])
+            self.assertEqual([isolation._key(str(inner))], state["unsafe"])
+            self.assertFalse(isolation.wait_ready(0.1))
+            self.assertIn("read-only", isolation.refusal())
+            self.assertFalse(executor.run("system.run", {"command": "echo hola"}, 5000)["ok"])
+            run.assert_not_called()
+        with self.launching():
+            state = self.sync(projects=projects)        # Windows ya deja: queda de solo lectura y se puede lanzar
+            self.assertEqual(([], []), (state["failed"], state["unsafe"]))
+            self.assertTrue(isolation.wait_ready(0.1))
+        self.sync({})
+
+    def test_which_missing_marks_leave_muse_more_than_asked(self) -> None:
+        wanted = {"c:\\cerrada": "closed", "c:\\app": "barred", "c:\\proyecto": "open",
+                  "c:\\proyecto\\lectura": "plain", "c:\\datos": "closed", "c:\\datos\\notas": "plain",
+                  "c:\\datos\\salida": "open", "c:\\proyectos": "plain"}
+        must = {path for path in wanted if isolation._must(path, wanted)}
+        self.assertEqual({"c:\\cerrada", "c:\\app", "c:\\datos", "c:\\proyecto\\lectura"}, must)
+
     def test_with_the_mode_off_nothing_is_held(self) -> None:
         with self.refusing(self.closed):
             self.sync()

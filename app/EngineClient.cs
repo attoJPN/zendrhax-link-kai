@@ -779,10 +779,42 @@ public sealed class EngineClient
 
     public bool InCall => CallState.Length > 0;
 
-    /// <summary>Lo que el dueño tiene silenciado en la llamada.</summary>
+    /// <summary>Lo que el MOTOR tiene silenciado en la llamada: lo último que confirmó. Lo que el dueño acaba de
+    /// pedir no cuenta hasta que el motor lo confirme (<see cref="MicChange"/> dice que está en camino).</summary>
     public bool CallMicOff { get; private set; }
 
     public bool CallSoundOff { get; private set; }
+
+    // Lo pedido que el motor aún no confirmó (null: nada pendiente) y el número de la última petición, que el motor
+    // devuelve en cada estado: una respuesta anterior a esa petición no la da por hecha.
+    private bool? _micAsked, _soundAsked;
+    private int _muteAsked;
+    private bool _micUnconfirmed;
+
+    /// <summary>Hacia dónde va cada interruptor: lo pedido, si hay algo en camino; si no, lo confirmado. De aquí
+    /// parte el siguiente clic, para que dos seguidos no se pisen.</summary>
+    public bool MicWanted => _micAsked ?? CallMicOff;
+
+    public bool SoundWanted => _soundAsked ?? CallSoundOff;
+
+    /// <summary>Se puede decir «silenciado»: el motor lo confirmó y no hay un «ábrelo» en camino.</summary>
+    public bool MicShownOff => CallMicOff && _micAsked != false;
+
+    /// <summary>El cambio del micrófono: "" (ninguno en camino), "muting", "opening", o "failed" si el motor no
+    /// confirmó el último: entonces el micrófono está como dice <see cref="CallMicOff"/>, no como se pidió.</summary>
+    public string MicChange => _micUnconfirmed ? "failed" : _micAsked is not { } asked || asked == CallMicOff ? "" : asked ? "muting" : "opening";
+
+    /// <summary>Hay un silencio pedido sin confirmar, y cuál es: quien lleve el reloj llama a
+    /// <see cref="MuteUnanswered"/> si pasa demasiado.</summary>
+    public bool MutePending => _micAsked is not null || _soundAsked is not null;
+
+    public int MuteNumber => _muteAsked;
+
+    /// <summary>Cuánto se espera la confirmación del motor antes de decir que no llegó.</summary>
+    public static readonly TimeSpan MuteWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>Solo para las comprobaciones: por dónde salen las órdenes en vez de por el motor.</summary>
+    internal Func<string, bool>? Wire { get; set; }
 
     /// <summary>La llamada es «Solo actuar»: la voz de Muse no suena. Se queda con lo de la última hasta que empiece otra.</summary>
     public bool CallQuiet { get; private set; }
@@ -837,9 +869,28 @@ public sealed class EngineClient
     private void Mute(bool? micOff, bool? soundOff)
     {
         if (!InCall) return;
-        // Lo pedido se da por puesto ya: el siguiente clic parte de aquí, no de lo último que contestó el motor.
-        (CallMicOff, CallSoundOff) = (micOff ?? CallMicOff, soundOff ?? CallSoundOff);
-        Send(MuteOrder(micOff, soundOff));
+        // Lo pedido queda «en camino»: el siguiente clic parte de ahí, pero no se enseña como hecho hasta que el
+        // motor lo confirme. Si la orden ni sale, se dice ya.
+        (_micAsked, _soundAsked) = (micOff ?? _micAsked, soundOff ?? _soundAsked);
+        _muteAsked++;
+        _micUnconfirmed = false;
+        var order = MuteOrder(micOff, soundOff);
+        order["n"] = _muteAsked;
+        if (!Send(order))
+        {
+            MuteUnanswered();
+            return;
+        }
+        CallChanged?.Invoke();
+    }
+
+    /// <summary>El motor no confirmó a tiempo, o la orden no salió: lo pedido no se da por hecho. Si era el
+    /// micrófono, se dice (<see cref="MicChange"/> = "failed") hasta el siguiente intento o hasta que confirme.</summary>
+    public void MuteUnanswered()
+    {
+        if (!MutePending) return;
+        _micUnconfirmed = _micAsked is { } asked && asked != CallMicOff;
+        (_micAsked, _soundAsked) = (null, null);
         CallChanged?.Invoke();
     }
 
@@ -852,10 +903,17 @@ public sealed class EngineClient
         return order;
     }
 
-    private void SetCall(string state, bool micOff, bool soundOff, string problem, string end, bool? quiet = null)
+    /// <param name="muteNumber">El número de la última petición de silencio que el motor atendió; null si no lo dice.</param>
+    private void SetCall(string state, bool micOff, bool soundOff, string problem, string end, bool? quiet = null, int? muteNumber = null)
     {
         var live = state is "connecting" or "listening" or "speaking" or "working" ? state : "";
         (CallState, CallMicOff, CallSoundOff) = (live, live.Length > 0 && micOff, live.Length > 0 && soundOff);
+        // Solo la respuesta a la última petición (o una posterior) la da por atendida: una anterior, que llega
+        // tarde, deja lo pedido en camino. Al acabar la llamada no queda nada pendiente.
+        if (live.Length == 0 || muteNumber is not { } answered || answered >= _muteAsked)
+        {
+            (_micAsked, _soundAsked, _micUnconfirmed) = (null, null, false);
+        }
         if ((live.Length > 0 || problem.Length > 0) && quiet is { } silent)
         {
             CallQuiet = silent;     // también la que no llegó a empezar: el aviso dice cuál era
@@ -1223,7 +1281,8 @@ public sealed class EngineClient
                     break;
                 case "call":
                     SetCall(ActivityEntry.Text(message, "state"), Flag(message, "mic_off"), Flag(message, "sound_off"),
-                        ActivityEntry.Text(message, "problem"), ActivityEntry.Text(message, "why"), Flag(message, "quiet"));
+                        ActivityEntry.Text(message, "problem"), ActivityEntry.Text(message, "why"), Flag(message, "quiet"),
+                        message.TryGetProperty("mute_n", out var muted) && muted.TryGetInt32(out var handled) ? handled : null);
                     break;
                 case "muse_says":
                     if (ActivityEntry.Text(message, "id") is { Length: > 0 } said)
@@ -1860,10 +1919,12 @@ public sealed class EngineClient
         }
     }
 
-    private void Send(object message)
+    /// <summary>Manda una orden al motor. False si no salió (no hay motor, o su entrada está rota).</summary>
+    private bool Send(object message)
     {
+        if (Wire is { } wire) return wire(JsonSerializer.Serialize(message));
         var process = _process;
-        if (_stopping || process is null) return;
+        if (_stopping || process is null) return false;
         try
         {
             lock (_writeLock)
@@ -1871,9 +1932,11 @@ public sealed class EngineClient
                 process.StandardInput.WriteLine(JsonSerializer.Serialize(message));
                 process.StandardInput.Flush();
             }
+            return true;
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or ObjectDisposedException)
         {
+            return false;
         }
     }
 

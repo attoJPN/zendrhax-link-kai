@@ -216,7 +216,7 @@ public sealed partial class PermissionsView : UserControl
         }
         if (state.Unsafe.Count > 0)
         {
-            lines.Add(Loc.T("Muse no puede lanzar comandos, terminales ni servidores MCP: tenía que quedar cerrada y no lo está: {0}. Arregla sus permisos, quítala de las carpetas cerradas (o la app de las excluidas), o apaga el modo aislado. La app lo vuelve a intentar sola.", string.Join(", ", state.Unsafe)));
+            lines.Add(Loc.T("Muse no puede lanzar comandos, terminales ni servidores MCP: Windows no dejó proteger {0}, que tenía que quedar cerrada o de solo lectura. Arregla sus permisos, quítala de su lista (carpetas cerradas, apps excluidas o proyectos), o apaga el modo aislado. La app lo vuelve a intentar sola.", string.Join(", ", state.Unsafe)));
         }
         if (stuck is not null)
         {
