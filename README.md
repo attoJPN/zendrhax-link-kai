@@ -32,6 +32,12 @@ tools of your PC.
   and without sending pictures. It does not know what the moving thing is, and
   it takes seconds to act: it is not for games that need fast reactions.
 - Operate supported controls in the background without moving the pointer.
+- Do a predictable sequence in one go (a "Save as", an installer): Muse sends
+  all the steps at once and the PC waits for each button to show up and
+  presses it by its name, without asking Muse between steps. If something
+  does not show up in time, or what Muse said would be a bad sign appears, it
+  stops there. It only saves time on what is predictable: deciding is still
+  up to Muse, and each of its decisions takes seconds.
 - Read a whole page or conversation, without pictures, and wait until the
   other side finishes answering.
 - Point at something on the screen: ask where a button is and it draws a

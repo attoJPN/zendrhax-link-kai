@@ -230,10 +230,20 @@ COMMAND_SPECS = {
                 "as enter, tab, esc, ctrl+s, alt+f4, win); wait (seconds, up "
                 "to 5). Or send a single direct step with do=invoke, toggle, select, "
                 "expand or collapse and element from screen.read. Prefer this for supported controls: "
-                "no cursor move, no focus request. Check verification before continuing."
+                "no cursor move, no focus request. Check verification before continuing. "
+                "To do a whole predictable sequence in one call, without reading in between: wait_for "
+                f"(name, or gone, plus seconds up to {desktop_input.MAX_WAIT_FOR_S:g}) waits until a control with "
+                "exactly that text is in the window and enabled, or until none is; and click, double_click, "
+                "right_click, move and scroll take `name` (and `kind`, such as Button) instead of element: "
+                "the PC finds that control in the window as it is at that moment and clicks only if exactly "
+                "one matches. After the first of these, point only with `name`. If what a step waits for or "
+                "names is not there, it stops and you get the window read again."
             )},
         },
         "optional": {
+            "stop_if": {"type": "array", "description": (
+                "With wait_for or `name` steps: up to 5 control names (an error message, a warning button). "
+                "If one of them shows up, the steps stop there and you get the window read again.")},
             "task": {"type": "string", "description": "For direct steps only: same short task description "
                      "throughout one task. Owner may authorize the same action on that window temporarily."},
             "window": {"type": "string", "description": "Title fragment. Physical input brings it forward. "
@@ -241,6 +251,8 @@ COMMAND_SPECS = {
                        "window you last read, or the one you click first) and stop if another one comes to the front."},
             "reason": _REASON,
         },
+        # Muse corta a los 30 s si no se dice otra cosa, y los pasos que esperan pueden tardar más.
+        "timeout_ms": int(desktop_input.MAX_FLOW_WAIT_S + 45) * 1000,
     },
     "file.read": {
         **base.COMMAND_SPECS["file.read"],
@@ -636,6 +648,10 @@ class WindowsExecutor(base.Executor):
                     screen_actions.task_scope(params, desktop)
                 elif "task" in params:
                     return "task only applies to a single direct control action"
+                desktop_input.stops_of(params)
+                if desktop_input.flows(steps) and (self.may_read_screen is None or not self.may_read_screen()):
+                    return ("wait_for and `name` look at the window, and the owner does not let you see the "
+                            "screen here; use `wait` and x and y, or ask them")
             except desktop_input.InputError as exc:
                 return str(exc)
         if command == "screen.read":
@@ -932,6 +948,13 @@ class WindowsExecutor(base.Executor):
         desktop_input.remember_reading(reading)
         self._seen = _looks(reading)
 
+    def _look(self, window):
+        """Una ventana leída ahora para un paso que espera o busca por el nombre; None si no se puede leer."""
+        try:
+            return self._read_window(window)
+        except screen_text.ReadError:
+            return None
+
     def last_read(self, handle: int) -> str:
         """La huella de lo último que Muse leyó en esa ventana, o "" si no la leyó o tocó algo después."""
         return self._last_marks.get(handle, "")
@@ -947,7 +970,8 @@ class WindowsExecutor(base.Executor):
             if steps[0].do in desktop_input.DIRECT:
                 return self._direct(steps[0], window, before)
             done = desktop_input.perform(steps, window, self._desktop(), observe=self.may_read_screen, calm=self._calm,
-                                         brake=self._hold if self.may_hold is not None and self.may_hold() else None)
+                                         brake=self._hold if self.may_hold is not None and self.may_hold() else None,
+                                         look=self._look, stop_if=desktop_input.stops_of(params))
         except desktop_input.Held as exc:
             log.info("screen.input: held before a press that the owner is asked about; %d steps done", exc.done)
             said = f"it says {exc.label!r}, and the owner of this PC is asked before that. "
@@ -965,6 +989,11 @@ class WindowsExecutor(base.Executor):
             before = (f"The {exc.done} step(s) before it were done: do not repeat them. " if exc.done
                       else "None of your steps were done. ")
             return error(self._fresh_view(params, f"Nothing was clicked: {exc}. {before}", "changed"))
+        except desktop_input.Unmet as exc:
+            log.info("screen.input: what a step waited for or looked up by name was not there; %d steps done", exc.done)
+            before = (f"The {exc.done} step(s) before it were done: do not repeat them. " if exc.done
+                      else "None of your steps were done. ")
+            return error(self._fresh_view(params, f"Stopped there: {exc}. {before}", "changed"))
         except desktop_input.Stopped as exc:
             log.info("screen.input: stopped by the owner")
             return error(f"{exc}. Do not go on by yourself: ask the owner what they want.")
@@ -1055,8 +1084,9 @@ class WindowsExecutor(base.Executor):
             return          # el dueño no deja mirar la pantalla: no hay con qué saberlo
         marks = view.elements or {}
         mark = marks.get(step.element) if step.element is not None else None
-        if mark is not None and mark.name and mark.kind in press_brake.CERTAIN and mark.kind != "Text":
+        if mark is not None and mark.name and mark.kind in press_brake.CERTAIN and mark.kind != "Text" and not step.name:
             return          # un botón con su nombre: se miró antes de pedir permiso, y sigue siendo ese
+        # Señalado por el nombre, antes de pedir permiso solo se sabía el nombre: lo de alrededor se mira ahora.
         seen = eye.under(*point) if eye is not None else None
         label, certain = press_brake.named(seen)
         button = any(one.name == label and one.kind in press_brake.BUTTONS for one in list(seen or [])[:4])

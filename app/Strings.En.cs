@@ -676,6 +676,9 @@ internal static class Strings
         ["Escribir: {0}"] = "Type: {0}",
         ["Pulsar {0}"] = "Press {0}",
         ["Esperar un momento"] = "Wait a moment",
+        ["Esperar a que aparezca «{0}»"] = "Wait until “{0}” shows up",
+        ["Esperar a que desaparezca «{0}»"] = "Wait until “{0}” is gone",
+        ["Parar si aparece «{0}»"] = "Stop if “{0}” shows up",
         ["{0} en «{1}»"] = "{0} in “{1}”",
         ["Acciones: {0}"] = "Actions: {0}",
         ["Mientras lo hace, no toques el ratón ni el teclado. Para pararlo, mueve el ratón o mantén pulsada Esc"] =

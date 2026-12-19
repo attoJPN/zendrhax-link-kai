@@ -392,7 +392,7 @@ def describe(name: str, params: dict) -> tuple[str, str]:
         return "Muse quiere leer lo que hay en una ventana:", f"Leerá el texto de {what}."
     if name == "screen.input":
         return ("Muse quiere usar el ratón y el teclado en tu PC:",
-                json.dumps({key: params[key] for key in ("window", "steps", "task") if key in params},
+                json.dumps({key: params[key] for key in ("window", "steps", "stop_if", "task") if key in params},
                            ensure_ascii=False, indent=1))
     if name in ("file.read", "file.text"):
         return "Muse quiere leer este archivo de tu PC:", str(params.get("path", ""))

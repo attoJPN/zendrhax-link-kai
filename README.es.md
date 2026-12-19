@@ -32,6 +32,12 @@ herramientas de tu PC.
   velocidad, por escrito y sin mandar fotos. No sabe qué es lo que se mueve, y
   tarda segundos en actuar: no sirve para juegos de reflejos.
 - Activar controles compatibles en segundo plano sin mover el puntero.
+- Hacer de un tirón una secuencia previsible (un «Guardar como», un
+  instalador): Muse manda todos los pasos a la vez y el PC espera a que
+  aparezca cada botón y lo pulsa por su nombre, sin consultar a Muse entre
+  paso y paso. Si algo no aparece a tiempo, o sale lo que Muse dijo que sería
+  mala señal, se para ahí. Solo ahorra tiempo en lo previsible: decidir sigue
+  siendo cosa de Muse, y cada decisión suya tarda segundos.
 - Leer entera una página o una conversación, sin fotos, y esperar a que
   terminen de contestarle.
 - Señalarte algo en la pantalla: si le preguntas dónde está un botón, lo

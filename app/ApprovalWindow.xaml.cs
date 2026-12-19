@@ -314,6 +314,9 @@ public sealed partial class ApprovalWindow : Window
         "key" when step.Where.Length > 0 => Loc.T("Pulsar {0} en «{1}»", step.Keys, step.Where),
         "key" => Loc.T("Pulsar {0}", step.Keys),
         "wait" => Loc.T("Esperar un momento"),
+        "wait_for" => Loc.T("Esperar a que aparezca «{0}»", step.Where),
+        "wait_gone" => Loc.T("Esperar a que desaparezca «{0}»", step.Where),
+        "stop_if" => Loc.T("Parar si aparece «{0}»", step.Where),
         _ => step.Do,
     };
 

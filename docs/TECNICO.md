@@ -410,6 +410,31 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
   cambió nada, cambia sin parar, casi no tiene elementos, no se deja leer o lo
   último que Muse vio fue una foto, dura lo que pidió. Mover el ratón, Esc y la
   pausa la cortan igual que siempre.
+- **Pasos que miran por su cuenta.** `wait_for` (con `name`, o `gone`, y
+  `seconds`, 30 como mucho y 60 entre todos los de una petición) lee la ventana
+  cada 0,15 s hasta que haya un control con ese texto exacto y encendido, o
+  hasta que no quede ninguno (en una ventana con menos de ocho controles cada
+  lectura tarda 0,6 s más, porque se repite por si el programa aún despierta). Y `click`, `double_click`, `right_click`, `move`
+  y `scroll` admiten `name` (y `kind`) en lugar de `element`: el control se
+  busca en la ventana tal como está en ese momento y solo se pulsa si coincide
+  exactamente uno. Se lee la ventana de los pasos o, si lo tiene delante, un
+  diálogo suyo. Tras el primero de estos pasos ya no valen números ni píxeles
+  de la lectura anterior. `stop_if` lleva hasta cinco nombres ante los que se
+  para. Si algo no llega a tiempo, hay dos con ese nombre o sale un `stop_if`,
+  no se hace ese paso ni los siguientes y Muse recibe la ventana leída de
+  nuevo. Todo lo demás es lo de siempre: el clic pasa por las mismas
+  comprobaciones (ventanas propias, apps excluidas, otra ventana encima, que el
+  control siga bajo el ratón), el dueño lo corta moviendo el ratón, con Esc o
+  con la pausa, y hace falta el permiso de ver la pantalla; si se retira a
+  medias, se para y no se entrega nada leído. El freno de «borrar, enviar,
+  comprar» juzga el nombre antes de pedir permiso y vuelve a mirar lo de
+  alrededor justo antes de pulsar. El permiso enseña cada paso con su nombre:
+  «Esperar a que aparezca «Guardar»», «Hacer clic en «Guardar»». La orden
+  declara 105 s de plazo, porque Muse corta a los 30 s si no se dice otra cosa.
+  Límites: el nombre tiene que ser el exacto (sin distinguir mayúsculas), así
+  que no sirve en ventanas dibujadas que no dan nombres; un control que cambia
+  de nombre según el idioma no se encuentra; y no acelera nada que haya que
+  pensar: solo quita las idas y vueltas a Muse entre pasos ya decididos.
 - Límite conocido: con "Ejecutar comandos" sin preguntar, un comando de Muse
   corre como el dueño y también podría manejar ventanas o cambiar estos
   permisos; `screen.input` no añade ni quita nada a eso.

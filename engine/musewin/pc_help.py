@@ -312,6 +312,17 @@ Seeing and using the screen.
   `window` and one `wait` step.
 - Something is loading: end with one `wait` of 3 to 5 seconds. It ends sooner by itself once the window has
   changed and stayed still, and the result brings the new reading: do not read again in between.
+- A sequence you can predict (a save dialog, an installer, a form): send it whole in one `screen.input`, so
+  the PC does the looking between steps instead of you. `{"do": "wait_for", "name": "Save", "seconds": 10}`
+  waits until a control with exactly that text is in the window and enabled (`gone` instead of `name`: until
+  none is), looking several times a second; and click, double_click, right_click, move and scroll take
+  `name` (plus `kind`, such as Button, if two share it) instead of `element`: the control is found in the
+  window as it is at that moment, and nothing is clicked unless exactly one matches. After the first of
+  these, point only with `name`: the numbers of your last reading may be out of date. Add `stop_if` with the
+  names of what would mean trouble (an error text, a Retry button). If something is not there in time, or a
+  `stop_if` name shows up, it stops there and you get the window read again: say what happened or decide
+  from that reading. Names are the ones `screen.read` shows; guess one only for a `wait_for`. Use this for
+  steps that need no thinking; when what comes next depends on what the screen says, read first.
 """,
     "reading": """\
 Reading something to the owner, and talking with someone on the screen (another AI, a person in

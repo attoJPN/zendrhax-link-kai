@@ -244,7 +244,12 @@ def of_steps(steps, view) -> list[tuple[str, str] | None]:
     pressed = False
     for step in steps:
         hit = None
-        if step.do in ("click", "double_click", "invoke") and view is not None:
+        if step.do in ("click", "double_click") and getattr(step, "name", ""):
+            # Señala por el nombre, que aún no se ha visto: se juzga el nombre, y al pulsar se mira lo de alrededor.
+            why = reason(step.name, "", not step.kind or step.kind in BUTTONS) if (
+                not step.kind or step.kind in PRESSED) else None
+            hit = (why, step.name) if why else None
+        elif step.do in ("click", "double_click", "invoke") and view is not None:
             mark = marks.get(step.element) if step.element is not None else None
             why = reason(mark.name, around, mark.kind in BUTTONS) if mark and mark.kind in PRESSED else None
             hit = (why, mark.name) if why else _remembered(view, step)

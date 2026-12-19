@@ -53,7 +53,14 @@ POINTER_STEPS = ("click", "double_click", "right_click", "move", "drag", "scroll
 PRESS_STEPS = ("click", "double_click", "right_click", "drag")      # los que hacen algo donde apuntan
 KEY_STEPS = ("type", "key")                 # van a la ventana de delante: solo si es la del permiso
 DIRECT = ("invoke", "toggle", "select", "expand", "collapse")
-ALL_STEPS = (*DIRECT, *POINTER_STEPS, "type", "key", "wait")
+WAIT_FOR = "wait_for"       # espera a que algo aparezca o se vaya de la ventana: lo mira el PC, no Muse
+NAMED_STEPS = ("click", "double_click", "right_click", "move", "scroll")     # los que pueden señalar por el nombre
+ALL_STEPS = (*DIRECT, *POINTER_STEPS, "type", "key", "wait", WAIT_FOR)
+MAX_NAME_CHARS = 120
+MAX_WAIT_FOR_S = 30.0       # lo más que espera un paso a que algo aparezca o se vaya
+MAX_FLOW_WAIT_S = 60.0      # y todos los de una petición juntos
+MAX_STOPS = 5               # nombres ante los que una petición puede decir que se pare
+POLL_S = 0.15               # cada cuánto se mira la ventana mientras se espera: leerla cuesta centésimas
 
 _KEYS = {
     "enter": 0x0D, "return": 0x0D, "tab": 0x09, "esc": 0x1B, "escape": 0x1B, "space": 0x20,
@@ -136,11 +143,19 @@ class Step:
     keys: tuple[str, ...] = ()      # nombres de teclas, los modificadores primero
     amount: int = 0                 # muescas de la rueda; positivo, hacia abajo
     seconds: float = 0.0
+    name: str = ""                  # o el nombre de un control, que se busca en la ventana justo antes (``screen_flow``)
+    kind: str = ""                  # y, si hace falta, su tipo: Button, Edit...
+    gone: bool = False              # ``wait_for``: se espera a que deje de estar
+
+
+def flows(steps: list[Step]) -> bool:
+    """Si algún paso espera a algo o lo busca por su nombre: entonces los lleva ``screen_flow``."""
+    return any(step.do == WAIT_FOR or step.name for step in steps)
 
 
 def sends(steps: list[Step]) -> bool:
     """Si los pasos acaban enviando algo: Intro, o un clic justo después de escribir."""
-    done = [step for step in steps if step.do != "wait"]
+    done = [step for step in steps if step.do not in ("wait", WAIT_FOR)]
     if not done:
         return False
     last = done[-1]
@@ -254,6 +269,11 @@ def remember(shot: screen.Capture) -> None:
 def remember_reading(reading) -> None:
     """Muse acaba de recibir esta lectura (``screen_text.Reading``): sus números y píxeles se refieren a ella."""
     global _view
+    _view = view_of(reading)
+
+
+def view_of(reading) -> View:
+    """Una lectura, como vista con la que señalar. No se recuerda: Muse aún no la ha recibido."""
     area = reading.area
     named: dict[tuple[str, str], int] = {}
     for element in reading.elements:
@@ -264,8 +284,8 @@ def remember_reading(reading) -> None:
                              element.width, element.height, named[element.kind, element.name] == 1, element.marks)
         for element in reading.elements
     }
-    _view = View(dict(area), 1.0, area["width"], area["height"], reading.handle,
-                 f"the window {reading.title!r}", time.monotonic(), elements, reading.pid, reading.title)
+    return View(dict(area), 1.0, area["width"], area["height"], reading.handle,
+                f"the window {reading.title!r}", time.monotonic(), elements, reading.pid, reading.title)
 
 
 def remember_text(digest: bytes) -> None:
@@ -301,6 +321,25 @@ def _spot(item: dict, index: int, prefix: str = "") -> tuple[int | None, int | N
     return _whole(item.get(prefix + "x"), prefix + "x", index), _whole(item.get(prefix + "y"), prefix + "y", index), None
 
 
+def _name(value: object, index: int) -> str:
+    """El texto de un control, como lo pide Muse: una línea corta."""
+    if not isinstance(value, str) or not value.strip():
+        raise InputError(f"step {index}: name must be the text of a control, as screen.read shows it")
+    value = " ".join(value.split())
+    if len(value) > MAX_NAME_CHARS or not value.isprintable():
+        raise InputError(f"step {index}: name must be one short line, up to {MAX_NAME_CHARS} characters")
+    return value
+
+
+def _kind(item: dict, index: int) -> str:
+    kind = item.get("kind")
+    if kind is None:
+        return ""
+    if not isinstance(kind, str) or not kind.isalpha() or len(kind) > 30:
+        raise InputError(f"step {index}: kind is a control type as screen.read shows it, such as Button or Edit")
+    return kind
+
+
 def keys_of(combo: object, index: int = 1) -> tuple[str, ...]:
     """``"ctrl+shift+s"`` en nombres de teclas conocidos, los modificadores delante."""
     if not isinstance(combo, str) or not combo.strip():
@@ -328,6 +367,8 @@ def parse(raw: object) -> list[Step]:
     if len(raw) > MAX_STEPS:
         raise InputError(f"at most {MAX_STEPS} steps per call; take a screen.capture and continue from there")
     steps = []
+    looked = 0          # el primer paso que mira la ventana de nuevo: desde ahí, los números de antes ya no valen
+    waiting = 0.0
     for index, item in enumerate(raw, 1):
         do = item.get("do") if isinstance(item, dict) else None
         if do not in ALL_STEPS:
@@ -336,7 +377,37 @@ def parse(raw: object) -> list[Step]:
             if len(raw) != 1 or set(item) != {"do", "element"}:
                 raise InputError("use exactly one direct step with do and element, without coordinates")
             steps.append(Step(do, element=_spot(item, index)[2]))
+        elif do == WAIT_FOR:
+            name, gone = item.get("name"), item.get("gone")
+            if (name is None) == (gone is None):
+                raise InputError(f"step {index}: wait_for takes `name` (wait until a control with that text is "
+                                 "there) or `gone` (wait until none is), not both")
+            seconds = item.get("seconds")
+            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 < seconds <= MAX_WAIT_FOR_S:
+                raise InputError(f"step {index}: seconds is the longest to wait, a number up to {MAX_WAIT_FOR_S:g}")
+            waiting += float(seconds)
+            if waiting > MAX_FLOW_WAIT_S:
+                raise InputError(f"the wait_for steps of one call may wait {MAX_FLOW_WAIT_S:g} seconds in all; "
+                                 "send the rest in another call")
+            steps.append(Step(do, name=_name(name if gone is None else gone, index), kind=_kind(item, index),
+                              gone=gone is not None, seconds=float(seconds)))
+            looked = looked or index
+        elif do in POINTER_STEPS and isinstance(item, dict) and item.get("name") is not None:
+            if do not in NAMED_STEPS or any(key in item for key in ("element", "x", "y")):
+                raise InputError(f"step {index}: `name` goes alone, without element, x or y, and only with "
+                                 f"{', '.join(NAMED_STEPS)}")
+            amount = 0
+            if do == "scroll":
+                amount = item.get("amount")
+                if isinstance(amount, bool) or not isinstance(amount, int) or not 0 < abs(amount) <= MAX_SCROLL:
+                    raise InputError(f"step {index}: amount is the number of wheel notches, 1 to {MAX_SCROLL}; "
+                                     "negative scrolls up")
+            steps.append(Step(do, name=_name(item["name"], index), kind=_kind(item, index), amount=amount))
+            looked = looked or index
         elif do in POINTER_STEPS:
+            if looked:
+                raise InputError(f"step {index}: step {looked} looks at the window again, so the numbers and pixels "
+                                 "of your last reading may no longer be right after it; point with `name` from there on")
             x, y, element = _spot(item, index)
             if do == "drag":
                 to_x, to_y, to_element = _spot(item, index, "to_")
@@ -408,11 +479,22 @@ def plan(params: dict, desktop: "Desktop | None" = None) -> list[dict]:
     # Adónde va lo que se escribe: el dueño lo ve en el permiso, y luego no puede ir a otra ventana.
     destination = window or (view.title or view.what if view is not None and view.handle else "")
     labels = press_brake.of_steps(steps, view)
+    stops = stops_of(params)
+    if stops:
+        lines.append({"do": "stop_if", "where": "», «".join(stops)})
     for step, risky in zip(steps, labels):
         line: dict = {"do": step.do}
         if step.do in DIRECT:
             mark = (view.elements or {}).get(step.element) if view else None
             line["where"] = f"{mark.label} — {view.title}" if mark else ""
+        elif step.do == WAIT_FOR:
+            line = {"do": "wait_gone" if step.gone else WAIT_FOR, "where": step.name, "seconds": step.seconds}
+        elif step.do in POINTER_STEPS and step.name:
+            # El nombre es lo que se buscará y lo único que se pulsará: el dueño lo lee tal cual.
+            line["where"] = step.name
+            if step.do == "scroll":
+                line["amount"] = step.amount
+            destination = destination or window
         elif step.do in POINTER_STEPS:
             named = (view.elements or {}).get(step.element) if view is not None and step.element else None
             line["where"] = named.label if named else window or _where(view, step, desktop)
@@ -533,9 +615,94 @@ class Held(InputError):
         self.label, self.done = label, done
 
 
+class Unmet(InputError):
+    """Lo que un paso esperaba o buscaba por su nombre no está (o apareció algo ante lo que había que parar).
+
+    Los pasos anteriores se hicieron; ese y los siguientes, no.
+    """
+
+    def __init__(self, message: str, done: int) -> None:
+        super().__init__(message)
+        self.done = done
+
+
+def stops_of(params: dict) -> tuple[str, ...]:
+    """``stop_if``: los nombres ante los que se para. ``InputError`` si no vale."""
+    raw = params.get("stop_if") if isinstance(params, dict) else None
+    if raw is None:
+        return ()
+    raw = [raw] if isinstance(raw, str) else raw
+    if not isinstance(raw, list) or not 0 < len(raw) <= MAX_STOPS:
+        raise InputError(f"stop_if is a control name or a list of up to {MAX_STOPS}")
+    if not flows(parse(params.get("steps"))):
+        raise InputError("stop_if only applies together with wait_for or `name` steps")
+    try:
+        return tuple(_name(item, 0) for item in raw)
+    except InputError:
+        raise InputError(f"stop_if: each one is the text of a control, one short line up to {MAX_NAME_CHARS} "
+                         "characters") from None
+
+
+def _same(one: str, other: str) -> bool:
+    return " ".join(one.split()).casefold() == " ".join(other.split()).casefold()
+
+
+def _there(reading, name: str, kind: str = "") -> list:
+    """Los controles de la lectura que se llaman así (y son de ese tipo). Uno apagado no cuenta: aún no está."""
+    return [element for element in reading.elements
+            if _same(element.name, name) and "d" not in element.marks
+            and (not kind or element.kind.casefold() == kind.casefold())]
+
+
+def _stop_seen(reading, stops: tuple[str, ...], index: int) -> None:
+    for name in stops:
+        if reading is not None and _there(reading, name):
+            raise Unmet(f"step {index} was not done: a control named {name!r} is in the window, and you said to "
+                        "stop if it showed up", index - 1)
+
+
+def _await(step: Step, see, desktop: "Desktop", last: tuple[int, int], index: int, total: int, sees,
+           stops: tuple[str, ...]) -> None:
+    """Mira la ventana hasta que eso esté (o deje de estar). ``Unmet`` si no pasa a tiempo."""
+    until = time.monotonic() + step.seconds * desktop.pace
+    while True:
+        _owner_check(desktop, last, index, total)
+        if sees is None or not sees():
+            raise Stopped(f"the owner no longer lets you see the screen, so this stopped before step {index} of {total}")
+        _guard(desktop.foreground(), index)
+        reading = see()
+        _stop_seen(reading, stops, index)
+        if reading is not None and bool(_there(reading, step.name, step.kind)) != step.gone:
+            return
+        if time.monotonic() >= until:
+            what = f"{step.kind} {step.name!r}" if step.kind else repr(step.name)
+            raise Unmet(f"step {index}: " + (
+                "the window could not be read" if reading is None
+                else f"{what} is still there after {step.seconds:g} s" if step.gone
+                else f"nothing named {what} was there (and enabled) within {step.seconds:g} s"), index - 1)
+        time.sleep(min(POLL_S, max(0.0, until - time.monotonic())))
+
+
+def _found(step: Step, reading, index: int) -> tuple[View, Step]:
+    """El control que un paso señala por su nombre, en la ventana como está ahora: su vista y el paso ya con número."""
+    what = f"{step.kind} {step.name!r}" if step.kind else repr(step.name)
+    if reading is None:
+        raise Unmet(f"step {index}: the window could not be read to look for {what}", index - 1)
+    matches = _there(reading, step.name, step.kind)
+    if len(matches) != 1:
+        raise Unmet(f"step {index}: " + (
+            f"nothing named {what} is in the window now (or it is disabled)" if not matches
+            else f"{len(matches)} controls are named {what}: add `kind`, or point with `element`"), index - 1)
+    return view_of(reading), replace(step, element=matches[0].number)
+
+
 def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | None" = None, *, observe=None,
-            calm: "Callable[[threading.Event], bool] | None" = None, brake=None) -> dict:
+            calm: "Callable[[threading.Event], bool] | None" = None, brake=None, look=None,
+            stop_if: tuple[str, ...] = ()) -> dict:
     """Hace los pasos, de uno en uno. ``InputError`` si alguno no se pudo; ``Stopped`` si el dueño lo paró.
+
+    ``look(ventana)`` lee una ventana ahora (o None si no se puede): con él, un paso espera a que algo aparezca
+    o señala por el nombre. ``stop_if``: nombres ante los que esos pasos paran (``Unmet``).
 
     ``calm`` mira, en otro hilo, si la ventana ya cambió y se quedó quieta: entonces una pausa larga que sea el
     último paso termina antes. Si no lo sabe, o lo duda, la pausa dura lo que pidió Muse.
@@ -547,17 +714,21 @@ def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | No
         raise InputError("another screen.input is still running; wait for it")
     try:
         with screen._RealPixels():
-            return _perform(steps, window, desktop or Desktop(), observe, calm, brake)
+            return _perform(steps, window, desktop or Desktop(), observe, calm, brake, look, stop_if)
     finally:
         forget_pages()
         _busy.release()
 
 
-def _perform(steps: list[Step], window: str | None, desktop: "Desktop", observe=None, calm=None, brake=None) -> dict:
+def _perform(steps: list[Step], window: str | None, desktop: "Desktop", observe=None, calm=None, brake=None,
+             look=None, stop_if: tuple[str, ...] = ()) -> dict:
     if any(step.do in DIRECT for step in steps):
         raise InputError("direct steps require the window reader")
+    if flows(steps) and (look is None or observe is None or not observe()):
+        raise InputError("wait_for and `name` look at the window, and the owner does not let you see the screen here; "
+                         "use `wait` and x and y, or ask them")
     view = _view
-    pointing = any(step.do in POINTER_STEPS for step in steps)
+    pointing = any(step.do in POINTER_STEPS and not step.name for step in steps)
     if pointing:
         if view is None:
             raise InputError("look first with screen.read (or screen.capture): elements and pixels refer "
@@ -567,28 +738,33 @@ def _perform(steps: list[Step], window: str | None, desktop: "Desktop", observe=
                         "use screen.read again")
     # Arranca ya, mientras la ventana viene al frente, para no hacer esperar al primer clic.
     verify = observe is not None and observe() and isinstance(desktop, Desktop) and any(s.do != "wait" for s in steps)
-    aim = any(step.do in PRESS_STEPS and (step.element or step.to_element or brake is not None) for step in steps)
+    aim = any(step.do in PRESS_STEPS and (step.element or step.to_element or step.name or brake is not None)
+              for step in steps)
     eye = desktop.eye() if aim or verify else None
     try:
-        return _aimed(steps, window, view, pointing, desktop, eye, observe if verify else None, calm, brake)
+        return _aimed(steps, window, view, pointing, desktop, eye, observe if verify else None, calm, brake,
+                      look, observe, stop_if)
     finally:
         if eye is not None:
             eye.close()
 
 
 def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: bool, desktop: "Desktop", eye, observe=None,
-           calm=None, brake=None) -> dict:
+           calm=None, brake=None, look=None, sees=None, stops: tuple[str, ...] = ()) -> dict:
     target = 0
     early = 0.0
     keyboard = any(step.do in KEY_STEPS for step in steps)
+    flow = flows(steps)
     if window:
         target = desktop.find(window)
         if not target:
             raise InputError(f"no open window has {window!r} in its title")
-    elif (pointing or keyboard) and view is not None and view.handle:
+    elif (pointing or keyboard or flow) and view is not None and view.handle:
         target = view.handle
         if not desktop.exists(target):
             raise InputError("the window you last saw is closed; use screen.read again")
+    if flow and not target:
+        raise InputError("wait_for and `name` need to know which window: pass `window`, or read it first with screen.read")
     if target:
         _guard(desktop.info(target), 0)
         desktop.activate(target)
@@ -596,7 +772,13 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
     if pointing:
         origin = desktop.origin(view.handle) if view.handle else (view.area["x"], view.area["y"])
     # Un clic solo cae en la ventana de la lectura o en la que se nombró (o en sus menús, del mismo programa).
-    expected = desktop.info(target or view.handle).pid if pointing and (target or view.handle) else 0
+    anchor = target or (view.handle if view is not None else 0)
+    expected = desktop.info(anchor).pid if (pointing or flow) and anchor else 0
+
+    def see():
+        """La ventana de los pasos, o el diálogo suyo que esté delante (Guardar como…), leída ahora."""
+        front = desktop.foreground()
+        return look(front.handle if front.handle and desktop.related(target, front.handle) else target)
 
     total = len(steps)
     last = desktop.cursor()
@@ -614,25 +796,37 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
         try:
             _owner_check(desktop, last, index, total)
             before = desktop.foreground()
-            previous = state(before) if step.do != "wait" else None
+            previous = state(before) if step.do not in ("wait", WAIT_FOR) else None
             if observe:
                 _owner_check(desktop, last, index, total)
                 if desktop.foreground().handle != before.handle:
                     raise Stopped("focus changed before the action")
-            if step.do in POINTER_STEPS:
-                point = _to_screen(view, origin, step.x, step.y, index, step.element)
-                end = (_to_screen(view, origin, step.to_x, step.to_y, index, step.to_element)
+            if step.do == WAIT_FOR:
+                _await(step, see, desktop, last, index, total, sees, stops)
+            elif step.do in POINTER_STEPS:
+                seen, base = view, origin
+                if step.name:
+                    # Se busca ahora, no cuando Muse lo pidió: lo que apareció entretanto ya está en su sitio.
+                    if sees is None or not sees():
+                        raise Stopped("the owner no longer lets you see the screen, so this stopped before "
+                                      f"step {index} of {total}")
+                    reading = see()
+                    _stop_seen(reading, stops, index)
+                    seen, step = _found(step, reading, index)
+                    base = desktop.origin(seen.handle)
+                point = _to_screen(seen, base, step.x, step.y, index, step.element)
+                end = (_to_screen(seen, base, step.to_x, step.to_y, index, step.to_element)
                        if step.do == "drag" else None)
                 for spot in (point, end):
                     if spot is not None:
                         under = desktop.at(*spot)
                         _guard(under, index)
-                        if expected and (under.pid != expected or not desktop.related(target or view.handle, under.handle)):
+                        if expected and (under.pid != expected or not desktop.related(anchor, under.handle)):
                             raise InputError(f"step {index}: another window ({under.title or under.process}) "
                                              "covers that spot; use screen.read again")
                 if not destination and step.do in PRESS_STEPS:
                     destination = desktop.at(*point).handle
-                def check(view=view, step=step, point=point, end=end, index=index) -> None:
+                def check(view=seen, step=step, point=point, end=end, index=index) -> None:
                     _still_there(view, step.element, point, eye, index)
                     if end is not None:
                         _still_there(view, step.to_element, end, eye, index)
@@ -659,6 +853,8 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
             after = desktop.foreground()
             if step.do == "wait":
                 checks.append("waited")
+            elif step.do == WAIT_FOR:
+                checks.append("gone" if step.gone else "appeared")
             elif step.do in POINTER_STEPS and desktop.cursor() != last:
                 checks.append("pointer_moved")
             elif after.handle != before.handle:
@@ -669,9 +865,9 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                 checks.append("focused_control_changed")
             else:
                 checks.append("pointer_in_place" if step.do in POINTER_STEPS else "sent_unconfirmed")
-            if index < total and blocked(after) and step.do != "wait":
+            if index < total and blocked(after) and step.do not in ("wait", WAIT_FOR):
                 raise Stopped(f"focus entered a blocked app after step {index}")
-        except (Stopped, Changed, Held):
+        except (Stopped, Changed, Held, Unmet):
             raise
         except InputError as problem:
             done = f"; the {index - 1} step(s) before it were done" if index > 1 else ""
