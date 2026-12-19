@@ -439,7 +439,11 @@ class IsolatedMode(unittest.TestCase):
         subprocess.run(["icacls", str(alien), "/inheritance:r", "/grant:r", f"{me}:(M)", "*S-1-3-4:(RX)"],
                        capture_output=True, check=True)
         self.assertEqual(0, isolation._put_label(str(self.closed), isolation.CLOSED))      # Windows dice que sí…
-        self.assertFalse(isolation.sealed(alien))                                           # …y no llegó
+        if isolation.sealed(alien):
+            # Un administrador con todos sus privilegios (la máquina de pruebas de GitHub) sí puede marcarlo:
+            # ahí no hay nada que se quede sin la marca, y el caso no se puede montar.
+            isolation._put_label(str(self.closed), "S:")
+            self.skipTest("this account can mark a file it has no right over (an elevated administrator)")
         isolation._put_label(str(self.closed), "S:")
         state = self.sync()
         self.assertIn(isolation._key(str(self.closed)), state["failed"])
