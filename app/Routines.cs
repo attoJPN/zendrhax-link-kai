@@ -59,6 +59,12 @@ public static class Routines
     // primero es lo que impide mandar dos veces lo mismo aunque el disco no deje apuntarlo.
     private static readonly HashSet<string> Queued = [];
     private static readonly Dictionary<int, (string Id, string Day)> Waiting = [];
+    // El último envío de cada rutina: la respuesta de uno anterior, si llega tarde, ya no cambia cómo quedó.
+    private static readonly Dictionary<string, int> Latest = [];
+
+    /// <summary>Hay que sellar y todavía no se pudo guardar el primer sello: no se sabe cuáles son las del dueño,
+    /// así que ninguna sale sola hasta que se pueda (se ven y se pueden mandar a mano).</summary>
+    public static bool Unsealed => Sealing && SealReader() is null && !SealedBefore();
 
     /// <summary>La hora «HH:mm» bien escrita, o null si no es una hora.</summary>
     public static string? Hour(string? written) =>
@@ -74,10 +80,36 @@ public static class Routines
     /// <summary>Las que toca mandar ahora: tienen hora, ya llegó (hace poco) y hoy aún no se mandaron.</summary>
     public static List<Routine> Due(IEnumerable<Routine> all, DateTime now)
     {
+        if (Unsealed) return [];
         var today = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         return [.. all.Where(routine => routine.Timed && !routine.Strange && routine.LastRun != today && Hour(routine.At) is { } at
             && TimeOnly.ParseExact(at, "HH:mm", CultureInfo.InvariantCulture) is var time
             && now.TimeOfDay >= time.ToTimeSpan() && now.TimeOfDay - time.ToTimeSpan() < Late)];
+    }
+
+    // Las que les tocó salir con Muse en pausa (rutina y día). Salen al quitar la pausa, si sigue siendo ese día
+    // y la app no se cerró entre medias; no se guardan en disco.
+    private static readonly Dictionary<string, string> Held = [];
+
+    /// <summary>A estas les tocaba ahora y Muse está en pausa: se retienen.</summary>
+    public static void Hold(IEnumerable<Routine> due, DateTime now)
+    {
+        foreach (var routine in due)
+        {
+            Held[routine.Id] = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>Las retenidas por la pausa que toca mandar ya: son de hoy, siguen con hora, siguen siendo del
+    /// dueño y hoy no se mandaron. Una que no salga (sin conexión) sigue retenida hasta que salga o acabe el día.</summary>
+    public static List<Routine> Freed(IEnumerable<Routine> all, DateTime now)
+    {
+        var today = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        foreach (var old in Held.Where(held => held.Value != today).Select(held => held.Key).ToList())
+        {
+            Held.Remove(old);
+        }
+        return Unsealed ? [] : [.. all.Where(routine => Held.ContainsKey(routine.Id) && routine.Timed && !routine.Strange && routine.LastRun != today)];
     }
 
     /// <summary>Lo guardado, sin lo que no se entienda.</summary>
@@ -155,6 +187,19 @@ public static class Routines
     private static bool Seal(IEnumerable<Routine> all) => SealWriter(JsonSerializer.Serialize(
         all.Where(routine => !routine.Strange).ToDictionary(routine => routine.Id, Print)));
 
+    /// <summary>Un sello que da por buenas las de antes Y las que se van a guardar: el paso intermedio de
+    /// <see cref="Save"/>. Una rutina puede llevar así dos huellas, separadas por «|».</summary>
+    private static bool SealBoth(Dictionary<string, string> before, IEnumerable<Routine> all)
+    {
+        var both = new Dictionary<string, string>(before);
+        foreach (var routine in all.Where(routine => !routine.Strange))
+        {
+            var print = Print(routine);
+            both[routine.Id] = both.TryGetValue(routine.Id, out var old) && !old.Split('|').Contains(print) ? old + "|" + print : print;
+        }
+        return SealWriter(JsonSerializer.Serialize(both));
+    }
+
     /// <summary>Al arrancar la app: la primera vez con sello, lo que hay se da por bueno y se sella, también si
     /// no hay ninguna. Desde entonces, una rutina que el sello no conozca es extraña.</summary>
     public static void Begin()
@@ -170,15 +215,31 @@ public static class Routines
         var seal = SealReader();
         if (seal is null && !SealedBefore()) return all;        // aún no hubo sello (lo pone Begin)
         var known = Prints(seal ?? "");
-        return [.. all.Select(routine => known.TryGetValue(routine.Id, out var print) && print == Print(routine)
+        return [.. all.Select(routine => known.TryGetValue(routine.Id, out var print) && print.Split('|').Contains(Print(routine))
             ? routine : routine with { Strange = true })];
     }
 
-    /// <summary>Guarda la lista y sella las que el dueño conoce. False si el disco no dejó.</summary>
+    /// <summary>Guarda la lista y sella las que el dueño conoce. False si el disco no dejó, y entonces lo que
+    /// había sigue como estaba.</summary>
+    /// <remarks>
+    /// Son dos archivos, y cualquiera de las dos escrituras puede fallar o cortarse. Por eso va en tres pasos:
+    /// un sello que vale para lo de antes y para lo nuevo, luego la lista, y al final el sello solo con lo nuevo.
+    /// Se corte donde se corte, lo que queda en el archivo es una versión del dueño que el sello reconoce: nunca
+    /// se pierde la rutina anterior ni queda una suya marcada como extraña.
+    /// </remarks>
     public static bool Save(IEnumerable<Routine> all)
     {
         var list = all.ToList();
-        var saved = Writer(Write(list)) && (!Sealing || Seal(list));
+        bool saved;
+        if (!Sealing)
+        {
+            saved = Writer(Write(list));
+        }
+        else
+        {
+            saved = SealBoth(Prints(SealReader() ?? ""), list) && Writer(Write(list));
+            if (saved) Seal(list);      // si este último falla, el sello sigue valiendo también para la de antes
+        }
         Changed?.Invoke();
         return saved;
     }
@@ -205,6 +266,7 @@ public static class Routines
         var all = Load();
         var at = all.FindIndex(routine => routine.Id == id);
         if (at < 0 || Runner is null || all[at].Strange) return false;    // la que cambió por fuera no sale, ni a mano
+        if (!byHand && Unsealed) return false;      // sin el primer sello ninguna sale sola
         var today = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var key = id + "|" + today;
         if (!byHand && Queued.Contains(key)) return false;
@@ -220,6 +282,7 @@ public static class Routines
         }
         Queued.Add(key);
         Waiting[number] = (id, today);
+        Latest[id] = number;
         Changed?.Invoke();
         return true;
     }
@@ -228,6 +291,9 @@ public static class Routines
     public static void Confirm(int number, bool arrived)
     {
         if (!Waiting.Remove(number, out var sent)) return;     // no era una rutina
+        // La respuesta de un envío anterior de la misma rutina: manda el último, que es el que el dueño ve.
+        // (El último se recuerda aunque ya haya contestado: la respuesta del anterior puede llegar después.)
+        if (Latest.TryGetValue(sent.Id, out var last) && last != number) return;
         var all = Load();
         var at = all.FindIndex(routine => routine.Id == sent.Id);
         if (at < 0 || all[at].LastRun != sent.Day) return;      // la quitaron, o ya se mandó otro día
@@ -240,5 +306,7 @@ public static class Routines
     {
         Queued.Clear();
         Waiting.Clear();
+        Latest.Clear();
+        Held.Clear();
     }
 }

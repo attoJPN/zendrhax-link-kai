@@ -441,6 +441,9 @@ class WindowsExecutor(base.Executor):
         # Lo pone el servicio: si el dueño deja a Muse usar ratón y teclado sin preguntar. Entonces una
         # ventana minimizada que Muse pide ver se restaura sola, en vez de mandarle a pedírselo al dueño.
         self.may_control = None
+        # Lo pone el servicio: un número que cambia cada vez que el dueño aprieta el permiso de ratón y teclado
+        # (de permitir a preguntar o bloquear). Unos pasos ya empezados paran si cambia a mitad.
+        self.control_turn = None
         # Lo pone el servicio si la app está abierta: dibuja una marca en la pantalla (``pointing.Pointer``).
         self.pointer = None
         # Lo pone el servicio: el idioma de la app, para la línea de las capturas que el dueño ve en el chat.
@@ -705,8 +708,8 @@ class WindowsExecutor(base.Executor):
         # Con el modo aislado nada sale hasta que las carpetas están cerradas con los permisos de ahora.
         isolated = isolation.enabled()
         if isolated and not isolation.wait_ready():
-            log.info("system.run not started: the isolated mode is still closing folders")
-            return error(isolation.NOT_READY)
+            log.info("system.run not started: the isolated mode has not closed its folders")
+            return error(isolation.refusal())
         if isolated and container.active():
             self.hosts.ensure()     # por si el comando pide una terminal: dentro del contenedor no puede arrancarla
         log.info("system.run as %s (timeout %ss)", self.account.name, timeout_s)
@@ -969,9 +972,11 @@ class WindowsExecutor(base.Executor):
             before = self._progress.check(steps, window)
             if steps[0].do in desktop_input.DIRECT:
                 return self._direct(steps[0], window, before)
+            turn = self.control_turn() if self.control_turn is not None else None
             done = desktop_input.perform(steps, window, self._desktop(), observe=self.may_read_screen, calm=self._calm,
                                          brake=self._hold if self.may_hold is not None and self.may_hold() else None,
-                                         look=self._look, stop_if=desktop_input.stops_of(params))
+                                         look=self._look, stop_if=desktop_input.stops_of(params),
+                                         still=None if turn is None else lambda: self.control_turn() == turn)
         except desktop_input.Held as exc:
             log.info("screen.input: held before a press that the owner is asked about; %d steps done", exc.done)
             said = f"it says {exc.label!r}, and the owner of this PC is asked before that. "

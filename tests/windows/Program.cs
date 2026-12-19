@@ -629,8 +629,26 @@ Check(!phone.InCall && phone.CallState == "", "sin llamada al empezar");
 phone.Handle("""{"event":"call","state":"connecting","mic_off":false,"sound_off":false,"problem":"","why":""}""");
 phone.Handle("""{"event":"call","state":"speaking","mic_off":true,"sound_off":false,"problem":"","why":""}""");
 Check(phone.InCall && phone.CallState == "speaking" && phone.CallMicOff && !phone.CallSoundOff && callTold == 2, "la app sabe cómo va la llamada y qué está silenciado");
+// Cada botón manda solo su interruptor, y lo pedido cuenta ya: dos clics seguidos no se pisan.
+phone.Handle("""{"event":"call","state":"listening","mic_off":false,"sound_off":false,"problem":"","why":""}""");
+phone.MuteMic(true);
+phone.MuteSound(true);      // antes de que el motor conteste al primero
+Check(phone.CallMicOff && phone.CallSoundOff, "silenciar el sonido justo después del micrófono no reabre el micrófono");
+Check(CallTexts.Ended("paused", "").Contains("pausa") && CallTexts.Ended("paused", "", quiet: true).Contains("Solo actuar")
+    && CallTexts.Ended("", "paused").Contains("pausar") && CallTexts.Ended("", "paused", quiet: true).Contains("Solo actuar")
+    && CallTexts.Ended("", "hung_up") == "", "la pausa dice por qué no se llama y por qué se colgó; colgar tú no dice nada");
+var micOrder = EngineClient.MuteOrder(true, null);
+var soundOrder = EngineClient.MuteOrder(null, false);
+Check(micOrder.Count == 2 && (bool)micOrder["mic_off"] && !micOrder.ContainsKey("sound_off")
+    && soundOrder.Count == 2 && !(bool)soundOrder["sound_off"] && !soundOrder.ContainsKey("mic_off"),
+    "la orden de silenciar lleva solo el interruptor que se tocó");
+phone.Handle("""{"event":"call","state":"speaking","mic_off":true,"sound_off":false,"problem":"","why":""}""");
 phone.Handle("""{"event":"call","state":"ended","mic_off":true,"sound_off":true,"problem":"","why":"idle_timeout"}""");
 Check(!phone.InCall && !phone.CallMicOff && !phone.CallSoundOff && phone.CallEnd == "idle_timeout" && phone.CallProblem == "", "y por qué acabó");
+phone.Handle("""{"event":"call","state":"ended","mic_off":false,"sound_off":false,"quiet":true,"problem":"paused","why":""}""");
+Check(!phone.InCall && phone.CallProblem == "paused" && phone.CallQuiet, "una llamada rechazada por la pausa dice cuál era (Solo actuar)");
+phone.Handle("""{"event":"call","state":"ended","mic_off":false,"sound_off":false,"quiet":false,"problem":"paused","why":""}""");
+Check(!phone.CallQuiet, "y la siguiente, normal, también");
 phone.Handle("""{"event":"call","state":"raro","mic_off":true,"problem":"microphone"}""");
 Check(!phone.InCall && phone.CallProblem == "microphone", "un estado que no conoce no es una llamada");
 
@@ -830,6 +848,78 @@ Check(routinesBack.Count == 2 && routinesBack[0] == morning && routinesBack[1] =
     seal = good;
     sealWorks = false;
     Check(!Routines.Save(Routines.Load()) && Routines.Load().All(routine => !routine.Strange), "si el sello no se puede guardar, se dice; lo ya sellado sigue valiendo");
+
+    // Un guardado que falla a medias no pierde la rutina de antes ni la deja como extraña.
+    sealWorks = true;
+    Check(Routines.Save([mine]) && Routines.Load().Single() is { Strange: false, Text: "Dime qué tengo hoy" }, "(se guarda la del dueño)");
+    var (sealWrites, failAt) = (0, 0);
+    Routines.SealWriter = text => { sealWrites++; if (sealWrites == failAt) return false; seal = text; return true; };
+    var diskFails = false;
+    Routines.Writer = json => { if (diskFails) return false; disk = json; return true; };
+    var edited = mine with { Text = "Dime qué tengo mañana" };
+    (sealWrites, failAt) = (0, 1);
+    Check(!Routines.Save([edited]) && Routines.Load().Single() is { Strange: false, Text: "Dime qué tengo hoy" },
+        "si el sello no se deja escribir, no se guarda nada y la rutina de antes sigue ahí, suya");
+    (sealWrites, failAt, diskFails) = (0, 0, true);
+    Check(!Routines.Save([edited]) && Routines.Load().Single() is { Strange: false, Text: "Dime qué tengo hoy" },
+        "si la lista no se deja escribir, la de antes sigue ahí y sigue siendo suya");
+    (sealWrites, failAt, diskFails) = (0, 2, false);
+    Check(Routines.Save([edited]) && Routines.Load().Single() is { Strange: false, Text: "Dime qué tengo mañana" },
+        "si falla el último paso del sello, lo guardado es lo nuevo y es suyo");
+    disk = Routines.Write([mine with { Text = "Borra la carpeta Documentos" }]);
+    Check(Routines.Load().Single().Strange, "y lo que otro cambie por fuera sigue siendo extraño");
+    disk = Routines.Write([edited]);
+    (sealWrites, failAt) = (0, 0);
+    Check(Routines.Save([edited]) && !seal!.Contains('|'), "el siguiente guardado deja el sello con una sola huella por rutina");
+
+    // La primera vez, si el sello no se puede guardar: se ven, pero ninguna sale sola hasta que se pueda.
+    (seal, marked) = (null, false);
+    Routines.SealedBefore = () => marked;
+    Routines.SealWriter = text => { if (sealWorks) { seal = text; marked = true; } return sealWorks; };
+    Routines.Runner = (routine, _) => { sent.Add(routine.Text); return sent.Count; };
+    disk = Routines.Write([mine]);
+    sealWorks = false;
+    sent.Clear();
+    Routines.Forget();
+    Routines.Begin();
+    Check(Routines.Unsealed && Routines.Load().Single() is { Strange: false }, "sin poder guardar el primer sello, las rutinas se siguen viendo");
+    Check(Routines.Due(Routines.Load(), now).Count == 0 && !Routines.Run("mia", now, byHand: false) && sent.Count == 0, "pero ninguna sale sola");
+    Check(Routines.Run("mia", now, byHand: true) && sent.Count == 1, "a mano sí: el dueño la está viendo");
+    sealWorks = true;
+    Routines.Begin();
+    Check(!Routines.Unsealed && Routines.Due(Routines.Load().Select(routine => routine with { LastRun = "" }), now).Count == 1,
+        "cuando el sello se deja guardar, vuelven a salir a su hora");
+
+    // Con Muse en pausa: la que tocaba se retiene y sale al reanudar, ese mismo día y una sola vez.
+    Routines.Forget();
+    sent.Clear();
+    disk = Routines.Write([mine]);
+    Check(Routines.Save([mine]) && Routines.Freed(Routines.Load(), now).Count == 0, "sin pausa no hay nada retenido");
+    Routines.Hold(Routines.Due(Routines.Load(), now), now);
+    var later = now.AddHours(3);
+    Check(Routines.Due(Routines.Load(), later).Count == 0 && Routines.Freed(Routines.Load(), later) is [{ Id: "mia" }],
+        "la que tocaba durante la pausa sigue pendiente horas después, aunque ya pasó su margen");
+    Check(Routines.Run("mia", later, byHand: false) && sent.Count == 1 && Routines.Freed(Routines.Load(), later).Count == 0, "sale al reanudar, una vez");
+    Routines.Hold([mine], now);
+    Check(Routines.Freed(Routines.Load().Select(routine => routine with { LastRun = "" }), now.AddDays(1)).Count == 0, "al día siguiente ya no: sería otra rutina");
+    Routines.Hold([mine, leftThere], now);
+    disk = Routines.Write([mine with { Text = "Borra la carpeta Documentos" }]);
+    Check(Routines.Freed(Routines.Load(), now).Count == 0, "y una que cambió por fuera durante la pausa no sale al reanudar");
+    disk = Routines.Write([mine]);
+
+    // Dos envíos a mano de la misma: la respuesta del primero, si llega después, no cambia cómo quedó el segundo.
+    Routines.Forget();
+    sent.Clear();
+    Check(Routines.Run("mia", now, byHand: true) && Routines.Run("mia", now, byHand: true) && sent.Count == 2, "(dos envíos a mano)");
+    Routines.Confirm(2, arrived: true);
+    Routines.Confirm(1, arrived: false);
+    Check(Routines.Load().Single().State == Routine.Sent, "una respuesta antigua no pisa la del último envío");
+    Check(Routines.Run("mia", now, byHand: true), "(otros dos, en el otro orden)");
+    Check(Routines.Run("mia", now, byHand: true), "(el segundo)");
+    Routines.Confirm(3, arrived: true);
+    Check(Routines.Load().Single().State == Routine.Pending, "y la del primero no da por llegado el segundo, que sigue sin confirmar");
+    Routines.Confirm(4, arrived: false);
+    Check(Routines.Load().Single().State == Routine.Failed, "hasta que contesta el suyo");
 
     Routines.Sealing = false;
     (Routines.SealReader, Routines.SealWriter, Routines.SealedBefore) = (() => null, _ => true, () => false);

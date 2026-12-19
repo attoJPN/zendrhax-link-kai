@@ -432,7 +432,11 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
   comprobaciones (ventanas propias, apps excluidas, otra ventana encima, que el
   control siga bajo el ratón), el dueño lo corta moviendo el ratón, con Esc o
   con la pausa, y hace falta el permiso de ver la pantalla; si se retira a
-  medias, se para y no se entrega nada leído. El freno de «borrar, enviar,
+  medias, se para y no se entrega nada leído. Lo mismo con el permiso de
+  ratón y teclado: `Permissions.tightened("screen.input")` cuenta las veces
+  que se restringió, la orden guarda la cuenta al empezar y, antes de cada
+  paso con efecto y tras cada espera, comprueba que no cambió (`still`). Si
+  cambió, se corta («before step N of M») aunque después se vuelva a permitir. El freno de «borrar, enviar,
   comprar» juzga el nombre antes de pedir permiso y vuelve a mirar lo de
   alrededor justo antes de pulsar. El permiso enseña cada paso con su nombre:
   «Esperar a que aparezca «Guardar»», «Hacer clic en «Guardar»». La orden
@@ -959,9 +963,14 @@ encendida.
   24 kHz. Con altavoces la llamada es de un sentido cada vez (`half_duplex`):
   el micrófono se cierra mientras Muse habla. Con «Uso auriculares»
   (`call_headphones`) queda abierto.
-- **Silencios.** `call_mute` cambia dos interruptores que el adaptador de
-  sonido mira en cada trozo: con el micrófono silenciado salen ceros, no lo
-  que capta; con el sonido silenciado se reproducen ceros. Cada llamada
+- **Silencios.** `call_mute` cambia dos interruptores (`Switches`); la app
+  manda solo el que se tocó (`EngineClient.MuteMic`/`MuteSound`), así que dos
+  clics seguidos no se pisan. El del micrófono se aplica **al captar**
+  (`Audio._capture_callback`): un trozo captado en silencio entra ya como
+  ceros, y al silenciar se tira lo que esperaba en la cola y se reinicia el
+  filtro de 48 kHz, para que nada captado en silencio salga al quitarlo
+  (`mic_turn` cuenta los cambios y cubre el silencio que empieza y acaba entre
+  dos trozos). Con el sonido silenciado se reproducen ceros. Cada llamada
   empieza sin silencios.
 - **Cuándo acaba.** Al colgar (`call_stop`, también en el menú de la bandeja),
   tras 60 s sin que nadie hable (`IDLE_S`), a los 30 minutos (`MAX_S`), al
@@ -1109,7 +1118,22 @@ hora «HH:mm» opcional.
   `HKCU\Software\ZendrhaxLink` (`RoutinesSealed`). Desde entonces, si el
   archivo del sello falta o no se deja leer, todas son extrañas: no vuelve a
   ser «la primera vez». Una copia de prueba (`MUSEWIN_DATA_DIR`) no usa la
-  marca. El desinstalador la quita.
+  marca. El desinstalador la quita. Si ese primer sello no se puede guardar
+  (`Unsealed`), las rutinas se ven y se pueden mandar a mano, pero `Due` no da
+  ninguna: no salen solas. La app avisa una vez y reintenta `Begin` cada medio
+  minuto.
+- **Guardar sin perder la anterior** (`Save`). Son dos archivos y cualquiera
+  de las dos escrituras puede fallar. Va en tres pasos: un sello que vale
+  para lo de antes y para lo nuevo (dos huellas por rutina, separadas por
+  «|»), la lista, y el sello solo con lo nuevo. Se corte donde se corte, lo
+  que hay en el archivo es una versión del dueño que el sello reconoce.
+- **Respuestas tardías** (`Confirm`). De cada rutina se recuerda el número de
+  su último envío; la respuesta de uno anterior no cambia su estado.
+- **Con Muse en pausa.** El reloj de la app no manda ninguna: las que tocaban
+  se apuntan en memoria (`Hold`) y `Freed` las da al reanudar si sigue siendo
+  ese día. Si la app se cierra entre medias, se pierden. El motor rechaza
+  además un `chat_send` con `auto` en pausa (`problem: paused`). «Mandar
+  ahora» es del dueño y sale también en pausa.
 - **Lo que no cierra.** Otro programa que corra con la cuenta del dueño puede
   pedirle a Windows que descifre y vuelva a cifrar el sello. Evita que baste
   con escribir un JSON para dejarle un encargo a Muse. A Muse la carpeta ya se
@@ -1308,6 +1332,15 @@ ya dentro de su turno, así que dos cambios seguidos nunca dejan puesto lo del
 primero, y al terminar dice hasta qué turno llegó. `system.run` y el arranque de
 un servidor MCP esperan con `wait_ready` (hasta 20 s) a que no quede ningún
 turno pendiente; si no, no se lanza y se le dice a Muse que lo intente después.
+**Un repaso terminado no basta.** Si al acabar una carpeta que tenía que
+quedar cerrada (`closed`), o la carpeta de datos de una app excluida
+(`barred`), no lo está, o una que estaba abierta no se pudo devolver a como
+estaba, `settle` la deja en `unsafe` y `wait_ready` devuelve falso:
+`system.run`, las terminales y los servidores MCP no se lanzan y Muse recibe
+`NOT_SAFE`. Cada intento pide otro repaso, como mucho uno por minuto
+(`RETRY_S`), así que un fallo pasajero se arregla solo. Un proyecto que no se
+pudo abrir no retiene nada: le quita a Muse, no le da. La app lo enseña en
+Permisos → Modo aislado.
 Al arrancar el motor hay un turno pendiente: el primer repaso. Los servidores
 MCP se relanzan después del repaso, no antes.
 
@@ -1885,7 +1918,11 @@ el menú del icono junto al reloj ("Pausar a Muse" / "Reanudar a Muse").
   abiertas se cierran como denegadas. Una pausa que llega mientras se
   pregunta gana a la respuesta.
 - El PC tampoco le escribe a Muse por su cuenta (encargos de `muse-watch`,
-  vigilancia, aviso de versión nueva) hasta que se reanuda.
+  vigilancia, aviso de versión nueva, rutinas con hora) hasta que se reanuda.
+- Al pausar se cuelga la llamada o «Solo actuar» que hubiera
+  (`Talk.stop("paused")`), y en pausa `call_start` se rechaza con el problema
+  `paused`, que la app enseña siempre. Lo que el dueño escribe él en el chat
+  sigue saliendo.
 - Se guarda en `paused.json`, junto a los permisos: sobrevive a reiniciar el
   motor, la app o el PC. Pausar vale aunque no se pueda guardar; reanudar,
   solo si se guardó. Un archivo ilegible cuenta como pausa.
@@ -2084,7 +2121,12 @@ Lo que hay:
   Actividad y sale un aviso de Windows. Al arrancar, si el archivo no es el
   que la app selló, se cambió con la app cerrada: los permisos vuelven a los
   de fábrica, las reglas se quitan y la pausa se queda puesta, y se avisa. Un
-  archivo sin sello (de una versión anterior) se acepta y se sella.
+  archivo sin sello (de una versión anterior) se acepta y se sella. Un sello
+  que está y no se deja leer (`own_files.seal_state` → `unreadable`, tras
+  cuatro intentos) no es «sin sello»: cuenta como cambiado. En los permisos,
+  de ese archivo se conserva solo lo que restringe frente a lo de fábrica
+  (`Permissions._kept`), para no reabrir una carpeta cerrada por un fallo de
+  lectura, y la app lo dice con otro texto (`permissions_unread`).
 - **Sin ratón ni teclado mientras un permiso espera en el chat.** Con el
   ratón y el teclado en «sin preguntar», Muse podría teclear el «sí» en un
   chat abierto en el navegador, que llega como escrito por el dueño. Mientras

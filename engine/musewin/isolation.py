@@ -107,7 +107,8 @@ _DACL_INFORMATION = 0x4
 _PROTECTED = 0x1000             # SE_DACL_PROTECTED: no hereda los permisos de su carpeta
 _lock = threading.Lock()
 _busy = threading.Lock()
-_status: dict = {"busy": False, "closed": [], "open": [], "failed": [], "barred": [], "left": [], "wide": []}
+_status: dict = {"busy": False, "closed": [], "open": [], "failed": [], "barred": [], "left": [], "wide": [],
+                 "unsafe": []}
 _passed: set[str] = set()       # las carpetas ya repasadas desde que arrancó este motor
 # Lo que se lanza aislado espera a que las marcas sean las de los permisos de ahora: cada cambio pide turno
 # (``asked``) y un repaso que termina dice hasta cuál llegó. Al arrancar hay uno pedido: el primero.
@@ -117,6 +118,14 @@ _done = 0
 READY_WAIT_S = 20.0
 NOT_READY = ("isolated mode is still closing the owner's folders, so nothing is run yet. Try again in a moment; "
              "if it goes on, tell the owner to look at Permissions > Isolated mode in the app.")
+# Un repaso terminado no basta: si lo que TENÍA que quedar cerrado no lo está, tampoco se lanza nada.
+NOT_SAFE = ("isolated mode could not close a folder that has to be closed (Windows refused), so nothing is run: a "
+            "command could read it. Only the owner can fix it: tell them to look at Permissions > Isolated mode in "
+            "the app, where the folder is named.")
+_MUST = ("closed", "barred")    # lo que protege algo; que un proyecto no se pueda abrir solo le quita a Muse
+RETRY_S = 60.0                  # cada cuánto, como mucho, un lanzamiento rechazado pide otro repaso
+retry: Callable[[], None] | None = None     # lo pone el servicio: pide un repaso nuevo (``asked`` y ``settle``)
+_retried = 0.0
 _FILE_GONE = (2, 3)             # ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND: lo quitaron mientras se repasaba
 _DENIED = 5                     # ERROR_ACCESS_DENIED
 _WRITE_OWNER = 0x00080000       # el derecho que Windows pide para cambiar la marca de un archivo o carpeta
@@ -146,17 +155,34 @@ def ready() -> bool:
 
 
 def wait_ready(seconds: float = READY_WAIT_S) -> bool:
-    """Espera a que el repaso pendiente termine. True si se puede lanzar: el modo está apagado o las marcas están."""
+    """Espera a que el repaso pendiente termine. True si se puede lanzar: el modo está apagado, o el repaso terminó
+    Y dejó cerrado todo lo que tenía que cerrar. Si algo quedó sin cerrar se pide otro repaso (como mucho uno por
+    minuto) y se espera a ese: lo que falló por un rato (un archivo ocupado) se arregla solo."""
+    global _retried
     limit = time.monotonic() + seconds
     while enabled():
+        again = None
         with _settled:
             if _done >= _asked:
-                return True
-            left = limit - time.monotonic()
-            if left <= 0:
-                return False
-            _settled.wait(min(left, 0.25))
+                if not _status["unsafe"]:
+                    return True
+                if retry is None or time.monotonic() - _retried < RETRY_S:
+                    return False
+                _retried, again = time.monotonic(), retry
+            else:
+                left = limit - time.monotonic()
+                if left <= 0:
+                    return False
+                _settled.wait(min(left, 0.25))
+        if again is not None:
+            again()         # fuera del cerrojo: pide turno y lanza el repaso; la vuelta siguiente lo espera
     return True
+
+
+def refusal() -> str:
+    """Por qué no se lanza, para Muse: aún se están cerrando las carpetas, o una no se pudo cerrar."""
+    with _settled:
+        return NOT_SAFE if _done >= _asked and _status["unsafe"] else NOT_READY
 
 
 # --- las marcas de Windows ---
@@ -794,10 +820,17 @@ def settle(read: Callable[[], tuple[dict, list[dict]]], data: Path) -> dict:
                      "on" if enabled(saved) else "off", len(closed), len(opened), len(failed), len(shut), len(left))
             inner = [str(data)]         # a la app se le cuentan las carpetas del dueño, no las internas
             too_wide = wide(saved, projects)
+            # Lo que deja a Muse más de lo pedido: algo que tenía que cerrarse y no se cerró, o una carpeta que sigue
+            # abierta a sus comandos sin deber. Con eso no se lanza nada aislado (``wait_ready``).
+            unsafe = [path for path in failed if wanted.get(path) in _MUST] if enabled(saved) else []
+            unsafe += [path for path in left if enabled(saved) and path not in unsafe
+                       and (wanted.get(path) in _MUST or marks.get(path, {}).get("kind") == "open")]
+            if unsafe:
+                log.warning("isolation: %d folder(s) are not as closed as they must be; nothing is launched", len(unsafe))
             with _settled:
                 _status.update(closed=[path for path in closed if not _inside(path, inner)],
                                open=[path for path in opened if not _inside(path, inner)], failed=failed,
-                               barred=shut, left=left, wide=too_wide)
+                               barred=shut, left=left, wide=too_wide, unsafe=unsafe)
                 _done = max(_done, turn)
         except _Unreadable as exc:
             # Sin la lista no se sabe qué hay puesto: no se toca nada, y nada se lanza aislado hasta poder leerla.
@@ -833,7 +866,8 @@ def status(saved: dict | None = None) -> dict:
     with _lock:
         return {"event": "isolation", "on": enabled(saved), "busy": _status["busy"],
                 "closed": list(_status["closed"]), "open": list(_status["open"]), "failed": list(_status["failed"]),
-                "barred": list(_status["barred"]), "left": list(_status["left"]), "wide": list(_status["wide"])}
+                "barred": list(_status["barred"]), "left": list(_status["left"]), "wide": list(_status["wide"]),
+                "unsafe": list(_status["unsafe"]) if enabled(saved) else []}
 
 
 # --- lo que llega después a una carpeta cerrada ---

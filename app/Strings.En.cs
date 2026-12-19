@@ -434,7 +434,8 @@ internal static class Strings
         ["Ejecutar aislado todo lo que Muse lanza en este PC. Al encenderlo se cierran las terminales que Muse tuviera abiertas y sus servidores MCP arrancan de nuevo."] = "Run isolated everything Muse launches on this PC. Turning it on closes the terminals Muse had open and restarts its MCP servers.",
         ["Lo que no aísla: el ratón y el teclado de Muse, que actúan en tu sesión; una foto de pantalla hecha por un comando; y los programas tuyos que maneje un servidor MCP (Blender, Unity). No cierra las carpetas del sistema ni las de instalación de los programas: no son tuyas y Windows no deja. Mientras una de tus carpetas esté cerrada, tampoco la leen por su cuenta las apps de la Tienda (Fotos, Reproductor multimedia). No funcionan aislados: los instaladores, ping, curl y las descargas de PowerShell y .NET; git, npm, node y Python sí descargan."] = "What it does not isolate: Muse's mouse and keyboard, which act in your session; a screenshot taken by a command; and programs of yours that an MCP server drives (Blender, Unity). It does not close the system folders or the folders where programs are installed: they are not yours and Windows does not allow it. While one of your folders is closed, Store apps (Photos, Media Player) cannot read it on their own either. These do not work isolated: installers, ping, curl and PowerShell and .NET downloads; git, npm, node and Python do download.",
         ["Poniendo las marcas de Windows…"] = "Applying the Windows marks…",
-        ["Windows no aceptó la marca, o la dejó a medias, en: {0}. Pasa en unidades sin permisos de Windows (USB, red), con carpetas o archivos que no son tuyos (los creó otra cuenta o un programa abierto como administrador) y con archivos que otro programa protege. Si es una carpeta cerrada, ahí sigue solo el freno; si es un proyecto, puede que los comandos de Muse no puedan escribir en él."] = "Windows did not accept the mark, or left it half done, on: {0}. It happens on drives without Windows permissions (USB, network), with folders or files that are not yours (another account or a program run as administrator created them) and with files another program protects. If it is a closed folder, only the brake applies there; if it is a project, Muse's commands may not be able to write in it.",
+        ["Windows no aceptó la marca, o la dejó a medias, en: {0}. Pasa en unidades sin permisos de Windows (USB, red), con carpetas o archivos que no son tuyos (los creó otra cuenta o un programa abierto como administrador) y con archivos que otro programa protege. Si es un proyecto, puede que los comandos de Muse no puedan escribir en él."] = "Windows did not accept the mark, or left it half done, on: {0}. It happens on drives without Windows permissions (USB, network), with folders or files that are not yours (another account or a program run as administrator created them) and with files another program protects. If it is a project, Muse's commands may not be able to write in it.",
+        ["Muse no puede lanzar comandos, terminales ni servidores MCP: tenía que quedar cerrada y no lo está: {0}. Arregla sus permisos, quítala de las carpetas cerradas (o la app de las excluidas), o apaga el modo aislado. La app lo vuelve a intentar sola."] = "Muse cannot launch commands, terminals or MCP servers: this had to be closed and is not: {0}. Fix its permissions, remove it from the closed folders (or the app from the excluded ones), or turn isolated mode off. The app retries by itself.",
         ["Windows no dejó quitar la marca de: {0}. Sigue cerrada como estaba; se intenta otra vez al abrir la app y al cambiar el modo."] = "Windows did not let the mark be removed from: {0}. It stays closed as it was; the app tries again when it opens and when the mode changes.",
         ["Modo aislado apagado"] = "Isolated mode is off",
         ["Nivel estricto: contenedor de Microsoft"] = "Strict level: Microsoft container",
@@ -1080,13 +1081,15 @@ internal static class Strings
         ["Reanudar a Muse"] = "Resume Muse",
         ["En pausa"] = "Paused",
         ["Muse estaba en pausa"] = "Muse was paused",
-        ["Muse está en pausa: este PC rechaza todo lo que pida hasta que reanudes."] =
-            "Muse is paused: this PC refuses everything it asks for until you resume.",
-        ["El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias y " +
-         "deja de escribirle, hasta que lo apagues. También está en el icono junto al reloj. Las terminales que " +
+        ["Muse está en pausa: este PC rechaza todo lo que pida hasta que reanudes. Tampoco hay llamadas ni salen solas las rutinas."] =
+            "Muse is paused: this PC refuses everything it asks for until you resume. There are no calls and routines do not go out by themselves either.",
+        ["El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias, " +
+         "cuelga la llamada o «Solo actuar» que hubiera y deja de escribirle, hasta que lo apagues. En pausa no se " +
+         "puede llamar ni salen solas las rutinas. También está en el icono junto al reloj. Las terminales que " +
          "Muse dejó abiertas siguen en marcha, salvo que en la pestaña «Terminales» elijas cerrarlas al pausar."] =
             "The handbrake: while it is on, this PC refuses everything Muse asks for, cuts off whatever it was " +
-            "in the middle of and stops writing to it, until you turn it off. It is also on the icon next to " +
+            "in the middle of, hangs up any call or \u201cAct only\u201d and stops writing to it, until you turn it off. " +
+            "While paused you cannot call and routines do not go out by themselves. It is also on the icon next to " +
             "the clock. Terminals Muse left open keep running, unless you choose in the “Terminals” tab to " +
             "close them when pausing.",
 
@@ -1458,6 +1461,13 @@ internal static class Strings
         ["Colgar"] = "Hang up",
         ["Colgar la llamada"] = "Hang up the call",
         ["En llamada"] = "On a call",
+        ["Tus rutinas con hora no salen solas por ahora"] = "Your timed routines are not going out by themselves for now",
+        ["La app no pudo guardar el sello que las protege. Lo sigue intentando; mientras, puedes mandarlas a mano desde Rutinas."] = "The app could not save the seal that protects them. It keeps trying; meanwhile, you can send them by hand from Routines.",
+        ["No se pudo comprobar que los permisos fueran los que guardaste. Se conserva lo que protege (carpetas cerradas, apps excluidas, bloqueos) y lo demás vuelve a lo de fábrica. Revísalos."] = "The app could not check that the permissions were the ones you saved. What protects is kept (closed folders, excluded apps, blocks) and the rest goes back to the defaults. Review them.",
+        ["«Solo actuar» se cerró al pausar a Muse."] = "\u201cAct only\u201d closed when you paused Muse.",
+        ["La llamada se colgó al pausar a Muse."] = "The call hung up when you paused Muse.",
+        ["Muse está en pausa. Reanúdalo para usar «Solo actuar»."] = "Muse is paused. Resume it to use \u201cAct only\u201d.",
+        ["Muse está en pausa. Reanúdalo para llamar."] = "Muse is paused. Resume it to call.",
         ["«Solo actuar» no se abrió"] = "\u201cAct only\u201d did not open",
         ["La llamada no se abrió"] = "The call did not open",
         ["Llamada con Muse"] = "Call with Muse",

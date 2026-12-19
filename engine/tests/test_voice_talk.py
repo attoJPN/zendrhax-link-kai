@@ -232,6 +232,122 @@ class TalkTest(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_the_pause_refuses_a_call_and_says_why(self) -> None:
+        async def run() -> None:
+            talk = self.talk()
+            talk.refuse(voice_talk.PAUSED, quiet=True)
+            self.assertFalse(talk.active)
+            self.assertEqual((self.told[-1]["state"], self.told[-1]["problem"], self.told[-1]["quiet"]),
+                             ("ended", "paused", True))
+            self.assertEqual(self.sounds, [])                   # ni se abrió el micrófono
+
+        asyncio.run(run())
+
+    def test_the_pause_hangs_up_and_the_app_is_told_it_was_the_pause(self) -> None:
+        async def run() -> None:
+            talk = self.talk()
+            self.assertTrue(talk.start(VM, "pc-1"))
+            await self.settle(talk, lambda: "listening" in self.states())
+            talk.refuse(voice_talk.PAUSED)                      # con una en marcha no dice que acabó
+            self.assertTrue(talk.active)
+            await talk.stop(voice_talk.PAUSED)
+            self.assertFalse(talk.active)
+            self.assertEqual((self.told[-1]["state"], self.told[-1]["problem"], self.told[-1]["why"]),
+                             ("ended", "", "paused"))
+            self.assertTrue(talk.start(VM, "pc-1"))        # la siguiente, colgada a mano, es «hung_up»
+            await self.settle(talk, lambda: self.states().count("listening") == 2)
+            await talk.stop()
+            self.assertEqual(self.told[-1]["why"], "hung_up")
+
+        asyncio.run(run())
+
+    def test_the_service_checks_the_pause_before_a_call_and_before_a_routine(self) -> None:
+        from pathlib import Path
+        service = Path(voice_talk.__file__).with_name("service_win.py").read_text(encoding="utf-8")
+        ops = service[service.index("def on_op("):]
+        self.assertLess(ops.index('"call_start" and brake.active'), ops.index("service.call_start,"))
+        self.assertLess(ops.index('message.get("auto") is True and brake.active'), ops.index("service.say(message.get"))
+        self.assertIn("service.talk.stop(voice_talk.PAUSED)", ops)
+
+    def _capturing(self, rate48: bool = False):
+        """El adaptador de verdad sobre el ``LiveAudio`` de verdad, sin abrir ningún dispositivo de sonido."""
+        import queue
+        import types
+        from unittest import mock
+
+        from musegadget import voice_audio
+
+        class Deaf(voice_audio.LiveAudio):
+            def __init__(self) -> None:
+                self._capture = queue.Queue(maxsize=8)
+                self._decimator = voice_audio.Pcm48To24() if rate48 else None
+                self._input_stream = self._output_stream = types.SimpleNamespace(active=True)
+
+        switches = voice_talk.Switches()
+        with mock.patch.dict(_sys.modules, {"sounddevice": types.ModuleType("sounddevice")}), \
+                mock.patch.object(voice_audio, "LiveAudio", Deaf):
+            return switches, voice_talk.live_audio(switches)
+
+    @staticmethod
+    def _queued(audio) -> list[bytes]:
+        out = []
+        while not audio._capture.empty():
+            out.append(audio._capture.get_nowait())
+        return out
+
+    def test_what_was_captured_while_muted_never_comes_out_after_unmuting(self) -> None:
+        """El envío se retrasa, la cola se llena en silencio y el dueño abre el micrófono: no sale nada de eso."""
+        switches, audio = self._capturing()
+        switches.mic_off = True
+        for n in range(8):
+            audio._capture_callback(bytes([0x40 + n]) * 4, 2, None, None)
+        switches.mic_off = False
+        audio._capture_callback(b"\x51" * 4, 2, None, None)       # el trozo en el que cambió: entero en silencio
+        audio._capture_callback(b"\x52" * 4, 2, None, None)       # ya abierto
+        out = self._queued(audio)
+        self.assertEqual([frame for frame in out if any(frame)], [b"\x52" * 4])
+        self.assertEqual(len(out), 8)
+
+    def test_muting_drops_what_was_still_waiting_to_go_out(self) -> None:
+        switches, audio = self._capturing()
+        audio._capture_callback(b"\x11" * 4, 2, None, None)
+        switches.mic_off = True
+        audio._capture_callback(b"\x12" * 4, 2, None, None)
+        self.assertEqual(self._queued(audio), [bytes(4)])
+
+    def test_a_mute_between_two_pieces_silences_the_next_one(self) -> None:
+        """Silenciar y abrir entre dos trozos: el siguiente lleva dentro lo de ese rato, y sale callado."""
+        switches, audio = self._capturing()
+        audio._capture_callback(b"\x21" * 4, 2, None, None)
+        switches.mic_off = True
+        switches.mic_off = False
+        audio._capture_callback(b"\x22" * 4, 2, None, None)
+        audio._capture_callback(b"\x23" * 4, 2, None, None)
+        self.assertEqual(self._queued(audio), [bytes(4), b"\x23" * 4])
+
+    def test_at_48_khz_the_filter_keeps_nothing_of_the_muted_sound(self) -> None:
+        switches, audio = self._capturing(rate48=True)
+        loud = b"\xff\x3f" * 1920
+        audio._capture_callback(loud, 1920, None, None)
+        switches.mic_off = True
+        for _ in range(3):
+            audio._capture_callback(loud, 1920, None, None)
+        switches.mic_off = False
+        audio._capture_callback(loud, 1920, None, None)            # el del cambio
+        audio._capture_callback(bytes(3840), 1920, None, None)     # abierto, y en la sala hay silencio
+        out = self._queued(audio)
+        self.assertTrue(out and all(len(frame) == 1920 for frame in out))
+        self.assertFalse(any(any(frame) for frame in out))          # ni lo de antes (tirado) ni restos en el filtro
+
+    def test_each_change_of_the_microphone_is_counted(self) -> None:
+        switches = voice_talk.Switches()
+        switches.mic_off = False
+        self.assertEqual(switches.mic_turn, 0)
+        switches.mic_off = True
+        switches.mic_off = True
+        switches.mic_off = False
+        self.assertEqual((switches.mic_turn, switches.mic_off, switches.sound_off), (2, False, False))
+
     def test_without_the_sound_package_it_says_so(self) -> None:
         from unittest import mock
 

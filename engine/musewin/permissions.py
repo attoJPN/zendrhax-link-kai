@@ -175,10 +175,18 @@ class Permissions:
         self._on_change = on_change
         self._lock = threading.Lock()
         self._unsaved = False       # una restricción que el disco no dejó guardar
+        self._tightened: dict[str, int] = {}        # cuántas veces el dueño apretó cada permiso esta sesión
         # El archivo no es el que la app guardó: se cambió con la app cerrada. Se vuelve a lo de fábrica.
-        self.tampered = own_files.broken(path)
-        self._modes = dict(DEFAULTS) if self.tampered else self._on_disk() or dict(DEFAULTS)
-        if self.tampered:
+        state = own_files.seal_state(path)
+        self.tampered = state in (own_files.BROKEN, own_files.UNREADABLE)
+        # El sello está y no se dejó leer: no se sabe si el archivo es el del dueño. De él se conserva solo lo que
+        # le deja a Muse MENOS que lo de fábrica (carpetas cerradas, apps excluidas, protecciones); lo demás, de fábrica.
+        self.unverified = state == own_files.UNREADABLE
+        self._modes = (self._kept(self._on_disk()) if self.unverified else dict(DEFAULTS) if self.tampered
+                       else self._on_disk() or dict(DEFAULTS))
+        if self.unverified:
+            log.warning("permissions: the seal cannot be read; what protects is kept, the rest goes back to the defaults")
+        elif self.tampered:
             log.warning("permissions: the file is not the one this app saved; back to the defaults")
             try:
                 self._save(self._modes)
@@ -186,6 +194,15 @@ class Permissions:
                 pass
         else:
             own_files.seal(path)
+
+    @classmethod
+    def _kept(cls, found: dict | None) -> dict:
+        """De unos permisos sin comprobar, lo que restringe frente a lo de fábrica. Lo que amplía no se cree."""
+        kept = dict(DEFAULTS)
+        for command, mode in (found or {}).items():
+            if restricts(command, mode, DEFAULTS.get(command, cls._absent(command))):
+                kept[command] = mode
+        return kept
 
     def _on_disk(self) -> dict | None:
         """Lo que el archivo dice ahora, completo; None si está pero no se entiende."""
@@ -249,11 +266,23 @@ class Permissions:
                 if restricts(command, mode, self._modes.get(command, self._absent(command))):
                     self._modes[command] = mode
                     self._unsaved = True
+                    self._tightened[command] = self._tightened.get(command, 0) + 1
                 return False
+            if restricts(command, mode, self._modes.get(command, self._absent(command))):
+                self._tightened[command] = self._tightened.get(command, 0) + 1
             self._modes = current
         if self._on_change is not None:
             self._on_change(current)
         return True
+
+    def tightened(self, command: str) -> int:
+        """Cuántas veces, desde que arrancó la app, el dueño le dejó a Muse menos que antes en ese permiso.
+
+        Quien empezó algo con el permiso de entonces lo compara al seguir: si el número cambió, el dueño lo retiró
+        entretanto, aunque después lo haya vuelto a dar (lo ya empezado no resucita).
+        """
+        with self._lock:
+            return self._tightened.get(command, 0)
 
     @staticmethod
     def _absent(command: str) -> str:
@@ -295,7 +324,11 @@ class Permissions:
                     if restricts(command, mode, self._modes[command]):
                         self._modes[command] = mode
                         self._unsaved = True
+                        self._tightened[command] = self._tightened.get(command, 0) + 1
                 return False
+            for command, mode in modes.items():
+                if restricts(command, mode, self._modes[command]):
+                    self._tightened[command] = self._tightened.get(command, 0) + 1
             self._modes = current
         if self._on_change is not None:
             self._on_change(current)

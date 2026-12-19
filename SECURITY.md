@@ -31,7 +31,7 @@ is not a sandbox around Muse, except where "isolated mode" says so below.
 | Protection | Who enforces it | What it does not stop |
 |---|---|---|
 | A permission per action (off, ask, allow) | The app. Every request from Muse passes through it. | A command you allow can do anything your Windows user can. "Always allow" remembers the text of a command, not what a script does inside. |
-| Pause | The app. The PC refuses everything until you resume. | Nothing known. |
+| Pause | The app. The PC refuses everything until you resume; it hangs up any call or "Act only", does not let you open another, and holds timed routines. | What you write to Muse yourself still goes out. |
 | Excluded apps and password managers | Exact for the app's own screen, mouse, keyboard and file tools. For commands and MCP calls, by reading their text. | A command that hides the name, a copy of the program under another name, or a screenshot taken by a command. |
 | Closed folders | Exact for the file tools. For commands and MCP calls, by reading their text. | A command that builds the path in pieces or asks another program to open the file. |
 | Isolated mode (off by default) | Windows. What the app launches for Muse (commands, terminals, MCP servers) runs at low integrity with a restricted token, and Windows denies it the closed folders, the app's own data and the data folders of excluded apps. | The mouse and keyboard; a screenshot taken by a command; programs that were already running (an editor with its own MCP server reads what that editor can read); system folders and the folder where a program is installed. |
@@ -94,6 +94,38 @@ that tells Muse whether a file is outside its writable folders compared a
 resolved path with an unresolved one, so a folder reached through a Windows
 short name was treated as foreign. Fixed.
 
+A second review, on 19 December 2026 (version 0.1.124), found nine more.
+All nine are fixed, each with its test:
+
+1. Unmuting the microphone could let out up to about 0.3 s captured while it
+   was muted, if sending was lagging. The mute is now applied when the sound
+   is captured, and what was waiting is dropped.
+2. Setting mouse and keyboard to "Block" while an order was waiting for a
+   button did not stop the next click. Now the order stops before its next
+   step.
+3. Isolated mode: when Windows refused to close a folder, the app warned but
+   still launched commands. Now nothing is launched (commands, terminals, MCP
+   servers) while a closed folder or an excluded app's data folder is not
+   closed; the app says which one and retries by itself.
+4. Pressing "mute sound" right after "mute microphone" could reopen the
+   microphone. Each button now changes only its own switch.
+5. The pause did not hang up a call, did not prevent "Act only" and did not
+   hold routines. Now it does all three.
+6. A permissions seal that could not be read was treated as missing, so the
+   file was trusted. Now only what restricts Muse is kept from that file
+   (closed folders, excluded apps, blocks); the rest goes back to the
+   defaults, and you are told.
+7. If the first routines seal could not be saved, timed routines still went
+   out. Now none goes out by itself until it can be saved.
+8. A routine save that failed halfway could replace the previous version and
+   leave it marked as foreign. Now the previous one stays, and stays yours.
+9. A late answer from an older send could change how the latest send of a
+   routine was shown. Now only the latest send counts.
+
+These were tested with stand-ins (a fake microphone, a fake desktop, Windows
+errors that the tests make up, storage in memory), not with a real call, a
+real folder that Windows refuses, or a disk that really fails.
+
 ### What has not been tested
 
 - Isolated mode and "Hide my keys" with real personal folders, real excluded
@@ -154,7 +186,7 @@ una caja cerrada alrededor de Muse, salvo donde lo dice el «modo aislado».
 | Protección | Quién la hace cumplir | Qué no impide |
 |---|---|---|
 | Un permiso por acción (apagado, preguntar, permitir) | La app. Toda petición de Muse pasa por ella. | Un comando que permites puede hacer lo mismo que tu usuario de Windows. «Permitir siempre» recuerda el texto del comando, no lo que un script hace por dentro. |
-| Pausa | La app. El PC rechaza todo hasta que reanudes. | Nada conocido. |
+| Pausa | La app. El PC rechaza todo hasta que reanudes; cuelga la llamada o «Solo actuar» que hubiera, no deja abrir otra y retiene las rutinas con hora. | Lo que tú le escribas a Muse sigue saliendo. |
 | Apps excluidas y gestores de contraseñas | Exacta en las herramientas de pantalla, ratón, teclado y archivos de la app. En comandos y llamadas MCP, leyendo su texto. | Un comando que esconda el nombre, una copia del programa con otro nombre o una foto de pantalla hecha por un comando. |
 | Carpetas cerradas | Exacta en las herramientas de archivos. En comandos y llamadas MCP, leyendo su texto. | Un comando que arme la ruta a trozos o le pida a otro programa que abra el archivo. |
 | Modo aislado (apagado de fábrica) | Windows. Lo que la app lanza para Muse (comandos, terminales, servidores MCP) corre con integridad baja y un token restringido, y Windows le niega las carpetas cerradas, los datos de la app y las carpetas de datos de las apps excluidas. | El ratón y el teclado; una foto de pantalla hecha por un comando; los programas que ya estaban abiertos (un editor con su propio servidor MCP lee lo que ese editor pueda leer); las carpetas del sistema y la carpeta donde está instalado un programa. |
@@ -216,6 +248,41 @@ más: la comprobación que le dice a Muse si un archivo queda fuera de sus
 carpetas de escritura comparaba una ruta resuelta con otra sin resolver, así
 que una carpeta alcanzada por su nombre corto de Windows se daba por ajena.
 Arreglado.
+
+Una segunda revisión, el 19 de diciembre de 2026 (versión 0.1.124), encontró
+nueve más. Los nueve están arreglados, cada uno con su prueba:
+
+1. Al quitar el silencio del micrófono podían salir hasta unos 0,3 s captados
+   mientras estaba silenciado, si el envío iba retrasado. Ahora el silencio se
+   aplica al captar el sonido, y lo que estaba esperando se tira.
+2. Poner el ratón y el teclado en «Bloquear» mientras una orden esperaba un
+   botón no paraba el clic siguiente. Ahora la orden se corta antes del paso
+   siguiente.
+3. Modo aislado: cuando Windows rechazaba cerrar una carpeta, la app avisaba
+   pero seguía lanzando comandos. Ahora no se lanza nada (comandos,
+   terminales, servidores MCP) mientras una carpeta cerrada o la carpeta de
+   datos de una app excluida no esté cerrada; la app dice cuál y lo
+   reintenta sola.
+4. Pulsar «silenciar sonido» justo después de «silenciar micrófono» podía
+   reabrir el micrófono. Ahora cada botón cambia solo su interruptor.
+5. La pausa no colgaba la llamada, no impedía «Solo actuar» y no retenía las
+   rutinas. Ahora hace las tres cosas.
+6. Un sello de permisos que no se dejaba leer se trataba como si faltara, y
+   el archivo se daba por bueno. Ahora de ese archivo solo se conserva lo que
+   le deja a Muse menos (carpetas cerradas, apps excluidas, bloqueos); lo
+   demás vuelve a lo de fábrica, y se te avisa.
+7. Si el primer sello de las rutinas no se podía guardar, las rutinas con
+   hora salían igual. Ahora ninguna sale sola hasta que se pueda guardar.
+8. Un guardado de rutina que fallaba a medias podía sustituir la versión
+   anterior y dejarla marcada como ajena. Ahora la anterior se queda, y sigue
+   siendo tuya.
+9. Una respuesta tardía de un envío anterior podía cambiar cómo se veía el
+   último envío de una rutina. Ahora solo cuenta el último.
+
+Se probaron con dobles (un micrófono de mentira, un escritorio de mentira,
+errores de Windows inventados por las pruebas, almacenamiento en memoria), no
+con una llamada real, una carpeta real que Windows rechace ni un disco que
+falle de verdad.
 
 ### Lo que no está probado
 

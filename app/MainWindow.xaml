@@ -236,7 +236,7 @@
                     <InfoBar x:Name="PauseNotice"
                              IsClosable="False"
                              IsOpen="False"
-                             Message="Muse está en pausa: este PC rechaza todo lo que pida hasta que reanudes."
+                             Message="Muse está en pausa: este PC rechaza todo lo que pida hasta que reanudes. Tampoco hay llamadas ni salen solas las rutinas."
                              Severity="Warning">
                         <InfoBar.ActionButton>
                             <Button Click="ResumeMuse" Content="Reanudar a Muse" />

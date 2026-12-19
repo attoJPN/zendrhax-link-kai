@@ -33,7 +33,6 @@ import os
 import queue
 import threading
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -54,6 +53,7 @@ NEW_REPLY_S = 1.5           # tras ese silencio, lo siguiente que diga cuenta co
 CONNECTING, LISTENING, SPEAKING, WORKING, ENDED = "connecting", "listening", "speaking", "working", "ended"
 # Por qué no pudo ser, para que la app lo diga con sus palabras.
 UNPAIRED, OFFLINE, MICROPHONE, NO_AUDIO, FAILED = "unpaired", "offline", "microphone", "no_audio", "failed"
+PAUSED = "paused"       # el dueño tiene a Muse en pausa: ni se empieza una llamada ni sigue la que había
 
 
 class Failed(Exception):
@@ -62,18 +62,37 @@ class Failed(Exception):
         self.code = code
 
 
-@dataclass
 class Switches:
-    """Lo que el dueño silencia durante la llamada. Los lee el hilo del sonido en cada trozo."""
+    """Lo que el dueño silencia durante la llamada. Los lee el hilo del sonido en cada trozo.
 
-    mic_off: bool = False
-    sound_off: bool = False
+    ``mic_turn`` cuenta cada cambio del micrófono: quien capta sabe así que hubo un silencio entre dos trozos aunque
+    al mirar ya esté abierto otra vez.
+    """
+
+    def __init__(self) -> None:
+        self._mic_off = False
+        self.sound_off = False
+        self.mic_turn = 0
+
+    @property
+    def mic_off(self) -> bool:
+        return self._mic_off
+
+    @mic_off.setter
+    def mic_off(self, off: bool) -> None:
+        if bool(off) != self._mic_off:
+            self._mic_off = bool(off)
+            self.mic_turn += 1
 
 
 def live_audio(switches: Switches):
     """El micrófono y los altavoces del PC (``LiveAudio`` del SDK), con los dos silencios del dueño.
 
     Silenciado, el micrófono manda silencio de verdad, no lo que capta: la llamada sigue viva y Muse no oye nada.
+    El silencio se pone AL CAPTAR, no al enviar: lo captado con el micrófono silenciado no llega ni a la cola de
+    ``LiveAudio`` (320 ms), así que no puede salir después, cuando el dueño lo abre, por mucho que el envío se
+    retrase. Un trozo en el que el interruptor cambió se silencia entero, y al silenciar se tira lo que esperaba en
+    la cola y lo que el filtro de 48 kHz llevaba dentro.
     """
     try:
         import sounddevice  # noqa: F401
@@ -82,6 +101,22 @@ def live_audio(switches: Switches):
     from musegadget.voice_audio import LiveAudio
 
     class Audio(LiveAudio):
+        _mic_seen = None        # el ``mic_turn`` del último trozo captado
+        _mic_shut = False       # el último trozo se silenció
+
+        def _capture_callback(self, indata, frames, timing, status) -> None:
+            turn, self._mic_seen = self._mic_seen, switches.mic_turn
+            if switches.mic_off or (turn is not None and turn != switches.mic_turn):
+                if not self._mic_shut:
+                    self._mic_shut = True
+                    self._clear(self._capture)      # lo de antes que aún no salió, fuera: ya no se quiere mandar
+                    if self._decimator is not None:
+                        self._decimator = type(self._decimator)()
+                indata = bytes(len(bytes(indata)))
+            else:
+                self._mic_shut = False
+            super()._capture_callback(indata, frames, timing, status)
+
         async def frames(self):
             async for frame in super().frames():
                 yield bytes(len(frame)) if switches.mic_off else frame
@@ -264,6 +299,7 @@ class Talk:
         self.quiet = False          # «solo actuar»: la voz de Muse no suena en toda la llamada
         self.state = ""
         self._task: asyncio.Task | None = None
+        self._stop_why = "hung_up"
         self._working = False
         self._heard_at = float("-inf")
         self._chunks = self._replies = 0
@@ -282,6 +318,7 @@ class Talk:
         if self.active:
             return False
         self.quiet = quiet
+        self._stop_why = "hung_up"
         self.switches.mic_off, self.switches.sound_off = False, quiet
         video = video and not quiet
         self._working, self._heard_at, self._chunks, self._replies = False, float("-inf"), 0, 0
@@ -290,10 +327,19 @@ class Talk:
         self._task = asyncio.ensure_future(self._run(vm, node_id, headphones, video))
         return True
 
-    async def stop(self) -> None:
+    def refuse(self, problem: str, quiet: bool = False) -> None:
+        """No se empieza: se le dice a la app por qué (la pausa), como una llamada que acaba sin haber empezado."""
+        if self.active:
+            return
+        self.quiet = quiet
+        self._say(ENDED, problem)
+
+    async def stop(self, why: str = "hung_up") -> None:
+        """Cuelga. ``why``: quién lo pidió, para que la app lo cuente (``paused``: la pausa del dueño)."""
         task = self._task
         if task is None or task.done():
             return
+        self._stop_why = why
         task.cancel()
         try:
             await asyncio.wait_for(asyncio.shield(task), STOP_S)
@@ -414,7 +460,7 @@ class Talk:
                 raise Failed(OFFLINE)
             why = ended
         except asyncio.CancelledError:
-            why = "hung_up"
+            why = self._stop_why
         except Failed as failed:
             problem = failed.code
         except OSError as exc:

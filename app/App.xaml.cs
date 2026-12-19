@@ -65,7 +65,8 @@ public partial class App : Application
         // Las rutinas del dueño: mandar una es escribir su texto en el chat, como desde el chat rápido.
         Routines.Runner = (routine, byHand) =>
         {
-            if (_quitting || _engine.State != LinkState.Connected)
+            // En pausa no sale ninguna sola (el reloj de arriba las retiene y las suelta al reanudar).
+            if (_quitting || _engine.State != LinkState.Connected || (!byHand && _engine.Paused))
             {
                 return null;
             }
@@ -79,14 +80,22 @@ public partial class App : Application
         // Con sello: una rutina que aparezca o cambie por fuera no se manda, y se avisa.
         RoutineSeal.Use();
         WarnStrangeRoutines(Routines.Load());
+        WarnUnsealedRoutines();
         _routineTimer.Tick += (_, _) =>
         {
+            Routines.Begin();           // si el primer sello no se pudo guardar, se intenta otra vez
             var routines = Routines.Load();
             WarnStrangeRoutines(routines);
-            foreach (var due in Routines.Due(routines, DateTime.Now))
+            var now = DateTime.Now;
+            if (_engine.Paused)
+            {
+                Routines.Hold(Routines.Due(routines, now), now);    // la pausa lo para todo: salen al quitarla
+                return;
+            }
+            foreach (var due in Routines.Due(routines, now).Concat(Routines.Freed(routines, now)).DistinctBy(routine => routine.Id))
             {
                 // Sin conexión, o sin poder apuntarla, no cuenta: se intenta otra vez mientras siga en hora.
-                Routines.Run(due.Id, DateTime.Now, byHand: false);
+                Routines.Run(due.Id, now, byHand: false);
             }
         };
         _routineTimer.Start();
@@ -432,7 +441,7 @@ public partial class App : Application
     {
         if (_engine.InCall && !_quitting)
         {
-            _engine.MuteCall(!_engine.CallMicOff, _engine.CallSoundOff);
+            _engine.MuteMic(!_engine.CallMicOff);
         }
     }
 
@@ -697,6 +706,21 @@ public partial class App : Application
     private string _strangeTold = "";
 
     /// <summary>Hay rutinas que el dueño no guardó desde la app: se le dice una vez por cada lista distinta.</summary>
+    /// <summary>El primer sello de las rutinas no se pudo guardar: las que tienen hora no salen solas, y se dice.</summary>
+    private void WarnUnsealedRoutines()
+    {
+        if (_quitting || !Routines.Unsealed || !Routines.Load().Any(routine => routine.Timed))
+        {
+            return;
+        }
+        var title = Loc.T("Tus rutinas con hora no salen solas por ahora");
+        var text = Loc.T("La app no pudo guardar el sello que las protege. Lo sigue intentando; mientras, puedes mandarlas a mano desde Rutinas.");
+        if (_toasts?.Show(title, text, () => _ui.TryEnqueue(() => { if (!_quitting) { _main.Show("routines"); ShowMain(); } })) != true)
+        {
+            _tray.Notify(title, text);
+        }
+    }
+
     private void WarnStrangeRoutines(List<Routine> all)
     {
         var strange = string.Join("|", all.Where(routine => routine.Strange).Select(Routines.Print).Order());
@@ -728,6 +752,7 @@ public partial class App : Application
         var text = (what, closed) switch
         {
             ("permissions", true) => Loc.T("Los permisos se cambiaron con la app cerrada y han vuelto a los de fábrica. Revísalos."),
+            ("permissions_unread", true) => Loc.T("No se pudo comprobar que los permisos fueran los que guardaste. Se conserva lo que protege (carpetas cerradas, apps excluidas, bloqueos) y lo demás vuelve a lo de fábrica. Revísalos."),
             ("rules", true) => Loc.T("Las reglas de «permitir siempre» se cambiaron con la app cerrada y se han quitado."),
             ("projects", true) => Loc.T("La lista de proyectos se cambió con la app cerrada: ninguno trabaja ya sin preguntar. Revísala."),
             ("pause", true) => Loc.T("La pausa se cambió con la app cerrada: Muse sigue en pausa hasta que la quites."),

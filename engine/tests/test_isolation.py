@@ -624,7 +624,87 @@ class IsolatedMode(unittest.TestCase):
         work = service[service.index("def seal("):service.index("def on_op(")]
         self.assertLess(work.index("isolation.settle("), work.index("hub.refresh_soon(item[\"id\"])"))
         self.assertLess(work.index("isolation.asked()"), work.index("threading.Thread(target=work"))
-        self.assertIn("if not isolation.wait_ready():\n            raise mcp_servers.McpError(isolation.NOT_READY)", service)
+        self.assertIn("if not isolation.wait_ready():\n            raise mcp_servers.McpError(isolation.refusal())", service)
+
+    # --- un repaso terminado no basta: lo que tenía que cerrarse tiene que estar cerrado ---
+
+    def refusing(self, folder: Path):
+        """Windows no acepta la marca en esa carpeta (y solo en esa)."""
+        really, bad = isolation.set_label, os.path.normcase(str(folder))
+        return mock.patch.object(isolation, "set_label",
+                                 lambda path, sddl: 5 if os.path.normcase(str(path)) == bad else really(path, sddl))
+
+    def launching(self):
+        return mock.patch.object(isolation, "current", lambda: self.saved)
+
+    def test_a_closed_folder_that_was_not_closed_holds_every_launch(self) -> None:
+        with self.refusing(self.closed), self.launching():
+            state = self.sync()
+            self.assertEqual([isolation._key(str(self.closed))], state["unsafe"])
+            self.assertTrue(isolation.ready())                      # el repaso terminó…
+            self.assertFalse(isolation.wait_ready(0.1))             # …pero no se lanza nada
+            self.assertEqual(isolation.NOT_SAFE, isolation.refusal())
+        with self.launching():
+            state = self.sync()                                     # Windows ya deja: se cierra y se puede lanzar
+            self.assertEqual([], state["unsafe"])
+            self.assertTrue(isolation.wait_ready(0.1))
+            self.assertEqual(isolation.NOT_READY, isolation.refusal())
+
+    def test_a_project_that_could_not_be_opened_does_not_hold_anything(self) -> None:
+        """Que los comandos no puedan escribir en un proyecto le quita a Muse, no le da: se avisa y se sigue."""
+        with self.refusing(self.project), self.launching():
+            state = self.sync()
+            self.assertIn(isolation._key(str(self.project)), state["failed"])
+            self.assertEqual([], state["unsafe"])
+            self.assertTrue(isolation.wait_ready(0.1))
+
+    def test_an_excluded_apps_data_that_was_not_barred_holds_every_launch(self) -> None:
+        with mock.patch.object(isolation, "_set_barrier", lambda path, mode=3: 5), self.launching():
+            state = self.sync()
+            self.assertEqual([isolation._key(str(self.app))], state["unsafe"])
+            self.assertFalse(isolation.wait_ready(0.1))
+
+    def test_with_the_mode_off_nothing_is_held(self) -> None:
+        with self.refusing(self.closed):
+            self.sync()
+        off = {**self.saved, isolation.KEY: "deny"}
+        with mock.patch.object(isolation, "current", lambda: off):
+            self.assertEqual([], self.sync(off)["unsafe"])
+            self.assertTrue(isolation.wait_ready(0.1))
+
+    def test_a_command_is_not_started_while_a_folder_is_not_closed(self) -> None:
+        from musewin.executor_win import WindowsExecutor
+        executor = WindowsExecutor()
+        with self.refusing(self.closed), self.launching(), \
+                mock.patch.object(isolation.wait_ready, "__defaults__", (0.1,)), \
+                mock.patch.object(executor, "_run_child") as run:
+            self.sync()
+            answer = executor.run("system.run", {"command": "echo hola"}, 5000)
+            self.assertFalse(answer["ok"])
+            self.assertIn("could not close a folder", str(answer))
+            run.assert_not_called()
+        self.sync()
+
+    def test_a_refused_launch_asks_for_one_more_pass_and_waits_for_it(self) -> None:
+        """Lo que falló por un rato se arregla solo: se pide otro repaso, como mucho uno por minuto."""
+        asked: list[int] = []
+
+        def again() -> None:
+            asked.append(1)
+            isolation.asked()
+            threading.Thread(target=self.sync, daemon=True).start()     # esta vez Windows deja
+
+        with self.launching(), mock.patch.object(isolation, "retry", again), mock.patch.object(isolation, "_retried", 0.0):
+            with self.refusing(self.closed):
+                self.sync()
+                with mock.patch.object(isolation, "retry", lambda: asked.append(0)):
+                    self.assertFalse(isolation.wait_ready(0.1))     # pidió uno (y no sirvió: sigue rechazada)…
+                    self.assertFalse(isolation.wait_ready(0.1))     # …y no pide otro hasta dentro de un minuto
+                self.assertEqual([0], asked)
+            del asked[:]
+            with mock.patch.object(isolation, "_retried", 0.0):
+                self.assertTrue(isolation.wait_ready(10))           # pide el repaso, lo espera y ya se puede
+            self.assertEqual([1], asked)
 
 
 if __name__ == "__main__":

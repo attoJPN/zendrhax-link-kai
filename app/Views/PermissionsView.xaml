@@ -443,7 +443,7 @@
                 </ItemsControl>
             </StackPanel>
             <controls:SettingCard x:Name="PauseCard" Margin="0,10,0,0"
-                                  Description="El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias y deja de escribirle, hasta que lo apagues. También está en el icono junto al reloj. Las terminales que Muse dejó abiertas siguen en marcha, salvo que en la pestaña «Terminales» elijas cerrarlas al pausar."
+                                  Description="El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias, cuelga la llamada o «Solo actuar» que hubiera y deja de escribirle, hasta que lo apagues. En pausa no se puede llamar ni salen solas las rutinas. También está en el icono junto al reloj. Las terminales que Muse dejó abiertas siguen en marcha, salvo que en la pestaña «Terminales» elijas cerrarlas al pausar."
                                   Glyph="&#xE769;"
                                   Header="Pausar a Muse">
                 <ToggleSwitch x:Name="PauseSwitch"

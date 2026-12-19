@@ -28,9 +28,11 @@ internal static class CallTexts
                 : Loc.T("La llamada se colgó sola tras un minuto sin que nadie hablara."),
             "overall_timeout" => quiet ? Loc.T("«Solo actuar» llegó a los 30 minutos y se cerró.")
                 : Loc.T("La llamada llegó a los 30 minutos y se colgó."),
+            "paused" => quiet ? Loc.T("«Solo actuar» se cerró al pausar a Muse.") : Loc.T("La llamada se colgó al pausar a Muse."),
             _ => "",
         },
         "unpaired" => Loc.T("Este PC no está vinculado con Muse."),
+        "paused" => quiet ? Loc.T("Muse está en pausa. Reanúdalo para usar «Solo actuar».") : Loc.T("Muse está en pausa. Reanúdalo para llamar."),
         "offline" => Loc.T("No se pudo conectar la llamada. Comprueba que Muse está conectado."),
         "microphone" => Loc.T("No se pudo usar el micrófono o los altavoces. En Windows, mira Configuración → Privacidad y seguridad → Micrófono y permite el acceso a las aplicaciones de escritorio."),
         "no_audio" => Loc.T("A esta instalación le falta el componente de sonido. Vuelve a instalar la app."),

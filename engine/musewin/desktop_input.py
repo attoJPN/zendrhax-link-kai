@@ -726,7 +726,7 @@ def _found(step: Step, see, desktop: "Desktop", last: tuple[int, int], index: in
 
 def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | None" = None, *, observe=None,
             calm: "Callable[[threading.Event], bool] | None" = None, brake=None, look=None,
-            stop_if: tuple[str, ...] = ()) -> dict:
+            stop_if: tuple[str, ...] = (), still: "Callable[[], bool] | None" = None) -> dict:
     """Hace los pasos, de uno en uno. ``InputError`` si alguno no se pudo; ``Stopped`` si el dueño lo paró.
 
     ``look(ventana)`` lee una ventana ahora (o None si no se puede): con él, un paso espera a que algo aparezca
@@ -740,10 +740,12 @@ def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | No
     """
     if not _busy.acquire(timeout=30):
         raise InputError("another screen.input is still running; wait for it")
+    _running.still = still
     try:
         with screen._RealPixels():
             return _perform(steps, window, desktop or Desktop(), observe, calm, brake, look, stop_if)
     finally:
+        _running.still = None
         forget_pages()
         _busy.release()
 
@@ -908,6 +910,9 @@ def _typing_into(desktop: "Desktop", destination: int, index: int) -> None:
     """El texto y las teclas van solo a la ventana del permiso, o a un diálogo suyo (Guardar como…)."""
     if halted():
         raise Stopped(f"the owner paused Zendrhax Link, so step {index} stopped")
+    if _withdrawn():
+        raise Stopped("the owner no longer lets you use the mouse and keyboard the way they did when this began, "
+                      f"so step {index} stopped")
     if not destination:
         raise InputError(f"step {index}: say which window gets the text or keys with `window`, or look at it first "
                          "with screen.read; typing never goes to whatever window happens to be in front")
@@ -920,6 +925,9 @@ def _typing_into(desktop: "Desktop", destination: int, index: int) -> None:
 # Si el dueño puso la pausa: lo pone el servicio. Se mira antes de cada paso y al escribir, para cortar lo que
 # esté a medias (un texto largo, una espera) en cuanto se pausa.
 halted: Callable[[], bool] = lambda: False     # noqa: E731
+# Lo que ``perform`` hace ahora en este hilo: ``still()`` deja de ser cierto si el dueño retiró, a mitad, el permiso
+# de ratón y teclado con el que empezó. Se mira donde la pausa: antes de cada paso, en las esperas y al escribir.
+_running = threading.local()
 
 
 # Dónde actúa Muse, para el cursor que dibuja la app (``MuseCursor.cs``): lo pone el servicio. Solo se cuenta.
@@ -933,9 +941,17 @@ def _tell(point: tuple[int, int], press: bool = False) -> None:
         log.exception("the app could not be told where Muse is pointing")
 
 
+def _withdrawn() -> bool:
+    still = getattr(_running, "still", None)
+    return still is not None and not still()
+
+
 def _owner_check(desktop: "Desktop", last: tuple[int, int], index: int, total: int) -> None:
     if halted():
         raise Stopped(f"the owner paused Zendrhax Link, so this stopped before step {index} of {total}")
+    if _withdrawn():
+        raise Stopped("the owner no longer lets you use the mouse and keyboard the way they did when this began, "
+                      f"so this stopped before step {index} of {total}")
     held = desktop.escape_held()
     now = desktop.cursor()
     if held or abs(now[0] - last[0]) > TAKEOVER_PX or abs(now[1] - last[1]) > TAKEOVER_PX:

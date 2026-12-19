@@ -431,7 +431,12 @@ public sealed class PairAgain
 /// <param name="StrictWhy">Por qué no lo tiene: «missing» (falta el ejecutor) o «windows» (este Windows no lo trae).</param>
 public sealed record IsolationState(bool On, bool Busy, IReadOnlyList<string> Closed, IReadOnlyList<string> Open,
     IReadOnlyList<string> Failed, IReadOnlyList<string> Barred, IReadOnlyList<string> Left, IReadOnlyList<string> Wide,
-    bool Strict = false, bool StrictOk = false, string StrictWhy = "");
+    bool Strict = false, bool StrictOk = false, string StrictWhy = "", IReadOnlyList<string>? Held = null)
+{
+    /// <summary>Lo que tenía que quedar cerrado y no lo está: mientras haya algo aquí, el motor no lanza comandos
+    /// ni servidores MCP aislados.</summary>
+    public IReadOnlyList<string> Unsafe => Held ?? [];
+}
 
 public sealed class McpServer
 {
@@ -822,15 +827,38 @@ public sealed class EngineClient
 
     public void StopCall() => Send(new { op = "call_stop" });
 
-    public void MuteCall(bool micOff, bool soundOff) => Send(new { op = "call_mute", mic_off = micOff, sound_off = soundOff });
+    /// <summary>Silencia o abre el micrófono de la llamada. Va solo ese interruptor: mandar también el otro, tal
+    /// como estaba en la última respuesta del motor, deshacía un cambio pedido un instante antes.</summary>
+    public void MuteMic(bool off) => Mute(off, null);
+
+    /// <summary>Deja de oír a Muse, o vuelve a oírla. Va solo ese interruptor.</summary>
+    public void MuteSound(bool off) => Mute(null, off);
+
+    private void Mute(bool? micOff, bool? soundOff)
+    {
+        if (!InCall) return;
+        // Lo pedido se da por puesto ya: el siguiente clic parte de aquí, no de lo último que contestó el motor.
+        (CallMicOff, CallSoundOff) = (micOff ?? CallMicOff, soundOff ?? CallSoundOff);
+        Send(MuteOrder(micOff, soundOff));
+        CallChanged?.Invoke();
+    }
+
+    /// <summary>La orden de silenciar, solo con lo que cambia: el motor deja como está lo que no se nombra.</summary>
+    internal static Dictionary<string, object> MuteOrder(bool? micOff, bool? soundOff)
+    {
+        var order = new Dictionary<string, object> { ["op"] = "call_mute" };
+        if (micOff is { } mic) order["mic_off"] = mic;
+        if (soundOff is { } sound) order["sound_off"] = sound;
+        return order;
+    }
 
     private void SetCall(string state, bool micOff, bool soundOff, string problem, string end, bool? quiet = null)
     {
         var live = state is "connecting" or "listening" or "speaking" or "working" ? state : "";
         (CallState, CallMicOff, CallSoundOff) = (live, live.Length > 0 && micOff, live.Length > 0 && soundOff);
-        if (live.Length > 0 && quiet is { } silent)
+        if ((live.Length > 0 || problem.Length > 0) && quiet is { } silent)
         {
-            CallQuiet = silent;
+            CallQuiet = silent;     // también la que no llegó a empezar: el aviso dice cuál era
         }
         if (live.Length == 0)
         {
@@ -1461,7 +1489,8 @@ public sealed class EngineClient
                     Isolation = new IsolationState(Flag(message, "on"), Flag(message, "busy"), TextList(message, "closed"),
                         TextList(message, "open"), TextList(message, "failed"), TextList(message, "barred"),
                         TextList(message, "left"), TextList(message, "wide"),
-                        Flag(message, "strict"), Flag(message, "strict_ok"), ActivityEntry.Text(message, "strict_why"));
+                        Flag(message, "strict"), Flag(message, "strict_ok"), ActivityEntry.Text(message, "strict_why"),
+                        TextList(message, "unsafe"));
                     IsolationChanged?.Invoke();
                     break;
                 case "awake":

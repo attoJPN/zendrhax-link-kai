@@ -212,7 +212,11 @@ public sealed partial class PermissionsView : UserControl
         }
         if (state.Failed.Count > 0)
         {
-            lines.Add(Loc.T("Windows no aceptó la marca, o la dejó a medias, en: {0}. Pasa en unidades sin permisos de Windows (USB, red), con carpetas o archivos que no son tuyos (los creó otra cuenta o un programa abierto como administrador) y con archivos que otro programa protege. Si es una carpeta cerrada, ahí sigue solo el freno; si es un proyecto, puede que los comandos de Muse no puedan escribir en él.", string.Join(", ", state.Failed)));
+            lines.Add(Loc.T("Windows no aceptó la marca, o la dejó a medias, en: {0}. Pasa en unidades sin permisos de Windows (USB, red), con carpetas o archivos que no son tuyos (los creó otra cuenta o un programa abierto como administrador) y con archivos que otro programa protege. Si es un proyecto, puede que los comandos de Muse no puedan escribir en él.", string.Join(", ", state.Failed)));
+        }
+        if (state.Unsafe.Count > 0)
+        {
+            lines.Add(Loc.T("Muse no puede lanzar comandos, terminales ni servidores MCP: tenía que quedar cerrada y no lo está: {0}. Arregla sus permisos, quítala de las carpetas cerradas (o la app de las excluidas), o apaga el modo aislado. La app lo vuelve a intentar sola.", string.Join(", ", state.Unsafe)));
         }
         if (stuck is not null)
         {
@@ -242,7 +246,7 @@ public sealed partial class PermissionsView : UserControl
         }
         gaps.Add(Loc.T("un comando puede hacer una foto de lo que haya en pantalla"));
         lines.Add(Loc.T("Lo que esto no cierra: {0}.", string.Join("; ", gaps)));
-        IsolationBar.Severity = state.Failed.Count + state.Left.Count + state.Wide.Count > 0 || (state.Strict && !state.StrictOk)
+        IsolationBar.Severity = state.Unsafe.Count > 0 ? InfoBarSeverity.Error : state.Failed.Count + state.Left.Count + state.Wide.Count > 0 || (state.Strict && !state.StrictOk)
             ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
         IsolationBar.Title = state.Busy ? Loc.T("Poniendo las marcas de Windows…") : Loc.T("Modo aislado encendido");
         IsolationBar.Message = string.Join("\n", lines);

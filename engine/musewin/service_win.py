@@ -1048,7 +1048,9 @@ async def guard_settings(kept: dict, activity: ActivityLog | None, send: Callabl
                 activity.record(own_files.TAMPER, {"what": what + (" closed" if closed else "")}, Decision.PROTECTED,
                                 {"ok": False, "error": "changed outside the app; put back"}, 0)
             if send is not None:
-                send({"event": "tamper", "what": what, "closed": closed})
+                # Los permisos cuyo sello no se dejó leer: se conservó lo que protege, y la app lo dice así.
+                unread = closed and bool(getattr(holder, "unverified", False))
+                send({"event": "tamper", "what": what + ("_unread" if unread else ""), "closed": closed})
         first = False
         await asyncio.sleep(poll_s)
 
@@ -1148,7 +1150,7 @@ def run(app: bool = False) -> int:
         if not isolation.enabled():
             return argv, env
         if not isolation.wait_ready():
-            raise mcp_servers.McpError(isolation.NOT_READY)
+            raise mcp_servers.McpError(isolation.refusal())
         return container.wrap(argv, loopback=True), container.environment(env)
 
     mcp_servers.launch = launch_server
@@ -1160,6 +1162,7 @@ def run(app: bool = False) -> int:
     executor.may_read_screen = lambda: permissions.mode("screen.capture") != "deny" and not brake.active
     executor.may_send_screen = lambda: permissions.mode("screen.capture") == "allow" and not brake.active
     executor.may_control = lambda: permissions.mode("screen.input") == "allow"
+    executor.control_turn = lambda: permissions.tightened("screen.input")
     executor.may_hold = lambda: permissions.mode(press_brake.SWITCH) == "allow"
     if link is not None:
         executor.pointer = pointing.Pointer(link.send)      # la marca la dibuja la app
@@ -1326,6 +1329,7 @@ def run(app: bool = False) -> int:
                             if "url" not in item:
                                 hub.refresh_soon(item["id"])
 
+                isolation.retry = seal  # un lanzamiento rechazado por una carpeta sin cerrar pide otro repaso
                 isolation.asked()       # desde ya, nada se lanza aislado hasta que este repaso termine
                 threading.Thread(target=work, name="musewin-isolation", daemon=True).start()
 
@@ -1389,6 +1393,9 @@ def run(app: bool = False) -> int:
                     link.send(presets.snapshot(permissions.as_dict(), saved))
                 elif message.get("op") == "set_pause":
                     saved = brake.set(message.get("paused") is True)
+                    if brake.active and service.talk is not None:
+                        # La pausa lo para todo: el micrófono no sigue abierto hacia Muse.
+                        asyncio.run_coroutine_threadsafe(service.talk.stop(voice_talk.PAUSED), loop)
                     if brake.active:
                         if executor.pointer is not None:
                             executor.pointer.clear()    # ni sigue señalando nada
@@ -1517,9 +1524,16 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "chat_open":
                     if service.writing is not None:
                         service.writing.chat_open(message.get("open") is True)
+                elif message.get("op") == "chat_send" and message.get("auto") is True and brake.active:
+                    # Una rutina a su hora, con Muse en pausa: no sale. Lo que el dueño escribe él sí.
+                    link.send({"event": "chat_sent", "id": message.get("id"), "ok": False, "problem": "paused"})
                 elif message.get("op") == "chat_send":
                     asyncio.run_coroutine_threadsafe(service.say(message.get("id"), message.get("text"), message.get("image"),
                                                                  message.get("auto") is True), loop)
+                elif message.get("op") == "call_start" and brake.active:
+                    # En pausa no se abre el micrófono hacia Muse: la app dice por qué.
+                    if service.talk is not None:
+                        loop.call_soon_threadsafe(service.talk.refuse, voice_talk.PAUSED, message.get("quiet") is True)
                 elif message.get("op") == "call_start":
                     # Solo de la app: Muse no tiene ningún comando que llegue aquí.
                     loop.call_soon_threadsafe(service.call_start, message.get("headphones") is True,

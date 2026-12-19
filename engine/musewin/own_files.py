@@ -29,6 +29,7 @@ import hashlib
 import logging
 import os
 import re
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -206,13 +207,35 @@ def seal(path: Path) -> None:
         log.warning("could not seal %s: %s", path.name, type(exc).__name__)
 
 
-def broken(path: Path) -> bool:
-    """Al arrancar: el archivo no es el que la app guardó. Sin sello (una versión anterior) se da por bueno."""
+SEALED, UNSEALED, BROKEN, UNREADABLE = "sealed", "unsealed", "broken", "unreadable"
+_SEAL_TRIES, _SEAL_WAIT_S = 4, 0.1     # un antivirus o una copia pueden tenerlo ocupado un instante
+
+
+def seal_state(path: Path) -> str:
+    """Qué dice el sello de ``path``: coincide, no hay sello (una versión anterior), no coincide, o está y no se
+    deja leer. Que no se pueda leer NO es que no haya: sin poder comprobarlo, el archivo no se da por bueno."""
+    mark = _seal_path(path)
+    kept = None
+    for attempt in range(_SEAL_TRIES):
+        try:
+            kept = mark.read_text(encoding="ascii").strip()
+            break
+        except FileNotFoundError:
+            return UNSEALED
+        except ValueError:          # no es una huella: lo escribió otro
+            return BROKEN
+        except OSError:
+            if attempt + 1 < _SEAL_TRIES:
+                time.sleep(_SEAL_WAIT_S)
+    if kept is None:
+        log.warning("the seal of %s is there but cannot be read", path.name)
+        return UNREADABLE
     try:
-        kept = _seal_path(path).read_text(encoding="ascii").strip()
-    except (OSError, ValueError):
-        return False
-    try:
-        return kept != _print_of(path)
+        return SEALED if kept == _print_of(path) else BROKEN
     except OSError:
-        return True
+        return BROKEN
+
+
+def broken(path: Path) -> bool:
+    """El archivo no es el que la app guardó, o no se puede comprobar. Sin sello (una versión anterior) se da por bueno."""
+    return seal_state(path) in (BROKEN, UNREADABLE)

@@ -75,9 +75,9 @@ public sealed partial class QuickChatWindow
         ShowCall();
     }
 
-    private void OnCallMic(object sender, RoutedEventArgs e) => _engine.MuteCall(!_engine.CallMicOff, _engine.CallSoundOff);
+    private void OnCallMic(object sender, RoutedEventArgs e) => _engine.MuteMic(!_engine.CallMicOff);
 
-    private void OnCallSound(object sender, RoutedEventArgs e) => _engine.MuteCall(_engine.CallMicOff, !_engine.CallSoundOff);
+    private void OnCallSound(object sender, RoutedEventArgs e) => _engine.MuteSound(!_engine.CallSoundOff);
 
     private void OnCallChanged()
     {
