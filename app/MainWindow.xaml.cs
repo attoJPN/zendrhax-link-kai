@@ -34,6 +34,9 @@ public sealed partial class MainWindow : Window
     private int _pending;
     public event Action? ReviewRequested;
 
+    /// <summary>Lo más pequeña que se deja poner la ventana: por debajo, el chat y las pestañas se desfiguran.</summary>
+    public const int MinWidthDip = 560, MinHeightDip = 760;
+
     public MainWindow(EngineClient engine)
     {
         _engine = engine;
@@ -50,6 +53,7 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon(Paths.Icon);
         Win32.ResizeAndCenter(this, 1280, 850);
+        Win32.KeepAtLeast(this, MinWidthDip, MinHeightDip);
         DeviceItem.Content = Environment.MachineName;
         Shell.ActualThemeChanged += (_, _) => UpdateThemeButton();
         UpdateThemeButton();

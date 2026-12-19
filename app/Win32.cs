@@ -207,4 +207,37 @@ internal static class Win32
             area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2,
             size.Width, size.Height));
     }
+
+    /// <summary>Que no se pueda encoger por debajo de ese tamaño (en píxeles independientes de la escala): más pequeña,
+    /// la app se desfigura y no se puede trabajar. Nunca más que la pantalla en la que está, y se recalcula si la
+    /// llevan a otra con otra escala.</summary>
+    public static void KeepAtLeast(Window window, int width, int height)
+    {
+        void Apply()
+        {
+            if (window.AppWindow.Presenter is not OverlappedPresenter presenter)
+            {
+                return;
+            }
+            var scale = GetDpiForWindow(Handle(window)) / 96.0;
+            var area = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+            int wide = Math.Min((int)(width * scale), area.Width), high = Math.Min((int)(height * scale), area.Height);
+            if (presenter.PreferredMinimumWidth != wide)
+            {
+                presenter.PreferredMinimumWidth = wide;
+            }
+            if (presenter.PreferredMinimumHeight != high)
+            {
+                presenter.PreferredMinimumHeight = high;
+            }
+        }
+        Apply();
+        window.AppWindow.Changed += (_, change) =>
+        {
+            if (change.DidPositionChange)
+            {
+                Apply();
+            }
+        };
+    }
 }

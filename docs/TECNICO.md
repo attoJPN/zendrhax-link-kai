@@ -1933,6 +1933,12 @@ Las dos últimas dicen en su nombre cuántas cosas hay, para no tener que entrar
 a mirar. Con la ventana estrecha, la fila de pestañas se desliza de lado (rueda
 del ratón o arrastre) y la elegida se pone a la vista.
 
+La ventana de la app no se deja encoger por debajo de 560 × 760 (píxeles
+independientes de la escala; `Win32.KeepAtLeast`, con el tamaño mínimo del
+presentador de Windows App SDK): más pequeña, el chat y las pestañas se
+desfiguraban. Nunca pide más que la pantalla en la que está, y se recalcula al
+llevarla a otra con otra escala.
+
 ### Perfiles de permisos (`profiles.py`, `Profiles.cs`)
 
 Arriba en **Permisos**, un desplegable cambia de una vez los seis permisos con
