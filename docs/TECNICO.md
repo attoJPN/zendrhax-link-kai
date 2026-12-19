@@ -979,10 +979,24 @@ encendida.
   PC 1,3 s después de empezar a hablar, con la frase a medias, y una petición
   nueva dicha mientras trabajaba cortó su frase y llegó como orden unos 3 s
   después. Decirle por el chat que no hablara no cambió nada, así que la app no
-  le manda ninguna consigna. El atajo (`HotKeys.Act`) abre el chat rápido y el
-  modo, y lo cierra si ya está abierto; solo se registra con el modo encendido.
-  El texto del icono de la bandeja dice que el micrófono está abierto durante
-  cualquier llamada.
+  le manda ninguna consigna. El atajo (`HotKeys.Act`) abre el modo sin abrir
+  el chat rápido, y lo cierra si ya está abierto; solo se registra con el modo
+  encendido. Si no puede abrirlo (sin conexión), saca el chat rápido, que dice
+  por qué. El texto del icono de la bandeja dice que el micrófono está abierto
+  durante cualquier llamada.
+- **La señal del micrófono (`MicArt.cs`, `MicPill.cs`, `DeskMascot.Mic`).** En
+  cualquier llamada, `App.ShowMic` calcula `MicArt.Of(CallState, CallMicOff)`
+  (abriendo, escucha, trabaja, silenciado) y lo pone en la mascota: un aro y
+  una insignia abajo a la derecha, pintados sobre cada cuadro (también sobre
+  el vídeo en directo). Un clic que cae en la insignia (`MicArt.OnBadge`)
+  manda `call_mute` en vez de abrir el chat rápido. Si la mascota no está a la
+  vista y el chat rápido tampoco, sale `MicPill`: una ventana pequeña abajo a
+  la derecha de la pantalla principal, con la insignia (silenciar), el texto
+  (chat rápido) y una equis (`call_stop`). Ni la insignia ni la pastilla salen
+  en las capturas, como el resto de lo que la app pone encima. Un final con
+  texto (`CallTexts.Ended`: se cerró solo o falló) lo dice el globo de la
+  mascota, o un aviso de Windows, cuando el chat rápido no está a la vista; el
+  globo respeta «No molestar», la señal no.
 - **Lo que la app sabe.** El evento `call` lleva el estado (`connecting`,
   `listening`, `speaking`, `working`, `ended`), los silencios y, al acabar, el
   motivo o el fallo (`unpaired`, `offline`, `microphone`, `no_audio`,

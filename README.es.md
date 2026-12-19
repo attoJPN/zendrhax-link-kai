@@ -134,10 +134,20 @@ rápido.
 - Muse no sabe que no le oyes: sigue diciendo lo que va a hacer. Eso no
   retrasa lo que hace (la orden llega al PC mientras habla), y lo que diga lo
   ves escrito en el chat rápido. Si te pregunta algo, lo lees ahí.
-- La barra dice si te escucha o está trabajando, y tiene silenciar tu
-  micrófono y cerrar. También se cierra con el mismo atajo y desde el menú
-  del icono junto al reloj, que mientras tanto dice que el micrófono está
-  abierto.
+- **Con el atajo no se abre nada:** queda a la vista solo la mascota, con un
+  aro y una insignia de micrófono. Verde: te escucha. Azul con un rayo: está
+  trabajando. Rojo con el micrófono tachado: lo has silenciado. Un clic en la
+  insignia lo silencia o lo devuelve; un clic en la mascota saca el chat
+  rápido. La misma insignia sale en las llamadas normales.
+- Si la mascota no está a la vista (no la tienes puesta, la app está delante,
+  hay algo a pantalla completa o Muse está usando la pantalla), la señal es
+  una pastilla abajo a la derecha, junto al reloj, con una equis para cerrar.
+- Con el botón del rayo se abre en el chat rápido, y ahí la barra dice si te
+  escucha o está trabajando, y tiene silenciar tu micrófono y cerrar. También
+  se cierra con el mismo atajo y desde el menú del icono junto al reloj, que
+  mientras tanto dice que el micrófono está abierto.
+- Si se cierra solo o por un fallo y el chat rápido no está a la vista, te lo
+  dice la mascota (o un aviso de Windows).
 - Se cierra solo tras 10 minutos sin que nadie hable, a los 30 minutos, al
   cerrar la app o al desvincular. Sin vídeo.
 - Los permisos son los de siempre, y lo que no tiene vuelta atrás se sigue

@@ -137,9 +137,20 @@ button shows up in the quick chat.
   do. That does not delay the action (the command reaches the PC while it
   talks), and whatever it says shows up written in the quick chat. If it asks
   you something, you read it there.
-- The bar says whether it is listening or working, and has mute-my-microphone
-  and close. It also closes with the same shortcut and from the tray icon's
-  menu, whose tooltip says the microphone is open meanwhile.
+- **The shortcut opens nothing:** only the mascot stays in view, with a ring
+  and a microphone badge. Green: it is listening. Blue with a bolt: it is
+  working. Red with a crossed-out microphone: you muted it. A click on the
+  badge mutes or unmutes; a click on the mascot brings up the quick chat. The
+  same badge shows in ordinary calls.
+- If the mascot is not in view (it is turned off, the app is in front,
+  something is full screen or Muse is using the screen), the sign is a pill at
+  the bottom right, next to the clock, with a cross to close.
+- The lightning button opens it in the quick chat, where the bar says whether
+  it is listening or working, and has mute-my-microphone and close. It also
+  closes with the same shortcut and from the tray icon's menu, whose tooltip
+  says the microphone is open meanwhile.
+- If it closes by itself or because of a failure while the quick chat is not
+  in view, the mascot tells you (or a Windows notification).
 - It closes by itself after 10 minutes with nobody speaking, at 30 minutes,
   when the app closes or when you unpair. No video.
 - Permissions are the usual ones, and what cannot be undone is still asked in

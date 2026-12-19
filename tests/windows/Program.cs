@@ -584,6 +584,34 @@ Check(CallTexts.Ended("", "idle_timeout", quiet: true).Contains("10 minutos") &&
     "cerrarse solo dice sus propios plazos; lo demás, como una llamada");
 Check(CallTexts.ActOff.Contains("Configuración") && CallTexts.ActOff != CallTexts.TurnedOff && CallTexts.Act != CallTexts.Phone, "apagado, dice dónde se enciende");
 Check(new[] { HotKeys.Quick, HotKeys.Snip, HotKeys.Voice, HotKeys.Act }.Distinct().Count() == 4, "cada atajo tiene su número");
+
+// La señal del micrófono abierto, en la mascota o en la pastilla.
+Check(MicArt.Of("", false) == MicSign.None && MicArt.Of("", true) == MicSign.None, "sin llamada no hay señal de micrófono");
+Check(MicArt.Of("connecting", false) == MicSign.Opening && MicArt.Of("listening", false) == MicSign.Listening
+    && MicArt.Of("speaking", false) == MicSign.Listening && MicArt.Of("working", false) == MicSign.Working,
+    "la señal dice si Muse escucha o trabaja");
+Check(new[] { "connecting", "listening", "speaking", "working" }.All(state => MicArt.Of(state, true) == MicSign.Muted),
+    "con el micrófono silenciado, la señal lo dice siempre");
+Check(new[] { MicSign.Opening, MicSign.Listening, MicSign.Working, MicSign.Muted }.Select(MicArt.Color).Distinct().Count() == 4,
+    "cada estado del micrófono tiene su color");
+{
+    var micPlain = new int[96 * 96];
+    Check(ReferenceEquals(MicArt.Badged(micPlain, 96, 96, MicSign.None), micPlain), "sin llamada, la mascota se pinta tal cual");
+    var micBadged = MicArt.Badged(micPlain, 96, 96, MicSign.Listening);
+    var (micX, micY, _) = MicArt.Badge(96, 96);
+    Check(micPlain.All(point => point == 0) && (micBadged[(int)micY * 96 + (int)micX] >>> 24) == 255 && micBadged[48 * 96 + 48] == 0,
+        "la insignia se pinta en una copia, abajo a la derecha, sin tapar la cara");
+    Check(MicArt.OnBadge(96, 96, (int)micX, (int)micY) && !MicArt.OnBadge(96, 96, 48, 48) && !MicArt.OnBadge(96, 96, 4, 4),
+        "solo un clic en la insignia toca el micrófono");
+    var micMuted = MicArt.Badged(micPlain, 96, 96, MicSign.Muted);
+    Check(!micBadged.SequenceEqual(micMuted) && !micBadged.SequenceEqual(MicArt.Badged(micPlain, 96, 96, MicSign.Working)),
+        "silenciado y trabajando no se pintan como escuchando");
+    var micPill = MicArt.Pill((40, 12, new int[40 * 12]), 1, MicSign.Listening, dark: false);
+    Check((micPill.Width, micPill.Height) == MicArt.PillSize(40, 1) && micPill.Pixels[micPill.Height / 2 * micPill.Width + micPill.Width / 2] >>> 24 == 255
+        && micPill.Pixels[0] == 0, "la pastilla es opaca por dentro y deja libres las esquinas");
+    Check(MicArt.OnClose(micPill.Width, micPill.Height, micPill.Width - 10, 1) && !MicArt.OnClose(micPill.Width, micPill.Height, 12, 1),
+        "la equis de la pastilla está a la derecha");
+}
 var phone = new EngineClient(new());
 var callTold = 0;
 phone.CallChanged += () => callTold++;

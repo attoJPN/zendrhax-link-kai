@@ -81,6 +81,9 @@ public sealed partial class QuickChatWindow : Window
     /// <summary>El dueño lo tiene a la vista.</summary>
     public bool Showing => _open && !_away;
 
+    /// <summary>Salió a la vista o dejó de estarlo.</summary>
+    public event Action? ShowingChanged;
+
     /// <param name="mascot">Junto a qué se pone; null: abajo a la derecha.</param>
     public void Open(Box? mascot)
     {
@@ -92,6 +95,7 @@ public sealed partial class QuickChatWindow : Window
         Win32.SetForegroundWindow(Win32.Handle(this));
         InputBox.Focus(FocusState.Programmatic);
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, Fit);       // ya con los textos medidos
+        ShowingChanged?.Invoke();
     }
 
     public void Hide()
@@ -100,6 +104,7 @@ public sealed partial class QuickChatWindow : Window
         {
             _open = false;
             AppWindow.Hide();
+            ShowingChanged?.Invoke();
         }
     }
 
@@ -135,6 +140,7 @@ public sealed partial class QuickChatWindow : Window
             Fit();
             AppWindow.Show(false);
         }
+        ShowingChanged?.Invoke();
     }
 
     /// <summary>La mascota cambió de sitio.</summary>

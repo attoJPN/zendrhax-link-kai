@@ -109,9 +109,15 @@ public partial class App : Application
         _bubble = new MascotBubble(_ui);
         _bubble.Clicked += () => OpenQuickChat();
         _mascot.Moved += () => _bubble.Follow(_mascot.Area);
+        _pill = new MicPill(_ui);
+        _pill.MicClicked += ToggleMic;
+        _pill.Closed += _engine.StopCall;
+        _pill.Clicked += () => OpenQuickChat(always: true);
+        _mascot.MicClicked += ToggleMic;
+        _mascot.Changed += ShowMic;
         _mascot.Finished += () => { _mood.Finished(); DressMascot(); };
         _engine.DoingChanged += () => { _mood.Now(_engine.Doing, DateTimeOffset.Now); DressMascot(); };
-        _engine.CallChanged += () => { _mood.Call(_engine.CallState); DressMascot(); };
+        _engine.CallChanged += () => { _mood.Call(_engine.CallState); DressMascot(); ShowMic(); TellCallEnd(); };
         WatchLive();
         _engine.MuseSaid += OnMuseSaid;
         _engine.OwnerSaid += (id, text) => { if (!_quitting) { _talk.Wrote(id, text); } };
@@ -307,6 +313,8 @@ public partial class App : Application
     private MuseCursor _cursor = null!;
     private DeskMascot _mascot = null!;
     private MascotBubble _bubble = null!;
+    private MicPill _pill = null!;
+    private bool _wasInCall;
     private byte[] _face = [];              // lo que llegó del Muse del dueño: su imagen y sus animaciones
     private readonly Dictionary<string, byte[]> _clips = [];
     private readonly MascotMood _mood = new();
@@ -399,6 +407,54 @@ public partial class App : Application
         }
     }
 
+    private void ToggleMic()
+    {
+        if (_engine.InCall && !_quitting)
+        {
+            _engine.MuteCall(!_engine.CallMicOff, _engine.CallSoundOff);
+        }
+    }
+
+    /// <summary>La señal de que el micrófono está abierto, en una llamada o en «Solo actuar»: en la mascota si está a la
+    /// vista y, si no, en una pastilla junto al reloj. Con el chat rápido delante lo dice su barra.</summary>
+    private void ShowMic()
+    {
+        var sign = _quitting ? MicSign.None : MicArt.Of(_engine.CallState, _engine.CallMicOff);
+        _mascot.Mic = sign;
+        if (sign == MicSign.None || _mascot.Visible || _quick?.Showing == true)
+        {
+            _pill.Hide();
+            return;
+        }
+        var text = sign == MicSign.Muted ? Loc.T("Micrófono silenciado") : _engine.CallQuiet ? Loc.T("Solo actuar") : Loc.T("En llamada");
+        _pill.Show(sign, text, ((FrameworkElement)_main.Content).ActualTheme == ElementTheme.Dark);
+    }
+
+    /// <summary>La llamada acabó sola o por un fallo y el chat rápido, que es quien lo cuenta, no está a la vista: lo
+    /// dice la mascota o, si no está, un aviso de Windows.</summary>
+    private void TellCallEnd()
+    {
+        var was = _wasInCall;
+        _wasInCall = _engine.InCall;
+        if (_quitting || _engine.InCall || _quick?.Showing == true
+            || CallTexts.Ended(_engine.CallProblem, _engine.CallEnd, _engine.CallQuiet) is not { Length: > 0 } text
+            || (!was && _engine.CallProblem.Length == 0))
+        {
+            return;
+        }
+        var title = _engine.CallQuiet ? Loc.T("Solo actuar") : Loc.T("Llamada con Muse");
+        var says = _mascot.Area is not null && !Toasts.Quiet;
+        if (says && _mascot.Area is { } mascot)
+        {
+            _bubble.Say(title, text, mascot, ((FrameworkElement)_main.Content).ActualTheme == ElementTheme.Dark);
+            says = _bubble.Visible;
+        }
+        if (!says && _toasts?.Show(title, text) != true)
+        {
+            _tray.Notify(title, text);
+        }
+    }
+
     /// <summary>Lo que dice el icono junto al reloj al pasar el ratón. En llamada dice que el micrófono está abierto:
     /// en «Solo actuar» puede estarlo un buen rato sin el chat rápido a la vista.</summary>
     private void ShowTrayTip() => _tray.SetTooltip(Loc.T("Zendrhax Link") + ": " + (!_engine.InCall ? _engine.StatusText
@@ -443,6 +499,12 @@ public partial class App : Application
             }
             return;
         }
+        if (id == HotKeys.Act && AppSettings.ActOnly && _engine.State == LinkState.Connected)
+        {
+            // Sin abrir nada: que el micrófono está abierto lo dice la mascota, o la pastilla de junto al reloj.
+            _engine.StartCall(AppSettings.CallHeadphones, quiet: true);
+            return;
+        }
         // El recorte y la voz van siempre al globo; el atajo del chat, con la app delante, abre el chat entero.
         OpenQuickChat(id == HotKeys.Quick ? _main.InFront : false, always: true);
         if (id == HotKeys.Snip)
@@ -455,7 +517,7 @@ public partial class App : Application
         }
         else if (id == HotKeys.Act)
         {
-            _quick?.ActOnly();          // con el chat rápido a la vista: ahí se ve que el micrófono está abierto
+            _quick?.ActOnly();          // no se puede abrir: el chat rápido dice por qué
         }
     }
 
@@ -488,6 +550,7 @@ public partial class App : Application
         {
             _quick = new QuickChatWindow(_engine, _talk);
             _quick.WholeRequested += OpenChat;
+            _quick.ShowingChanged += ShowMic;
         }
         _mascot.News = false;
         _bubble.Hide();
@@ -732,6 +795,7 @@ public partial class App : Application
         _pointer.Dispose();
         _cursor.Dispose();
         _bubble.Dispose();
+        _pill.Dispose();
         _mascot.Dispose();
         _quick?.CloseForReal();
         _quick = null;
