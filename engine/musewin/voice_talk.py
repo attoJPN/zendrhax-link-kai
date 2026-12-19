@@ -12,6 +12,12 @@ SDK: lo mismo, más el vídeo de la figura de Muse hablando, que baja y se le pa
 sube ninguna imagen: ni cámara ni pantalla. El sonido y el vídeo van entonces directos al servidor de medios de Muse
 (SRTP), no por la conexión de siempre. Si la videollamada no arranca, se sigue con la de voz.
 
+**Solo actuar.** La misma llamada, callada (``quiet``): la voz de Muse no se reproduce, así que el micrófono queda
+abierto todo el rato sin que Muse se oiga a sí mismo, y el dueño puede hablarle mientras trabaja. Sin vídeo. Aguanta
+``QUIET_IDLE_S`` sin que nadie hable, porque entre un encargo y otro pasa más tiempo que en una conversación. Lo que
+Muse diga sigue saliendo escrito en el chat. Mientras dura no se le puede devolver la voz: con altavoces se oiría a
+sí mismo.
+
 **Cuándo acaba.** Al colgar, al cerrar la app, al desvincular, tras ``IDLE_S`` sin que nadie hable o a los ``MAX_S``.
 
 **Qué se guarda.** Nada: ni el sonido ni lo que se dice. En el registro quedan solo cuentas y el motivo del final. Lo
@@ -34,6 +40,7 @@ from typing import Callable
 log = logging.getLogger(__name__)
 
 IDLE_S = 60.0               # sin que nadie hable: una llamada olvidada no deja el micrófono abierto
+QUIET_IDLE_S = 10 * 60.0    # lo mismo en «solo actuar», donde se habla a ratos
 MAX_S = 30 * 60.0
 SPEAKING_TAIL_S = 0.6       # tras el último trozo de voz de Muse
 TICK_S = 0.2
@@ -224,12 +231,13 @@ async def fresh_vm(vm: dict, pairing: dict) -> dict:
     return found[0] if len(found) == 1 else vm
 
 
-def call(session, node_id: str, headphones: bool, on_event):
+def call(session, node_id: str, headphones: bool, on_event, quiet: bool = False):
     from musegadget.voice_call import VoiceCall
 
-    # Con altavoces el micrófono se cierra mientras Muse habla (si no, se oiría a sí mismo). Con auriculares no.
-    return VoiceCall(session, device_id=node_id, half_duplex=not headphones, idle_timeout=IDLE_S,
-                     overall_timeout=MAX_S, on_event=on_event)
+    # Con altavoces el micrófono se cierra mientras Muse habla (si no, se oiría a sí mismo). Con auriculares no, y en
+    # «solo actuar» tampoco: ahí su voz no suena.
+    return VoiceCall(session, device_id=node_id, half_duplex=not (headphones or quiet),
+                     idle_timeout=QUIET_IDLE_S if quiet else IDLE_S, overall_timeout=MAX_S, on_event=on_event)
 
 
 def video_call(session, node_id: str, headphones: bool, picture):
@@ -253,6 +261,7 @@ class Talk:
         self._live = self._answered = False
         self._pictures = 0
         self.switches = Switches()
+        self.quiet = False          # «solo actuar»: la voz de Muse no suena en toda la llamada
         self.state = ""
         self._task: asyncio.Task | None = None
         self._working = False
@@ -263,14 +272,18 @@ class Talk:
     def active(self) -> bool:
         return self._task is not None and not self._task.done()
 
-    def start(self, vm: dict | None, node_id: str, headphones: bool = False, video: bool = False) -> bool:
+    def start(self, vm: dict | None, node_id: str, headphones: bool = False, video: bool = False,
+              quiet: bool = False) -> bool:
         """Empieza la llamada. False si ya hay una. Sin conexión con Muse, acaba enseguida diciendo por qué.
 
         ``video``: la app quiere ver a Muse hablar. Sin la biblioteca Opus, o si no arranca, la llamada es de voz.
+        ``quiet``: «solo actuar». Callada de principio a fin y sin vídeo.
         """
         if self.active:
             return False
-        self.switches.mic_off = self.switches.sound_off = False
+        self.quiet = quiet
+        self.switches.mic_off, self.switches.sound_off = False, quiet
+        video = video and not quiet
         self._working, self._heard_at, self._chunks, self._replies = False, float("-inf"), 0, 0
         self._live = self._answered = False
         self._pictures = 0
@@ -293,14 +306,14 @@ class Talk:
         if isinstance(mic, bool):
             self.switches.mic_off = mic
         if isinstance(sound, bool):
-            self.switches.sound_off = sound
+            self.switches.sound_off = sound or (self.quiet and self.active)
         if self.active:
             self._say(self.state)
 
     def _say(self, state: str, problem: str = "", why: str = "") -> None:
         self.state = "" if state == ENDED else state
         self._tell({"event": "call", "state": state, "mic_off": self.switches.mic_off,
-                    "sound_off": self.switches.sound_off, "problem": problem, "why": why})
+                    "sound_off": self.switches.sound_off, "quiet": self.quiet, "problem": problem, "why": why})
 
     def _on_event(self, event) -> None:
         kind = type(event).__name__
@@ -331,8 +344,8 @@ class Talk:
                 playing, working = audio.queued_bytes > 0, self._working
         except Exception:
             pass
-        if playing or self._clock() - self._heard_at < SPEAKING_TAIL_S:
-            return SPEAKING
+        if not self.quiet and (playing or self._clock() - self._heard_at < SPEAKING_TAIL_S):
+            return SPEAKING         # en «solo actuar» no se le oye: o escucha o trabaja
         return WORKING if working else LISTENING
 
     async def _with_video(self, session, node_id: str, headphones: bool, audio) -> str | None:
@@ -391,7 +404,7 @@ class Talk:
             audio = self._audio(self.switches)
             ended = await self._with_video(session, node_id, headphones, audio) if video and self._opus() else None
             if ended is None:
-                talking = self._call(session, node_id, headphones, self._on_event)
+                talking = self._call(session, node_id, headphones, self._on_event, self.quiet)
                 follower = asyncio.ensure_future(self._follow(talking, audio))
                 try:
                     ended = await talking.run(audio.frames(), audio, realtime_input=True)
@@ -426,8 +439,9 @@ class Talk:
                 except BaseException:
                     connection.cancel()
                     await asyncio.gather(connection, return_exceptions=True)
-            log.info("voice call: over after %d s (%s); Muse replied %d times, %d pieces of sound, %d of video",
-                     self._clock() - started, problem or why or "?", self._replies, self._chunks, self._pictures)
+            log.info("voice call: over after %d s (%s); Muse replied %d times, %d pieces of sound, %d of video%s",
+                     self._clock() - started, problem or why or "?", self._replies, self._chunks, self._pictures,
+                     "; act-only, never played" if self.quiet else "")
             self._say(ENDED, problem, why)
 
 

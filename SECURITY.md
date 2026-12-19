@@ -45,6 +45,7 @@ is not a sandbox around Muse, except where "isolated mode" says so below.
 | Secrets hidden in the Activity history | A text filter. | A secret in a shape it does not recognize. |
 | The green border while Muse uses the screen | The app's own screen tools. | A script Muse starts with a command could use the screen without it. |
 | Voice call (off by default) | The app. Only you start it, from the quick chat; Muse has no command that starts a call, extends it or reopens your microphone. It hangs up by itself after a minute of silence, at 30 minutes, when the app closes and when you unpair. | While it is on, this PC's microphone is sent to Muse, and what is said ends up written in your chat. The app's call bar is only in view with the quick chat; without it, what shows the open microphone is Windows' own indicator, and hanging up is in the tray menu. A spoken "yes" never approves a permission. With "See Muse talk" (on by default once calls are on), the call also brings Muse's video down and the sound and video go encrypted (SRTP) straight to Muse's media server, a network path apart from the usual one; no picture is sent from this PC, and the app does not save the video. |
+| "Act only" mode (off by default, experimental) | The app. It is the voice call without playing Muse's voice; only you open it, from the quick chat or with its shortcut, and Muse has no command that opens it, extends it or reopens your microphone. It closes by itself after 10 minutes with nobody speaking, at 30 minutes, when the app closes and when you unpair. | While it is open, this PC's microphone is sent to Muse the whole time, also while Muse is working, and for longer than in a call: anything said near it reaches Muse and may be taken as a request. Muse still talks; the app only does not play it, and what it says is written in your chat. The bar is only in view with the quick chat; without it, the tray icon's tooltip and Windows' own indicator show the open microphone. A spoken "yes" never approves a permission. |
 
 Nothing here defends against a malicious program that already runs under your
 Windows account: it can press "Allow" in the permission window, read the same
@@ -109,6 +110,10 @@ short name was treated as foreign. Fixed.
   app's button (about two and a half minutes, with headphones) and two from a
   test script. The mutes and the tray's hang-up were tested only with a
   simulated call.
+- "Act only" mode from the app: the silent call was made once for real, three
+  minutes, from a test script (six requests; Muse acted on all of them and
+  took a new request while working). The app's button, shortcut, bar and
+  limits were tested only with a simulated call.
 - The live mascot ("See Muse talk") in a real call from the app. One real
   video call was made from a test script with the same SDK code and the Opus
   library; inside the app it was tested only by replaying that saved video
@@ -161,6 +166,7 @@ una caja cerrada alrededor de Muse, salvo donde lo dice el «modo aislado».
 | Secretos ocultos en el historial de Actividad | Un filtro de texto. | Un secreto con una forma que no reconoce. |
 | El borde verde mientras Muse usa la pantalla | Las herramientas de pantalla de la app. | Un script que Muse lance con un comando podría usar la pantalla sin él. |
 | Llamada de voz (apagada de fábrica) | La app. Solo la empiezas tú, desde el chat rápido; Muse no tiene ningún comando que empiece una llamada, la alargue o vuelva a abrir tu micrófono. Se cuelga sola tras un minuto de silencio, a los 30 minutos, al cerrar la app y al desvincular. | Mientras dura, el micrófono de este PC se envía a Muse, y lo que se dice acaba escrito en tu chat. La barra de la llamada solo se ve con el chat rápido; sin él, lo que enseña el micrófono abierto es el indicador de Windows, y colgar está en el menú del icono junto al reloj. Un «sí» dicho de viva voz nunca aprueba un permiso. Con «Ver a Muse hablar» (encendido de fábrica una vez encendidas las llamadas), la llamada baja además el vídeo de Muse, y el sonido y el vídeo van cifrados (SRTP) directos al servidor de medios de Muse, un camino de red aparte del de siempre; de este PC no sale ninguna imagen, y la app no guarda el vídeo. |
+| Modo «Solo actuar» (apagado de fábrica, de prueba) | La app. Es la llamada de voz sin reproducir la voz de Muse; solo lo abres tú, desde el chat rápido o con su atajo, y Muse no tiene ningún comando que lo abra, lo alargue o vuelva a abrir tu micrófono. Se cierra solo tras 10 minutos sin que nadie hable, a los 30 minutos, al cerrar la app y al desvincular. | Mientras está abierto, el micrófono de este PC se envía a Muse todo el rato, también mientras Muse trabaja, y durante más tiempo que en una llamada: lo que se diga cerca le llega y puede tomarlo como un encargo. Muse sigue hablando; la app solo no lo reproduce, y lo que dice queda escrito en tu chat. La barra solo se ve con el chat rápido; sin él, lo que enseña el micrófono abierto es el texto del icono junto al reloj y el indicador de Windows. Un «sí» dicho de viva voz nunca aprueba un permiso. |
 
 Nada de esto defiende de un programa malicioso que ya corra con tu cuenta de
 Windows: puede pulsar «Permitir» en la ventana de permiso, leer los mismos
@@ -225,6 +231,10 @@ Arreglado.
   botón de la app (unos dos minutos y medio, con auriculares) y dos desde un
   guion de prueba. Los silencios y colgar desde la bandeja se probaron solo
   con una llamada simulada.
+- El modo «Solo actuar» desde la app: la llamada callada se hizo una vez de
+  verdad, tres minutos, desde un guion de prueba (seis encargos; Muse hizo
+  todos y aceptó uno nuevo mientras trabajaba). El botón, el atajo, la barra
+  y los plazos de la app se probaron solo con una llamada simulada.
 - La mascota en directo («Ver a Muse hablar») en una llamada real desde la
   app. Se hizo una videollamada real desde un guion de prueba con el mismo
   código del SDK y la biblioteca Opus; dentro de la app solo se probó

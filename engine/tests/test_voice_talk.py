@@ -96,6 +96,7 @@ class TalkTest(unittest.TestCase):
         self.calls: list[Call] = []
         self.sessions: list[Session] = []
         self.headphones: list[bool] = []
+        self.quiet: list[bool] = []
         self.now = [100.0]
 
     def talk(self, *, ends=None, sound_fails: Exception | None = None, ready: bool = True, pairing=PAIRING,
@@ -113,8 +114,9 @@ class TalkTest(unittest.TestCase):
         async def fresh(vm, saved):
             return vm
 
-        def call(session, node_id, headphones, on_event):
+        def call(session, node_id, headphones, on_event, quiet=False):
             self.headphones.append(headphones)
+            self.quiet.append(quiet)
             self.calls.append(Call(on_event, ends, answers))
             return self.calls[-1]
 
@@ -142,7 +144,7 @@ class TalkTest(unittest.TestCase):
             await talk.stop()
             self.assertFalse(talk.active)
             self.assertEqual(self.told[-1], {"event": "call", "state": "ended", "mic_off": False, "sound_off": False,
-                                             "problem": "", "why": "hung_up"})
+                                             "quiet": False, "problem": "", "why": "hung_up"})
             self.assertTrue(self.calls[0].hung_up)          # la llamada del SDK avisa a Muse al cancelarse
             self.assertTrue(self.sounds[0].closed)          # y el micrófono se cierra
             self.assertTrue(self.sessions[0].stopped)
@@ -278,6 +280,47 @@ class TalkTest(unittest.TestCase):
 
         asyncio.run(run())
         self.assertEqual(self.headphones, [False, True])
+
+    def test_act_only_is_a_call_that_is_never_heard(self) -> None:
+        async def run() -> None:
+            talk = self.talk()
+            self.assertTrue(talk.start(VM, "pc-1", quiet=True))
+            await self.settle(talk, lambda: self.calls and self.calls[-1].ready.is_set() and talk.state == "listening")
+            sound = self.sounds[-1]
+            self.assertTrue(sound.switches.sound_off)               # callada desde el primer trozo
+            self.assertFalse(sound.switches.mic_off)
+            talk.mute(sound=False)                                  # y no se le puede devolver la voz
+            self.assertTrue(sound.switches.sound_off)
+            talk.mute(mic=True)                                     # el micrófono sí se silencia
+            self.assertTrue(sound.switches.mic_off)
+            talk.mute(mic=False)
+            # Muse «habla» y trabaja: como no se le oye, la app solo sabe que trabaja o que escucha.
+            from musegadget.voice_call import AudioChunk, Working
+            self.calls[-1].on_event(Working(True))
+            self.calls[-1].on_event(AudioChunk("r1", 0, b"\x01" * 480))
+            await self.settle(talk, lambda: talk.state == "working")
+            self.assertEqual(talk.state, "working")
+            self.calls[-1].on_event(Working(False))
+            await self.settle(talk, lambda: talk.state == "listening")
+            self.assertEqual(talk.state, "listening")
+            await talk.stop()
+            # La siguiente llamada normal vuelve a oírse.
+            talk.start(VM, "pc-1")
+            await self.settle(talk, lambda: len(self.sounds) == 2)
+            self.assertFalse(self.sounds[-1].switches.sound_off)
+            await talk.stop()
+
+        asyncio.run(run())
+        self.assertEqual(self.quiet, [True, False])
+        self.assertNotIn("speaking", self.states())
+        self.assertTrue(all(message["quiet"] for message in self.told[:4]))
+        self.assertFalse(self.told[-1]["quiet"])
+
+    def test_the_real_act_only_call_keeps_the_microphone_open_and_waits_longer(self) -> None:
+        made = voice_talk.call(object(), "pc-1", False, lambda event: None, quiet=True)
+        self.assertFalse(made.half_duplex)          # nada suena: el micrófono sigue abierto mientras Muse «habla»
+        self.assertEqual((made.idle_timeout, made.overall_timeout), (voice_talk.QUIET_IDLE_S, voice_talk.MAX_S))
+        self.assertLessEqual(voice_talk.QUIET_IDLE_S, 15 * 60)      # olvidada, tampoco se queda abierta
 
     def test_the_real_call_is_half_duplex_unless_headphones_and_has_its_limits(self) -> None:
         async def run() -> None:
@@ -423,7 +466,7 @@ class VideoTalkTest(unittest.TestCase):
         async def fresh(vm, saved):
             return vm
 
-        def call(session, node_id, headphones, on_event):
+        def call(session, node_id, headphones, on_event, quiet=False):
             self.voice.append(Call(on_event))
             return self.voice[-1]
 
@@ -490,6 +533,16 @@ class VideoTalkTest(unittest.TestCase):
         sound = voice_talk.Heard(Under(), heard.append)
         self.assertEqual((sound.write(LOUD), sound.frames(), sound.flush()), (7, "frames", "flushed"))
         self.assertEqual((written, heard), ([LOUD], [LOUD]))
+
+    def test_act_only_never_asks_for_the_video(self) -> None:
+        async def run() -> None:
+            talk = self.talk()
+            talk.start(VM, "node", video=True, quiet=True)
+            await self.settle(talk, lambda: bool(self.voice) and self.voice[-1].ready.is_set())
+            await talk.stop()
+
+        asyncio.run(run())
+        self.assertEqual((len(self.video), len(self.voice)), (0, 1))
 
     def test_without_opus_or_without_asking_the_call_is_voice_only(self) -> None:
         async def run(opus: bool, asked: bool) -> None:

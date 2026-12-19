@@ -31,8 +31,9 @@ Del motor a la app:
   ``link_preview``. ``{"event": "chat_sent", "id", "ok", "problem"}``: si llegó lo que el dueño mandó con
   ``chat_send`` (``quick_chat.py``, ``chat_extras.py``).
 - ``{"event": "call", "state": "connecting" | "listening" | "speaking" | "working" | "ended", "mic_off", "sound_off",
-  "problem", "why"}``: la llamada de voz que el dueño abrió con ``call_start`` (``voice_talk.py``). ``problem``: por
-  qué no pudo ser (``unpaired``, ``offline``, ``microphone``, ``no_audio``, ``failed``); ``why``: por qué acabó.
+  "quiet", "problem", "why"}``: la llamada de voz que el dueño abrió con ``call_start`` (``voice_talk.py``).
+  ``problem``: por qué no pudo ser (``unpaired``, ``offline``, ``microphone``, ``no_audio``, ``failed``); ``why``: por
+  qué acabó. ``quiet``: es «solo actuar», donde la voz de Muse no suena y nunca se dice ``speaking``.
 - ``{"event": "call_video", "key": bool, "unit": base64}``: un trozo del vídeo de Muse en una llamada con vídeo
   (H.264, en su orden; ``key``: trae un cuadro entero). No se guarda: la app lo dibuja en la mascota y lo tira.
 - ``{"event": "backup", "asked": id, "state", "kind", "path", "time", "diff": [...], "more", "added",
@@ -68,9 +69,10 @@ De la app al motor:
 - ``{"op": "chat_send", "id", "text"[, "image"][, "auto"]}``: lo que el dueño escribió en el chat rápido, y una imagen
   en base64 si puso una. Nunca se registra. ``auto``: lo manda la app sola, una rutina a su hora; el dueño puede no estar.
 - ``{"op": "link_preview", "id", "url"}``: el dueño quiere ver la vista previa de un enlace de Muse.
-- ``{"op": "call_start", "headphones": bool, "video": bool}``, ``{"op": "call_stop"}``, ``{"op": "call_mute", "mic_off": bool,
-  "sound_off": bool}``: la llamada de voz. Solo de la app: Muse no tiene ningún comando que la abra. ``video``: la
-  app quiere además el vídeo de Muse hablando (``call_video``); de aquí no sube ninguna imagen.
+- ``{"op": "call_start", "headphones": bool, "video": bool, "quiet": bool}``, ``{"op": "call_stop"}``,
+  ``{"op": "call_mute", "mic_off": bool, "sound_off": bool}``: la llamada de voz. Solo de la app: Muse no tiene ningún
+  comando que la abra. ``video``: la app quiere además el vídeo de Muse hablando (``call_video``); de aquí no sube
+  ninguna imagen. ``quiet``: «solo actuar», la llamada callada y sin vídeo.
 - ``{"op": "stop"}``
 
 Si la app se cierra, la entrada se acaba: las preguntas pendientes se dan por

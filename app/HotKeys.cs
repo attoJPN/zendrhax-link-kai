@@ -2,11 +2,12 @@ namespace MuseWindows;
 
 /// <summary>
 /// Los atajos de teclado que valen desde cualquier programa: abrir el chat rápido, recortar un trozo de pantalla
-/// para preguntarle a Muse por él y dictarle con la voz. Se escriben «ctrl+alt+m»; vacío es apagado.
+/// para preguntarle a Muse por él, dictarle con la voz y abrir o cerrar «Solo actuar». Se escriben «ctrl+alt+m»;
+/// vacío es apagado.
 /// </summary>
 public static class HotKeys
 {
-    public const int Quick = 1, Snip = 2, Voice = 3;
+    public const int Quick = 1, Snip = 2, Voice = 3, Act = 4;
 
     /// <summary>Los que Windows no dejó poner la última vez: otro programa ya usa esa combinación.</summary>
     public static readonly HashSet<int> Taken = [];

@@ -5,23 +5,29 @@ internal static class CallTexts
 {
     public const string Phone = "\uE717", HangUp = "\uE778", Mic = "\uE720", MicOff = "\uEC54", Sound = "\uE767", SoundOff = "\uE74F";
 
+    /// <summary>El modo «Solo actuar»: la llamada callada, en la que Muse escucha y hace, y su voz no suena.</summary>
+    public const string Act = "\uE945";
+
     /// <summary>Cómo va la llamada. Con el micrófono silenciado se dice siempre: es lo que el dueño necesita saber.</summary>
-    public static string State(string state, bool micOff, string name) => state switch
+    /// <param name="quiet">Es «Solo actuar»: a Muse no se le oye, así que o escucha o trabaja.</param>
+    public static string State(string state, bool micOff, string name, bool quiet = false) => state switch
     {
-        "connecting" => Loc.T("Llamando a {0}…", name),
+        "connecting" => quiet ? Loc.T("Abriendo «Solo actuar»…") : Loc.T("Llamando a {0}…", name),
         _ when micOff => Loc.T("Tu micrófono está silenciado"),
-        "speaking" => Loc.T("{0} habla", name),
+        "speaking" when !quiet => Loc.T("{0} habla", name),
         "working" => Loc.T("{0} está trabajando…", name),
-        _ => Loc.T("{0} te escucha", name),
+        _ => quiet ? Loc.T("Solo actuar: {0} te escucha", name) : Loc.T("{0} te escucha", name),
     };
 
     /// <summary>Por qué acabó o no pudo empezar; vacío si se colgó sin más y no hay nada que contar.</summary>
-    public static string Ended(string problem, string end) => problem switch
+    public static string Ended(string problem, string end, bool quiet = false) => problem switch
     {
         "" => end switch
         {
-            "idle_timeout" => Loc.T("La llamada se colgó sola tras un minuto sin que nadie hablara."),
-            "overall_timeout" => Loc.T("La llamada llegó a los 30 minutos y se colgó."),
+            "idle_timeout" => quiet ? Loc.T("«Solo actuar» se cerró solo tras 10 minutos sin que nadie hablara.")
+                : Loc.T("La llamada se colgó sola tras un minuto sin que nadie hablara."),
+            "overall_timeout" => quiet ? Loc.T("«Solo actuar» llegó a los 30 minutos y se cerró.")
+                : Loc.T("La llamada llegó a los 30 minutos y se colgó."),
             _ => "",
         },
         "unpaired" => Loc.T("Este PC no está vinculado con Muse."),
@@ -32,4 +38,6 @@ internal static class CallTexts
     };
 
     public static string TurnedOff => Loc.T("La llamada de voz está apagada. Enciéndela en Configuración.");
+
+    public static string ActOff => Loc.T("El modo «Solo actuar» está apagado. Enciéndelo en Configuración.");
 }

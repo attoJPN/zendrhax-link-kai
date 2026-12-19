@@ -84,6 +84,7 @@ With the keyboard, from any program (you choose them in Settings):
   (Win + H). Off by default. Your voice is recognized by Windows through
   Microsoft's service, according to your settings; the app does not record or
   send audio.
+- **Open or close "Act only"**: off by default, like the mode (below).
 
 Snip and dictation are also in the quick chat's clip button.
 
@@ -118,6 +119,33 @@ default; turn it on in Settings.
   stays open.
 - With "See Muse talk" off, or if the video does not arrive, the mascot plays
   your Muse's call animation, which is a loop.
+
+### Act only (experimental)
+
+The same call, but **silent**: you speak to Muse and it does it on the PC,
+without you hearing it. It is **off** by default; you turn it on in Settings,
+where you can also give it a keyboard shortcut. With it on, a lightning
+button shows up in the quick chat.
+
+- While it is open, **this PC's microphone is sent to Muse**, as in a call,
+  and what you say is written in your chat. Anything said near the microphone
+  reaches Muse, and it may take it as a request.
+- Muse's voice is not played. That is why the microphone stays open all the
+  time, also with speakers, and **you can ask for something else while it
+  works**.
+- Muse does not know you cannot hear it: it still says what it is about to
+  do. That does not delay the action (the command reaches the PC while it
+  talks), and whatever it says shows up written in the quick chat. If it asks
+  you something, you read it there.
+- The bar says whether it is listening or working, and has mute-my-microphone
+  and close. It also closes with the same shortcut and from the tray icon's
+  menu, whose tooltip says the microphone is open meanwhile.
+- It closes by itself after 10 minutes with nobody speaking, at 30 minutes,
+  when the app closes or when you unpair. No video.
+- Permissions are the usual ones, and what cannot be undone is still asked in
+  the app's window.
+- How long each request takes is mostly up to Muse: about 3 to 5 seconds from
+  the end of your sentence until the command arrives.
 
 ### Routines
 
@@ -379,7 +407,8 @@ So you know what you are installing:
 - **Lightly tested in real use:** isolated mode and its strict level (with
   test folders and test apps, not real ones), "Hide my keys from commands",
   timed routines, dictation, the screen snip, the PC controls (volume,
-  brightness, sleep, shut down), the voice call and the live mascot.
+  brightness, sleep, shut down), the voice call, the live mascot and "Act
+  only" mode.
 - **It ships two third-party binaries downloaded separately**, unmodified and
   checked by their hash when the installer is built: the Opus audio library
   (to see Muse talk during a call) and Microsoft's container runner (for the
@@ -541,6 +570,9 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
   sound or log what is said; Muse leaves it written in your chat, like any
   message. With "See Muse talk", Muse's video comes down to your PC and is
   drawn on the mascot without being saved; no picture goes up from your PC.
+- "Act only" mode, also off by default, is that same call without hearing
+  Muse: the microphone is sent to Muse while it is open (up to 10 minutes
+  with nobody speaking, 30 in total).
 - Routines are stored on your PC and go out as your own messages to Muse.
 - "Report a problem" opens GitHub in your browser. The report goes to your
   clipboard and you paste it: it carries no names, paths or conversations, and

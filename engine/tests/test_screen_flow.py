@@ -122,6 +122,25 @@ class FlowTest(unittest.TestCase):
         self.assertIn("2 controls are named 'Eliminar'", result["error"])
         self.assertEqual(self.clicks(), [])
 
+    def test_a_control_that_takes_a_moment_to_show_up_is_waited_for(self) -> None:
+        self.desktop.pace = 0.2             # el menú que abrió el clic anterior aún no está: se mira un momento más
+        self.looks = [reading(element(1, "Archivo")), reading(element(1, "Archivo")),
+                      reading(element(1, "Archivo"), element(2, "Guardar", "MenuItem", left=500, top=400))]
+        result = self.run_steps({"do": "click", "name": "Guardar"})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.clicks()[0], ("move", 540, 415))
+
+    def test_a_click_followed_by_another_step_that_looks_does_not_wait_blindly(self) -> None:
+        self.desktop.pause = 0.2
+        self.looks = [reading(element(1, "Uno"), element(2, "Dos", left=600))]
+        slept: list[float] = []
+        with mock.patch.object(desktop_input.time, "sleep", slept.append):
+            result = self.run_steps({"do": "click", "name": "Uno"}, {"do": "click", "name": "Dos"})
+        self.assertTrue(result["ok"], result)
+        # El primer clic, seguido de otro por nombre: posarse, pulsar y soltar, sin la pausa para que el programa reaccione.
+        self.assertEqual([round(pause, 3) for pause in slept[:3]], [0.02, 0.04, 0.02])
+        self.assertIn(0.2, slept[3:])                       # el último sí deja reaccionar al programa
+
     def test_kind_tells_two_controls_with_the_same_name_apart(self) -> None:
         self.looks = [reading(element(1, "Buscar", "Edit"), element(2, "Buscar", "Button", left=600))]
         result = self.run_steps({"do": "click", "name": "Buscar", "kind": "button"})

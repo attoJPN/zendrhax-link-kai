@@ -417,8 +417,14 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
   lectura tarda 0,6 s más, porque se repite por si el programa aún despierta). Y `click`, `double_click`, `right_click`, `move`
   y `scroll` admiten `name` (y `kind`) en lugar de `element`: el control se
   busca en la ventana tal como está en ese momento y solo se pulsa si coincide
-  exactamente uno. Se lee la ventana de los pasos o, si lo tiene delante, un
-  diálogo suyo. Tras el primero de estos pasos ya no valen números ni píxeles
+  exactamente uno; si aún no está, se mira hasta un segundo más (cada 0,05 s),
+  y dos con ese nombre no se esperan. Un clic por nombre al que sigue otro paso
+  que también mira la ventana (`wait_for` o `name`) no espera a ciegas a que el
+  programa reaccione: el siguiente ya aguarda lo que haga falta. Medido con una
+  ventana de prueba, cinco clics por nombre en una orden pasaron de 3,6 s a
+  2,1 s; por número siguen en 2,9 s, porque ahí nada vuelve a mirar. Lo que hay
+  bajo el ratón se comprueba en cada clic como antes (0,1 s cada uno). Se lee
+  la ventana de los pasos o, si lo tiene delante, un diálogo suyo. Tras el primero de estos pasos ya no valen números ni píxeles
   de la lectura anterior. `stop_if` lleva hasta cinco nombres ante los que se
   para. Si algo no llega a tiempo, hay dos con ese nombre o sale un `stop_if`,
   no se hace ese paso ni los siguientes y Muse recibe la ventana leída de
@@ -961,6 +967,22 @@ encendida.
   tras 60 s sin que nadie hable (`IDLE_S`), a los 30 minutos (`MAX_S`), al
   desvincular y al cerrarse el motor. El micrófono se cierra siempre, también
   si la llamada falla.
+- **Solo actuar (`quiet`, `act_only` y `act_key` en `app-settings.json`,
+  apagado de fábrica).** La misma llamada con `call_start` `quiet: true`: el
+  sonido de Muse se cambia por ceros de principio a fin (no se le puede
+  devolver la voz), la llamada no es de un sentido cada vez (`half_duplex`
+  apagado: como nada suena, Muse no se oye a sí mismo y el micrófono sigue
+  abierto mientras «habla» o trabaja), aguanta 10 minutos sin que nadie hable
+  (`QUIET_IDLE_S`) y nunca pide el vídeo. El estado `speaking` no se manda: la
+  app solo dice «te escucha» o «está trabajando». Muse no sabe que no se le
+  oye; en la prueba real siguió anunciando cada acción, pero la orden llegó al
+  PC 1,3 s después de empezar a hablar, con la frase a medias, y una petición
+  nueva dicha mientras trabajaba cortó su frase y llegó como orden unos 3 s
+  después. Decirle por el chat que no hablara no cambió nada, así que la app no
+  le manda ninguna consigna. El atajo (`HotKeys.Act`) abre el chat rápido y el
+  modo, y lo cierra si ya está abierto; solo se registra con el modo encendido.
+  El texto del icono de la bandeja dice que el micrófono está abierto durante
+  cualquier llamada.
 - **Lo que la app sabe.** El evento `call` lleva el estado (`connecting`,
   `listening`, `speaking`, `working`, `ended`), los silencios y, al acabar, el
   motivo o el fallo (`unpaired`, `offline`, `microphone`, `no_audio`,

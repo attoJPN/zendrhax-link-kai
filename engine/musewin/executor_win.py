@@ -1086,12 +1086,17 @@ class WindowsExecutor(base.Executor):
             return          # el dueño no deja mirar la pantalla: no hay con qué saberlo
         marks = view.elements or {}
         mark = marks.get(step.element) if step.element is not None else None
-        if mark is not None and mark.name and mark.kind in press_brake.CERTAIN and mark.kind != "Text" and not step.name:
+        known = mark is not None and bool(mark.name) and mark.kind in press_brake.CERTAIN and mark.kind != "Text"
+        if known and not step.name:
             return          # un botón con su nombre: se miró antes de pedir permiso, y sigue siendo ese
-        # Señalado por el nombre, antes de pedir permiso solo se sabía el nombre: lo de alrededor se mira ahora.
-        seen = eye.under(*point) if eye is not None else None
-        label, certain = press_brake.named(seen)
-        button = any(one.name == label and one.kind in press_brake.BUTTONS for one in list(seen or [])[:4])
+        if known:
+            # Señalado por el nombre: se acaba de leer y de comprobar bajo el ratón, así que ya se sabe qué es. Antes
+            # de pedir permiso solo se sabía el nombre: lo de alrededor (un «Aceptar» junto a un aviso) se mira ahora.
+            label, certain, button = mark.name, True, mark.kind in press_brake.BUTTONS
+        else:
+            seen = eye.under(*point) if eye is not None else None
+            label, certain = press_brake.named(seen)
+            button = any(one.name == label and one.kind in press_brake.BUTTONS for one in list(seen or [])[:4])
         around = " ".join(other.name for other in marks.values() if other.name)
         labels, lines = [label] if label else [], []
         if not certain or press_brake.neutral(label):

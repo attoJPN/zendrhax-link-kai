@@ -42,7 +42,13 @@ public sealed partial class SettingsView : UserControl
         ToolTipService.SetToolTip(CallHeadphonesBox, Loc.T("Con auriculares el micrófono sigue abierto mientras Muse habla, y puedes interrumpirle. Con altavoces se cierra mientras habla, para que no se oiga a sí mismo."));
         MascotSizeBox.SelectedItem = MascotSizeBox.Items.OfType<ComboBoxItem>().First(item => (string)item.Tag == AppSettings.MascotSize);
         MascotSizeBox.IsEnabled = AppSettings.Mascot;
-        foreach (var (box, keys) in new[] { (QuickKeyBox, AppSettings.QuickKey), (SnipKeyBox, AppSettings.SnipKey), (VoiceKeyBox, AppSettings.VoiceKey) })
+        ActSwitch.IsOn = ActKeyBox.IsEnabled = AppSettings.ActOnly;
+        ToolTipService.SetToolTip(ActKeyBox, Loc.T("Una combinación de teclas que abre «Solo actuar» desde cualquier programa, y lo cierra si ya está abierto."));
+        foreach (var (box, keys) in new[]
+                 {
+                     (QuickKeyBox, AppSettings.QuickKey), (SnipKeyBox, AppSettings.SnipKey), (VoiceKeyBox, AppSettings.VoiceKey),
+                     (ActKeyBox, AppSettings.ActKey),
+                 })
         {
             box.Items.Clear();
             foreach (var choice in HotKeys.Choices.Concat(HotKeys.Choices.Contains(keys) ? [] : [keys]))
@@ -312,6 +318,15 @@ public sealed partial class SettingsView : UserControl
         }
     }
 
+    private void OnActToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_showing)
+        {
+            AppSettings.ActOnly = ActKeyBox.IsEnabled = ActSwitch.IsOn;
+            ShowHotKeys();
+        }
+    }
+
     private void OnCallVideo(object sender, RoutedEventArgs e)
     {
         if (!_showing)
@@ -346,6 +361,7 @@ public sealed partial class SettingsView : UserControl
         {
             case "quick": AppSettings.QuickKey = keys; break;
             case "snip": AppSettings.SnipKey = keys; break;
+            case "act": AppSettings.ActKey = keys; break;
             default: AppSettings.VoiceKey = keys; break;
         }
         ShowHotKeys();

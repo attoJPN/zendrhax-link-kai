@@ -779,6 +779,9 @@ public sealed class EngineClient
 
     public bool CallSoundOff { get; private set; }
 
+    /// <summary>La llamada es «Solo actuar»: la voz de Muse no suena. Se queda con lo de la última hasta que empiece otra.</summary>
+    public bool CallQuiet { get; private set; }
+
     /// <summary>De la última que acabó: por qué no pudo ser ("microphone", "offline"...) y por qué terminó
     /// ("hung_up", "idle_timeout"...). Vacíos al empezar otra.</summary>
     public string CallProblem { get; private set; } = "";
@@ -789,10 +792,11 @@ public sealed class EngineClient
 
     /// <summary>Llama a Muse: el micrófono de este PC va hacia él hasta que se cuelgue. Solo lo pide el dueño.</summary>
     /// <param name="video">Pide además el vídeo de Muse hablando (<see cref="CallVideo"/>). De aquí no sube ninguna imagen.</param>
-    public void StartCall(bool headphones, bool video = false)
+    /// <param name="quiet">«Solo actuar»: Muse escucha y hace, pero su voz no suena; sin vídeo.</param>
+    public void StartCall(bool headphones, bool video = false, bool quiet = false)
     {
-        (CallProblem, CallEnd) = ("", "");
-        Send(new { op = "call_start", headphones, video });
+        (CallProblem, CallEnd, CallQuiet) = ("", "", quiet);
+        Send(new { op = "call_start", headphones, video = video && !quiet, quiet });
     }
 
     /// <summary>Un trozo del vídeo de Muse en una llamada (H.264), en su orden. Llega FUERA del hilo de la interfaz, para
@@ -820,10 +824,14 @@ public sealed class EngineClient
 
     public void MuteCall(bool micOff, bool soundOff) => Send(new { op = "call_mute", mic_off = micOff, sound_off = soundOff });
 
-    private void SetCall(string state, bool micOff, bool soundOff, string problem, string end)
+    private void SetCall(string state, bool micOff, bool soundOff, string problem, string end, bool? quiet = null)
     {
         var live = state is "connecting" or "listening" or "speaking" or "working" ? state : "";
         (CallState, CallMicOff, CallSoundOff) = (live, live.Length > 0 && micOff, live.Length > 0 && soundOff);
+        if (live.Length > 0 && quiet is { } silent)
+        {
+            CallQuiet = silent;
+        }
         if (live.Length == 0)
         {
             (CallProblem, CallEnd) = (problem, end);
@@ -1187,7 +1195,7 @@ public sealed class EngineClient
                     break;
                 case "call":
                     SetCall(ActivityEntry.Text(message, "state"), Flag(message, "mic_off"), Flag(message, "sound_off"),
-                        ActivityEntry.Text(message, "problem"), ActivityEntry.Text(message, "why"));
+                        ActivityEntry.Text(message, "problem"), ActivityEntry.Text(message, "why"), Flag(message, "quiet"));
                     break;
                 case "muse_says":
                     if (ActivityEntry.Text(message, "id") is { Length: > 0 } said)

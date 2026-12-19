@@ -61,6 +61,9 @@ MAX_WAIT_FOR_S = 30.0       # lo más que espera un paso a que algo aparezca o s
 MAX_FLOW_WAIT_S = 60.0      # y todos los de una petición juntos
 MAX_STOPS = 5               # nombres ante los que una petición puede decir que se pare
 POLL_S = 0.15               # cada cuánto se mira la ventana mientras se espera: leerla cuesta centésimas
+NAME_WAIT_S = 1.0           # lo que un paso por nombre aguarda a que su control esté: el clic anterior puede tardar en notarse
+NAME_POLL_S = 0.05
+QUICK_PAUSE_S = 0.02        # tras un clic al que sigue otro paso que mira la ventana por sí mismo: no hace falta esperar a ciegas
 
 _KEYS = {
     "enter": 0x0D, "return": 0x0D, "tab": 0x09, "esc": 0x1B, "escape": 0x1B, "space": 0x20,
@@ -693,17 +696,32 @@ def _await(step: Step, see, desktop: "Desktop", last: tuple[int, int], index: in
         time.sleep(min(POLL_S, max(0.0, until - time.monotonic())))
 
 
-def _found(step: Step, reading, index: int) -> tuple[View, Step]:
-    """El control que un paso señala por su nombre, en la ventana como está ahora: su vista y el paso ya con número."""
+def _found(step: Step, see, desktop: "Desktop", last: tuple[int, int], index: int, total: int, sees,
+           stops: tuple[str, ...]) -> tuple[View, Step]:
+    """El control que un paso señala por su nombre, en la ventana como está ahora: su vista y el paso ya con número.
+
+    Si aún no está, se mira un momento más: así el clic anterior no tiene que esperar a ciegas a que el programa
+    reaccione. Dos con ese nombre no se esperan: no va a dejar de haberlos.
+    """
     what = f"{step.kind} {step.name!r}" if step.kind else repr(step.name)
-    if reading is None:
-        raise Unmet(f"step {index}: the window could not be read to look for {what}", index - 1)
-    matches = _there(reading, step.name, step.kind)
-    if len(matches) != 1:
-        raise Unmet(f"step {index}: " + (
-            f"nothing named {what} is in the window now (or it is disabled)" if not matches
-            else f"{len(matches)} controls are named {what}: add `kind`, or point with `element`"), index - 1)
-    return view_of(reading), replace(step, element=matches[0].number)
+    until = time.monotonic() + NAME_WAIT_S * desktop.pace
+    while True:
+        _owner_check(desktop, last, index, total)
+        if sees is None or not sees():
+            raise Stopped(f"the owner no longer lets you see the screen, so this stopped before step {index} of {total}")
+        reading = see()
+        _stop_seen(reading, stops, index)
+        matches = _there(reading, step.name, step.kind) if reading is not None else []
+        if len(matches) == 1:
+            return view_of(reading), replace(step, element=matches[0].number)
+        if len(matches) > 1:
+            raise Unmet(f"step {index}: {len(matches)} controls are named {what}: add `kind`, or point with "
+                        "`element`", index - 1)
+        if time.monotonic() >= until:
+            raise Unmet(f"step {index}: " + (
+                f"the window could not be read to look for {what}" if reading is None
+                else f"nothing named {what} is in the window now (or it is disabled)"), index - 1)
+        time.sleep(NAME_POLL_S)
 
 
 def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | None" = None, *, observe=None,
@@ -815,15 +833,14 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                 _await(step, see, desktop, last, index, total, sees, stops)
             elif step.do in POINTER_STEPS:
                 seen, base = view, origin
+                quick = False
                 if step.name:
                     # Se busca ahora, no cuando Muse lo pidió: lo que apareció entretanto ya está en su sitio.
-                    if sees is None or not sees():
-                        raise Stopped("the owner no longer lets you see the screen, so this stopped before "
-                                      f"step {index} of {total}")
-                    reading = see()
-                    _stop_seen(reading, stops, index)
-                    seen, step = _found(step, reading, index)
+                    seen, step = _found(step, see, desktop, last, index, total, sees, stops)
                     base = desktop.origin(seen.handle)
+                    # Si lo que sigue también mira la ventana antes de actuar, ya espera lo que haga falta.
+                    following = steps[index] if index < total else None
+                    quick = following is not None and (following.do == WAIT_FOR or bool(following.name))
                 point = _to_screen(seen, base, step.x, step.y, index, step.element)
                 end = (_to_screen(seen, base, step.to_x, step.to_y, index, step.to_element)
                        if step.do == "drag" else None)
@@ -844,7 +861,7 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                         brake(view, step, point, index - 1, eye)
                         # Mirar lleva unas décimas: si el dueño cogió el ratón entretanto, el clic caería en otro sitio.
                         _owner_check(desktop, point, index, total)
-                _point(desktop, step, point, end, check if step.do in PRESS_STEPS else None)
+                _point(desktop, step, point, end, check if step.do in PRESS_STEPS else None, quick)
                 last = end or point     # donde lo dejó Muse: si luego está en otro sitio, lo movió el dueño
             elif step.do == "wait":
                 early = _wait(desktop, step.seconds, last, index, total, calm if index == total else None)
@@ -945,11 +962,13 @@ def _wait(desktop: "Desktop", seconds: float, last: tuple[int, int], index: int,
         stop.set()
 
 
-def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[int, int] | None, check=None) -> None:
+def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[int, int] | None, check=None,
+           quick: bool = False) -> None:
+    """``quick``: el paso siguiente mira la ventana por sí mismo, así que no se espera a que el programa reaccione."""
     pause = desktop.pause
     _tell(point)
     desktop.move(*point)
-    time.sleep(pause / 3)
+    time.sleep(min(pause / 3, QUICK_PAUSE_S) if quick else pause / 3)
     if check is not None:
         check()                 # con el ratón ya encima: hay menús que se abren solo con eso
     if guarding():
@@ -963,7 +982,8 @@ def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[in
             desktop.button(button, True)
             time.sleep(pause / 5)
             desktop.button(button, False)
-            time.sleep(pause / 2)
+            if not quick or step.do == "double_click":
+                time.sleep(pause / 2)
     elif step.do == "scroll":
         desktop.wheel(step.amount)
     elif step.do == "drag":
@@ -978,7 +998,7 @@ def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[in
             time.sleep(pause / 3)
         finally:
             desktop.button("left", False)
-    time.sleep(pause)
+    time.sleep(min(pause, QUICK_PAUSE_S) if quick else pause)
 
 
 def _type(desktop: "Desktop", text: str, index: int, destination: int) -> None:

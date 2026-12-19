@@ -83,6 +83,7 @@ Con el teclado, desde cualquier programa (se eligen en Configuración):
 - **Dictar con la voz**: abre el chat rápido con el dictado de Windows
   (Win + H). Viene apagado. La voz la reconoce Windows con el servicio de
   Microsoft, según tu configuración; la app no graba ni envía audio.
+- **Abrir o cerrar «Solo actuar»**: viene apagado, como el modo (más abajo).
 
 El recorte y el dictado están también en el botón del clip del chat rápido.
 
@@ -117,6 +118,32 @@ Un botón de teléfono en el chat rápido para hablar con Muse en directo. Viene
   sigue abierto.
 - Con «Ver a Muse hablar» apagado, o si el vídeo no llega, la mascota usa la
   animación de llamada de tu Muse, que es un bucle.
+
+### Solo actuar (de prueba)
+
+La misma llamada, pero **callada**: le hablas a Muse y lo hace en el PC, sin
+oírle. Viene **apagado**; se enciende en Configuración, donde también se le
+pone un atajo de teclado. Con él encendido sale un botón de rayo en el chat
+rápido.
+
+- Mientras está abierto, **el micrófono de este PC se envía a Muse**, igual
+  que en una llamada, y lo que dices queda escrito en tu chat. Todo lo que se
+  diga cerca del micrófono le llega, y puede tomarlo como un encargo.
+- La voz de Muse no suena. Por eso el micrófono queda abierto todo el rato,
+  también con altavoces, y **puedes pedirle otra cosa mientras trabaja**.
+- Muse no sabe que no le oyes: sigue diciendo lo que va a hacer. Eso no
+  retrasa lo que hace (la orden llega al PC mientras habla), y lo que diga lo
+  ves escrito en el chat rápido. Si te pregunta algo, lo lees ahí.
+- La barra dice si te escucha o está trabajando, y tiene silenciar tu
+  micrófono y cerrar. También se cierra con el mismo atajo y desde el menú
+  del icono junto al reloj, que mientras tanto dice que el micrófono está
+  abierto.
+- Se cierra solo tras 10 minutos sin que nadie hable, a los 30 minutos, al
+  cerrar la app o al desvincular. Sin vídeo.
+- Los permisos son los de siempre, y lo que no tiene vuelta atrás se sigue
+  preguntando en la ventana de la app.
+- Lo que tarda cada encargo lo pone sobre todo Muse: unos 3 a 5 segundos
+  desde que terminas de hablar hasta que llega la orden.
 
 ### Rutinas
 
@@ -380,8 +407,8 @@ Para que sepas qué estás instalando:
 - **Poco probado en uso real:** el modo aislado y su nivel estricto (con
   carpetas y apps de prueba, no con las de verdad), «Ocultar mis claves a los
   comandos», las rutinas con hora, el dictado, el recorte de pantalla, los
-  mandos del PC (volumen, brillo, suspender, apagar), la llamada de voz y la
-  mascota en directo.
+  mandos del PC (volumen, brillo, suspender, apagar), la llamada de voz, la
+  mascota en directo y el modo «Solo actuar».
 - **Lleva dos binarios de terceros descargados aparte**, sin modificar y
   comprobados por su huella al crear el instalador: la biblioteca de sonido
   Opus (para ver a Muse hablar en la llamada) y el ejecutor de contenedores
@@ -542,6 +569,9 @@ inventados. Hay más en [`media/`](media).
   apunta lo que se dice; Muse lo deja escrito en tu chat, como cualquier
   mensaje. Con «Ver a Muse hablar», el vídeo de Muse baja a tu PC y se
   dibuja en la mascota sin guardarse; de tu PC no sube ninguna imagen.
+- El modo «Solo actuar», que también viene apagado, es esa misma llamada sin
+  oír a Muse: el micrófono se envía a Muse mientras esté abierto (hasta 10
+  minutos sin hablar, 30 en total).
 - Las rutinas se guardan en tu PC y salen como mensajes tuyos a Muse.
 - «Informar de un problema» abre GitHub en tu navegador. El informe va en tu
   portapapeles y lo pegas tú: no lleva nombres, rutas ni conversaciones, y la

@@ -320,19 +320,32 @@
                          ScrollViewer.VerticalScrollBarVisibility="Auto"
                          SizeChanged="OnResized"
                          TextWrapping="Wrap" />
-                <Button x:Name="CallButton"
-                        Grid.Row="2"
-                        Grid.Column="2"
-                        Width="34"
-                        Height="34"
-                        Padding="0"
-                        VerticalAlignment="Bottom"
-                        AutomationProperties.Name="Llamar a Muse por voz"
-                        Click="OnCall"
-                        Style="{StaticResource SubtleButtonStyle}"
-                        Visibility="Collapsed">
-                    <FontIcon FontSize="15" Glyph="&#xE717;" />
-                </Button>
+                <StackPanel Grid.Row="2"
+                            Grid.Column="2"
+                            VerticalAlignment="Bottom"
+                            Orientation="Horizontal">
+                    <Button x:Name="ActButton"
+                            Width="34"
+                            Height="34"
+                            Padding="0"
+                            AutomationProperties.Name="Solo actuar: Muse escucha y hace, sin hablar"
+                            Click="OnAct"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            ToolTipService.ToolTip="Solo actuar: Muse escucha y hace, sin hablar"
+                            Visibility="Collapsed">
+                        <FontIcon FontSize="15" Glyph="&#xE945;" />
+                    </Button>
+                    <Button x:Name="CallButton"
+                            Width="34"
+                            Height="34"
+                            Padding="0"
+                            AutomationProperties.Name="Llamar a Muse por voz"
+                            Click="OnCall"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            Visibility="Collapsed">
+                        <FontIcon FontSize="15" Glyph="&#xE717;" />
+                    </Button>
+                </StackPanel>
                 <Button x:Name="SendButton"
                         Grid.Row="2"
                         Grid.Column="3"

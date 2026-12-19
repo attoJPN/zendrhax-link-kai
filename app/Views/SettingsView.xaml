@@ -134,6 +134,24 @@
                                   Toggled="OnCallsToggled" />
                 </StackPanel>
             </controls:SettingCard>
+            <controls:SettingCard Description="Como Muse en una llamada, pero sin oírle: le hablas y lo hace en el PC, y puedes pedirle otra cosa mientras trabaja. Mientras está abierto, el micrófono de este PC se envía a Muse y lo que dices queda escrito en tu chat; esta app no graba nada. Lo que Muse conteste lo verás escrito en el chat rápido. Se cierra solo tras 10 minutos sin hablar o a los 30 minutos."
+                                  Glyph="&#xE945;"
+                                  Header="Modo «Solo actuar» (de prueba)">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <ComboBox x:Name="ActKeyBox"
+                              MinWidth="190"
+                              VerticalAlignment="Center"
+                              AutomationProperties.Name="Abrir o cerrar «Solo actuar» con el teclado"
+                              SelectionChanged="OnHotKeyChosen"
+                              Tag="act" />
+                    <ToggleSwitch x:Name="ActSwitch"
+                                  MinWidth="0"
+                                  AutomationProperties.Name="Modo «Solo actuar»"
+                                  OffContent="No"
+                                  OnContent="Sí"
+                                  Toggled="OnActToggled" />
+                </StackPanel>
+            </controls:SettingCard>
             <InfoBar x:Name="HotKeyBar"
                      IsClosable="False"
                      IsOpen="False"

@@ -825,13 +825,13 @@ class WindowsService(Service):
         if self.on_status is not None:
             self.on_status({"event": "chat_sent", "id": asked, "ok": not problem, "problem": problem})
 
-    def call_start(self, headphones: bool, video: bool = False) -> None:
-        """El dueño pulsó «Llamar» en la app. Va por su propia conexión (``voice_talk``); aquí solo se anota que
-        está delante del PC, como cuando escribe en el chat rápido."""
-        if self.talk is None or not self.talk.start(self._vm, self.identity.node_id, headphones, video):
+    def call_start(self, headphones: bool, video: bool = False, quiet: bool = False) -> None:
+        """El dueño pulsó «Llamar» o «Solo actuar» (``quiet``) en la app. Va por su propia conexión (``voice_talk``);
+        aquí solo se anota que está delante del PC, como cuando escribe en el chat rápido."""
+        if self.talk is None or not self.talk.start(self._vm, self.identity.node_id, headphones, video, quiet):
             return
-        log.info("voice call: the owner started one%s%s", " with headphones" if headphones else "",
-                 ", asking for video" if video else "")
+        log.info("voice call: the owner started one%s%s%s", " with headphones" if headphones else "",
+                 ", asking for video" if video and not quiet else "", ", act-only" if quiet else "")
         self.replies.expect()
         if self.writing is not None:
             self.writing.wrote_here()
@@ -1523,7 +1523,7 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "call_start":
                     # Solo de la app: Muse no tiene ningún comando que llegue aquí.
                     loop.call_soon_threadsafe(service.call_start, message.get("headphones") is True,
-                                              message.get("video") is True)
+                                              message.get("video") is True, message.get("quiet") is True)
                 elif message.get("op") == "call_stop":
                     if service.talk is not None:
                         asyncio.run_coroutine_threadsafe(service.talk.stop(), loop)

@@ -573,6 +573,17 @@ Check(CallTexts.Ended("", "hung_up") == "" && CallTexts.Ended("", "remote_end") 
     && CallTexts.Ended("", "overall_timeout").Contains("30 minutos"), "colgar no pide explicación; colgarse sola, sí");
 Check(new[] { "unpaired", "offline", "microphone", "no_audio", "failed", "otra" }.Select(code => CallTexts.Ended(code, "")).Distinct().Count() == 5
     && CallTexts.Ended("microphone", "").Contains("Micrófono"), "cada fallo dice qué pasó");
+// «Solo actuar»: la llamada callada. A Muse no se le oye, así que nunca se dice que habla.
+Check(CallTexts.State("connecting", false, "Nova", quiet: true) == "Abriendo «Solo actuar»…"
+    && CallTexts.State("listening", false, "Nova", quiet: true) == "Solo actuar: Nova te escucha"
+    && CallTexts.State("speaking", false, "Nova", quiet: true) == "Solo actuar: Nova te escucha"
+    && CallTexts.State("working", false, "Nova", quiet: true) == "Nova está trabajando…", "en «Solo actuar», Muse escucha o trabaja; nunca «habla»");
+Check(CallTexts.State("listening", true, "Nova", quiet: true) == "Tu micrófono está silenciado", "y el micrófono silenciado se dice igual");
+Check(CallTexts.Ended("", "idle_timeout", quiet: true).Contains("10 minutos") && CallTexts.Ended("", "overall_timeout", quiet: true).Contains("30 minutos")
+    && CallTexts.Ended("", "hung_up", quiet: true) == "" && CallTexts.Ended("offline", "", quiet: true) == CallTexts.Ended("offline", ""),
+    "cerrarse solo dice sus propios plazos; lo demás, como una llamada");
+Check(CallTexts.ActOff.Contains("Configuración") && CallTexts.ActOff != CallTexts.TurnedOff && CallTexts.Act != CallTexts.Phone, "apagado, dice dónde se enciende");
+Check(new[] { HotKeys.Quick, HotKeys.Snip, HotKeys.Voice, HotKeys.Act }.Distinct().Count() == 4, "cada atajo tiene su número");
 var phone = new EngineClient(new());
 var callTold = 0;
 phone.CallChanged += () => callTold++;

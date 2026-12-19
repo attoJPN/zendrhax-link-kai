@@ -57,7 +57,8 @@ public partial class App : Application
         AppSettings.HotKeysChanged += ApplyHotKeys;
         ApplyHotKeys();
         _toasts = Toasts.TryStart(() => _ui.TryEnqueue(OpenChat));
-        _engine.StatusChanged += () => _tray.SetTooltip(Loc.T("Zendrhax Link") + ": " + _engine.StatusText);
+        _engine.StatusChanged += ShowTrayTip;
+        _engine.CallChanged += ShowTrayTip;
         _engine.MuseMessage += OnMuseMessage;
         _engine.Tampered += OnTampered;
         _border = new ScreenBorder(_ui);
@@ -223,7 +224,7 @@ public partial class App : Application
             (1, Loc.T("Abrir Zendrhax Link")),
             (6, Loc.T("Chat rápido")),
             // En llamada el micrófono va hacia Muse: colgar está siempre a mano, también sin el chat rápido a la vista.
-            (_engine.InCall ? 7 : -1, Loc.T("Colgar la llamada")),
+            (_engine.InCall ? 7 : -1, _engine.CallQuiet ? Loc.T("Cerrar «Solo actuar»") : Loc.T("Colgar la llamada")),
             (2, Loc.T("Actividad")),
             (3, Loc.T("Permisos")),
             (4, Loc.T("Configuración")),
@@ -398,12 +399,21 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Lo que dice el icono junto al reloj al pasar el ratón. En llamada dice que el micrófono está abierto:
+    /// en «Solo actuar» puede estarlo un buen rato sin el chat rápido a la vista.</summary>
+    private void ShowTrayTip() => _tray.SetTooltip(Loc.T("Zendrhax Link") + ": " + (!_engine.InCall ? _engine.StatusText
+        : _engine.CallQuiet ? Loc.T("«Solo actuar» abierto; el micrófono va hacia Muse") : Loc.T("en llamada; el micrófono va hacia Muse")));
+
     /// <summary>Pone los atajos de teclado que el dueño eligió; anota los que otro programa ya tiene cogidos.</summary>
     private void ApplyHotKeys()
     {
         HotKeys.Taken.Clear();
         var used = new HashSet<string>();
-        foreach (var (id, keys) in new[] { (HotKeys.Quick, AppSettings.QuickKey), (HotKeys.Snip, AppSettings.SnipKey), (HotKeys.Voice, AppSettings.VoiceKey) })
+        foreach (var (id, keys) in new[]
+                 {
+                     (HotKeys.Quick, AppSettings.QuickKey), (HotKeys.Snip, AppSettings.SnipKey), (HotKeys.Voice, AppSettings.VoiceKey),
+                     (HotKeys.Act, AppSettings.ActOnly ? AppSettings.ActKey : ""),
+                 })
         {
             // Dos atajos con la misma combinación: solo vale el primero.
             var repeated = keys.Length > 0 && !used.Add(keys);
@@ -425,6 +435,14 @@ public partial class App : Application
             _quick.Hide();
             return;
         }
+        if (id == HotKeys.Act && _engine.InCall)
+        {
+            if (_engine.CallQuiet)
+            {
+                _engine.StopCall();         // el mismo atajo lo cierra, sin abrir nada
+            }
+            return;
+        }
         // El recorte y la voz van siempre al globo; el atajo del chat, con la app delante, abre el chat entero.
         OpenQuickChat(id == HotKeys.Quick ? _main.InFront : false, always: true);
         if (id == HotKeys.Snip)
@@ -434,6 +452,10 @@ public partial class App : Application
         else if (id == HotKeys.Voice)
         {
             _quick?.Dictate();
+        }
+        else if (id == HotKeys.Act)
+        {
+            _quick?.ActOnly();          // con el chat rápido a la vista: ahí se ve que el micrófono está abierto
         }
     }
 
