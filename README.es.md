@@ -109,9 +109,8 @@ Un botón de teléfono en el chat rápido para hablar con Muse en directo. Viene
 - Con altavoces, el micrófono se cierra mientras Muse habla, para que no se
   oiga a sí mismo; por eso no puedes interrumpirle. Con «Uso auriculares»
   sigue abierto.
-- La mascota del escritorio usa durante la llamada la animación de llamada
-  de tu Muse. No es la figura en directo de la web: esa es una videollamada,
-  que esta app no hace.
+- Con «Ver a Muse hablar» apagado, o si el vídeo no llega, la mascota usa la
+  animación de llamada de tu Muse, que es un bucle.
 
 ### Rutinas
 
@@ -216,7 +215,10 @@ Lo que el modo aislado **no** cierra, y la app te lo dice según tus ajustes:
 - Mientras una carpeta esté cerrada así, tampoco la leen por su cuenta las apps
   de la Tienda (Fotos, Reproductor multimedia).
 - En una unidad sin permisos de Windows (USB en FAT o exFAT, muchas de red) la
-  marca no se puede poner; la app avisa de cuáles.
+  marca no se puede poner; la app avisa de cuáles. Tampoco en una carpeta o un
+  archivo que no sea tuyo (lo creó otra cuenta de Windows o un programa abierto
+  como administrador): si hay alguno dentro de una carpeta cerrada, la app
+  avisa de que esa carpeta quedó a medias.
 - Un proyecto cerrado que sea tu perfil entero o un disco no se cierra con
   Windows (dejarían de funcionar otros programas): la app lo avisa y ahí sigue
   solo el cierre de las herramientas de archivos.
@@ -369,10 +371,18 @@ Para que sepas qué estás instalando:
   equipos se ha probado poco, y en Windows 10 y en ARM, nada.
 - **Lo que las pruebas automáticas no cubren:** el Bluetooth, WSL, la
   vinculación y un Muse de verdad. Eso se prueba a mano, y no en cada versión.
-- **Poco probado en uso real:** el modo aislado (con carpetas y apps de
-  prueba, no con las de verdad), «Ocultar mis claves a los comandos», las
-  rutinas con hora, el dictado, el recorte de pantalla, los mandos del PC
-  (volumen, brillo, suspender, apagar) y la llamada de voz.
+- **Poco probado en uso real:** el modo aislado y su nivel estricto (con
+  carpetas y apps de prueba, no con las de verdad), «Ocultar mis claves a los
+  comandos», las rutinas con hora, el dictado, el recorte de pantalla, los
+  mandos del PC (volumen, brillo, suspender, apagar), la llamada de voz y la
+  mascota en directo.
+- **Lleva dos binarios de terceros descargados aparte**, sin modificar y
+  comprobados por su huella al crear el instalador: la biblioteca de sonido
+  Opus (para ver a Muse hablar en la llamada) y el ejecutor de contenedores
+  de Microsoft (para el nivel estricto del modo aislado). El de Microsoft
+  solo se ejecuta si enciendes el nivel estricto. Sus licencias, y las del
+  resto de dependencias, están en
+  [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - **No tiene una auditoría de seguridad profesional.** En diciembre de 2026 se
   hizo una revisión interna. Lo que encontró, lo que se hizo con cada cosa y
   qué protecciones son firmes y cuáles solo frenan está en
@@ -499,6 +509,10 @@ inventados. Hay más en [`media/`](media).
 
 - Sin servidores propios ni telemetría. La app habla con Muse (Meta) por el
   SDK oficial y muestra muse.ai sin modificarla.
+- Una excepción, de Microsoft y apagada de fábrica: con el nivel estricto del
+  modo aislado, el ejecutor de contenedores de Microsoft le envía a Microsoft
+  datos de diagnóstico de cada ejecución, y eso no se puede apagar. Con el
+  nivel estricto apagado, ese programa no se ejecuta.
 - A Muse le llega lo que tú permites: la salida de los comandos, los
   archivos que lee, las fotos o el texto de las ventanas y los avisos del PC
   que actives. Lo que Meta hace con ello lo rigen sus
@@ -555,6 +569,9 @@ inventados. Hay más en [`media/`](media).
   oficial de Meta (en `vendor/`, sin modificar).
 - `app/`: la app de Windows, C# y WinUI 3.
 - `installer/`: el instalador, Inno Setup.
+- `tools/get_opus.py` y `tools/get_mxc.py`: al crear el instalador bajan la
+  biblioteca Opus y el ejecutor de contenedores de Microsoft, fijados por su
+  huella. No están en el repositorio.
 
 La documentación técnica completa está en [docs/TECNICO.md](docs/TECNICO.md).
 

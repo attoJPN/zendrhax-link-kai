@@ -212,7 +212,7 @@ public sealed partial class PermissionsView : UserControl
         }
         if (state.Failed.Count > 0)
         {
-            lines.Add(Loc.T("Windows no aceptó el cierre, o lo dejó a medias, en: {0}. Pasa en unidades sin permisos de Windows (USB, red) o con archivos que otro programa protege. Ahí sigue solo el freno.", string.Join(", ", state.Failed)));
+            lines.Add(Loc.T("Windows no aceptó la marca, o la dejó a medias, en: {0}. Pasa en unidades sin permisos de Windows (USB, red), con carpetas o archivos que no son tuyos (los creó otra cuenta o un programa abierto como administrador) y con archivos que otro programa protege. Si es una carpeta cerrada, ahí sigue solo el freno; si es un proyecto, puede que los comandos de Muse no puedan escribir en él.", string.Join(", ", state.Failed)));
         }
         if (stuck is not null)
         {

@@ -110,9 +110,8 @@ default; turn it on in Settings.
 - With speakers, the microphone closes while Muse speaks, so it does not
   hear itself; that is why you cannot interrupt. With "I use headphones" it
   stays open.
-- During the call the desktop mascot plays your Muse's call animation. It is
-  not the live figure of the web: that is a video call, which this app does
-  not make.
+- With "See Muse talk" off, or if the video does not arrive, the mascot plays
+  your Muse's call animation, which is a loop.
 
 ### Routines
 
@@ -219,7 +218,10 @@ settings:
 - While a folder is closed this way, Store apps (Photos, Media Player) cannot
   read it on their own either.
 - On a drive without Windows permissions (FAT or exFAT USB, many network
-  drives) the mark cannot be set; the app says which ones.
+  drives) the mark cannot be set; the app says which ones. Nor on a folder or
+  file that is not yours (another Windows account or a program run as
+  administrator created it): if there is one inside a closed folder, the app
+  says that folder was left half done.
 - A closed project that is your whole profile or a whole drive is not closed
   by Windows (other programs would stop working): the app says so, and only
   the file tools' own closing applies there.
@@ -368,10 +370,16 @@ So you know what you are installing:
   It has had little testing on other machines, and none on Windows 10 or ARM.
 - **What the automated tests do not cover:** Bluetooth, WSL, pairing and a
   real Muse. Those are tested by hand, and not for every version.
-- **Lightly tested in real use:** isolated mode (with test folders and test
-  apps, not real ones), "Hide my keys from commands", timed routines,
-  dictation, the screen snip, the PC controls (volume, brightness, sleep,
-  shut down) and the voice call.
+- **Lightly tested in real use:** isolated mode and its strict level (with
+  test folders and test apps, not real ones), "Hide my keys from commands",
+  timed routines, dictation, the screen snip, the PC controls (volume,
+  brightness, sleep, shut down), the voice call and the live mascot.
+- **It ships two third-party binaries downloaded separately**, unmodified and
+  checked by their hash when the installer is built: the Opus audio library
+  (to see Muse talk during a call) and Microsoft's container runner (for the
+  strict level of isolated mode). Microsoft's one only runs if you turn the
+  strict level on. Their licences, and those of the other dependencies, are
+  in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - **It has no professional security audit.** An internal review was done in
   December 2026. What it found, what was done about each finding, and which
   protections are firm and which only slow things down is in
@@ -500,6 +508,10 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
 
 - No servers of its own and no telemetry. The app talks to Muse (Meta)
   through the official SDK and shows muse.ai without modifying it.
+- One exception, Microsoft's and off by default: with the strict level of
+  isolated mode, Microsoft's container runner sends Microsoft diagnostic data
+  on each run, and that cannot be turned off. With the strict level off, that
+  program is never run.
 - Muse receives what you allow: command output, the files it reads, pictures
   or text of windows, and the PC notices you turn on. What Meta does with
   that is covered by its [terms](https://muse.ai/terms) and
@@ -555,6 +567,9 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
   (in `vendor/`, unmodified).
 - `app/`: the Windows app, C# and WinUI 3.
 - `installer/`: the installer, Inno Setup.
+- `tools/get_opus.py` and `tools/get_mxc.py`: when the installer is built they
+  download the Opus library and Microsoft's container runner, pinned by their
+  hash. They are not in the repository.
 
 The full technical documentation is in Spanish:
 [docs/TECNICO.md](docs/TECNICO.md).

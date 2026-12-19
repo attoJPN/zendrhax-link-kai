@@ -1176,6 +1176,37 @@ por arranque del motor y al cerrarla; `sync` se llama al arrancar, al cambiar
 relanzan los servidores MCP de programa: nacieron sin aislar. Al apagar o al
 desinstalar (`python -m musewin unseal`) se quitan y vuelve la marca que hubiera.
 
+**Donde el dueño solo tiene «Modificar»** (`set_label`, `_label_as_owner`).
+Cambiar la marca pide a Windows el derecho `WRITE_OWNER`. «Control total» lo
+trae; «Modificar» no, y ser el dueño de la carpeta tampoco (el dueño solo recibe
+leer y cambiar los permisos). En el perfil el usuario tiene control total, pero
+en una carpeta creada en otra unidad (`D:\`) hereda «Modificar» de «Usuarios
+autentificados» y `SetNamedSecurityInfoW` contesta 5 (se comprobó: abrir la
+carpeta con `WRITE_DAC` vale, con `WRITE_OWNER` no). Ahí la app, cuando el
+intento directo da 5, se da ese derecho a sí misma con una regla heredable,
+pone la marca y deja los permisos exactamente como estaban; lo puede hacer
+porque cambiar los permisos de lo suyo es derecho de cualquier dueño, sin
+administrador. Windows, al cambiar permisos, recalcula los heredados de esa
+carpeta, como cuando se editan desde el Explorador. Lo que no es del usuario no
+se puede marcar sin administrador: una carpeta que creó otra cuenta o un
+programa abierto como administrador (su dueño es el grupo Administradores) va a
+`failed`. Son cuatro recorridos la primera vez (dar el derecho, marcar, devolver
+los permisos, comprobar); en los arranques siguientes, si la marca ya está y
+llegó a todo, basta el de comprobar.
+
+**Se comprueba que la marca llegó a todo** (`_reached`). Si dentro de una
+carpeta hay algo cuya marca el usuario no puede cambiar (no es suyo, o tiene
+permisos propios que no lo dejan), Windows marca la carpeta, se salta ese
+archivo y contesta que todo fue bien (se comprobó). Por eso `set_label`, tenga
+el usuario control total o no, recorre después la carpeta leyendo la marca de
+cada cosa (`GetFileSecurityW`, unas 20 000 por segundo; marcar lleva algo más
+del doble) y solo devuelve 0 si todo lleva la de la carpeta. Si no, la carpeta
+va a `failed` y no cuenta como cerrada; lo puesto se queda, y apuntado. No
+cuenta lo que lleva una marca propia (otra carpeta marcada, que tiene su
+repaso) ni un enlace a otra carpeta: Windows no reparte la marca a través de
+él (se comprobó). El dueño lo arregla dándose «Control total» en lo que falle
+(Propiedades → Seguridad), que pide administrador si no es suyo.
+
 **Cuando dos reglas caen en la misma carpeta** (`_zones`). Una exclusión gana a
 un proyecto abierto: un proyecto que sea la carpeta de una app excluida, o esté
 dentro, no se abre. Una app excluida dentro de un proyecto abierto lleva su
@@ -1236,6 +1267,8 @@ vigilante ahí). Los archivos de contraseñas de un navegador solo quedan tras l
 barrera si el dueño excluye el navegador. Las apps de la
 Tienda son de nivel Bajo: tampoco leen por su cuenta una carpeta cerrada. En
 FAT, exFAT y muchas unidades de red no hay marcas: la app lista dónde falló.
+Tampoco se marca lo que no es del usuario (otra cuenta, o creado como
+administrador): también se lista.
 `ping` y las herramientas de msys (si hay otra abierta sin aislar) fallan.
 Los comandos heredan el entorno del dueño (sin `MUSEGADGET_*`, `MUSEWIN_*` ni
 `WEBVIEW2_*`), con o sin modo aislado: una clave guardada en una variable de
@@ -2802,6 +2835,16 @@ engine\.venv\Scripts\python.exe tools/check_strings.py
 dotnet run --project tests/windows/WindowsChecks.csproj -c Release
 dotnet build app/ZendrhaxLink.csproj -c Release -p:Platform=x64
 ```
+
+Las pruebas del contenedor (`test_container.RealContainer`) lanzan el ejecutor
+real de Microsoft, así que solo corren donde Windows lo tiene, y envían a
+Microsoft sus datos de diagnóstico. Hay que lanzarlas desde una consola normal:
+desde una consola que ya corre aislada (la de un asistente de IA, por ejemplo)
+el PowerShell 7 de la Tienda no arranca dentro del contenedor («appears to be a
+packaged (MSIX) app») y `test_system_run_and_its_terminals_through_the_engine`
+falla sin que haya un fallo en la app. Se comprobó el 19 de diciembre de 2026:
+desde PowerShell pasan las 33, con las dos formas de la ruta del alias de la
+Tienda.
 
 Las pruebas C# enlazan el actualizador y el cliente del motor. Usan una respuesta
 HTTP en memoria, una carpeta temporal y sustitutos de WinUI. En la versión

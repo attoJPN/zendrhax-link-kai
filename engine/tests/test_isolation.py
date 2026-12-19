@@ -376,6 +376,102 @@ class IsolatedMode(unittest.TestCase):
             self.assertEqual([], isolation.wide({}, wide))          # con el modo apagado no hay nada que decir
         self.assertEqual("closed", isolation.plan(self.saved, wide, self.data)[isolation._key(str(self.normal))])
 
+    # --- una carpeta donde el dueño solo tiene «Modificar», como las que crea fuera de su perfil (D:\) ---
+
+    def modify_only(self, folder: Path) -> None:
+        """Deja ``folder`` como una carpeta creada en otra unidad: de quien ejecuta la prueba, pero sin control
+        total. Cambiar la marca pide WRITE_OWNER, que «Modificar» no trae."""
+        me = subprocess.run(["whoami"], capture_output=True, text=True, check=True).stdout.strip()
+        subprocess.run(["icacls", str(folder), "/inheritance:r", "/grant:r", f"{me}:(OI)(CI)(M)"],
+                       capture_output=True, check=True)
+        if isolation._put_label(str(folder), isolation.CLOSED) != 5:
+            isolation._put_label(str(folder), "S:")
+            self.skipTest("Windows lets this account change the mark here anyway")
+
+    def test_a_folder_the_owner_may_only_modify_is_closed_too(self) -> None:
+        self.modify_only(self.closed)
+        rules = isolation._dacl_text(str(self.closed)), isolation._dacl_text(str(self.closed / "secreto.txt"))
+        state = self.sync()
+        self.assertEqual(([isolation._key(str(self.closed))], []),
+                         ([path for path in state["closed"] if path == isolation._key(str(self.closed))],
+                          state["failed"]))
+        for path in (self.closed / "secreto.txt", self.closed / "dentro" / "hondo.txt"):
+            self.assertTrue(isolation.sealed(path), path)
+            self.assertNotIn("SECRETO", self.low(_READ, path).stdout)
+        # Los permisos, como estaban: el derecho se dio solo para poner la marca.
+        self.assertEqual(rules, (isolation._dacl_text(str(self.closed)),
+                                 isolation._dacl_text(str(self.closed / "secreto.txt"))))
+        isolation._passed.clear()               # otro arranque: ya está puesta y no se tocan los permisos
+        with mock.patch.object(isolation, "_grant_label_right", side_effect=AssertionError("no hacía falta")):
+            self.assertEqual([], self.sync()["failed"])
+        self.sync({})                           # y se quita igual
+        self.assertEqual(("", ""), (isolation.label(self.closed), isolation.label(self.closed / "secreto.txt")))
+        self.assertEqual(rules[0], isolation._dacl_text(str(self.closed)))
+
+    def test_a_project_the_owner_may_only_modify_is_opened_too(self) -> None:
+        self.modify_only(self.project)
+        self.assertEqual([], self.sync()["failed"])
+        self.assertEqual(0, self.low(_WRITE, self.project / "nuevo.txt").returncode)
+
+    def test_something_inside_that_is_not_the_owners_makes_the_folder_incomplete(self) -> None:
+        self.modify_only(self.closed)
+        alien = self.closed / "dentro" / "ajeno.txt"
+        alien.write_text("AJENO", encoding="utf-8")
+        # La regla «OWNER RIGHTS» quita al dueño sus derechos de dueño: como un archivo que creó otra cuenta.
+        subprocess.run(["icacls", str(alien), "/grant", "*S-1-3-4:(RX)"], capture_output=True, check=True)
+        state = self.sync()
+        self.assertIn(isolation._key(str(self.closed)), state["failed"])
+        self.assertNotIn(isolation._key(str(self.closed)), state["closed"])
+        self.assertFalse(isolation.sealed(alien))
+        self.assertTrue(isolation.sealed(self.closed / "secreto.txt"))      # lo que sí se pudo se queda puesto…
+        self.assertIn(isolation._key(str(self.closed)), isolation._load(self.data)[0])      # …y apuntado
+        alien.unlink()
+        state = self.sync()
+        self.assertEqual([], state["failed"])
+        self.assertIn(isolation._key(str(self.closed)), state["closed"])
+
+    def test_something_inside_a_folder_with_full_control_that_does_not_take_the_mark_is_noticed(self) -> None:
+        # Sin tocar la carpeta: el dueño tiene control total, pero un archivo de dentro tiene permisos propios
+        # que no dejan cambiarle la marca. Windows marca la carpeta, se salta el archivo y no da error.
+        alien = self.closed / "dentro" / "ajeno.txt"
+        alien.write_text("AJENO", encoding="utf-8")
+        me = subprocess.run(["whoami"], capture_output=True, text=True, check=True).stdout.strip()
+        subprocess.run(["icacls", str(alien), "/inheritance:r", "/grant:r", f"{me}:(M)", "*S-1-3-4:(RX)"],
+                       capture_output=True, check=True)
+        self.assertEqual(0, isolation._put_label(str(self.closed), isolation.CLOSED))      # Windows dice que sí…
+        self.assertFalse(isolation.sealed(alien))                                           # …y no llegó
+        isolation._put_label(str(self.closed), "S:")
+        state = self.sync()
+        self.assertIn(isolation._key(str(self.closed)), state["failed"])
+        self.assertNotIn(isolation._key(str(self.closed)), state["closed"])
+        self.assertIn(isolation._key(str(self.closed)), isolation._load(self.data)[0])
+        alien.unlink()
+        state = self.sync()
+        self.assertEqual([], state["failed"])
+        self.assertIn(isolation._key(str(self.closed)), state["closed"])
+
+    def test_a_link_to_another_folder_inside_does_not_count(self) -> None:
+        (self.normal / "nota.txt").write_text("NORMAL", encoding="utf-8")
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(self.closed / "enlace"), str(self.normal)],
+                              capture_output=True)
+        if made.returncode:
+            self.skipTest("this drive does not take links between folders")
+        self.addCleanup(lambda: subprocess.run(["cmd", "/c", "rmdir", str(self.closed / "enlace")],
+                                               capture_output=True))
+        state = self.sync()
+        self.assertEqual([], state["failed"])
+        self.assertIn(isolation._key(str(self.closed)), state["closed"])
+        self.assertTrue(isolation.sealed(self.closed / "secreto.txt"))
+        self.assertFalse(isolation.sealed(self.normal / "nota.txt"))        # a donde apunta no se le pone nada
+
+    def test_a_folder_that_is_not_the_owners_is_reported(self) -> None:
+        self.modify_only(self.closed)
+        with mock.patch.object(isolation, "_grant_label_right", lambda path: 5):    # no es suya: Windows lo niega
+            state = self.sync()
+        self.assertIn(isolation._key(str(self.closed)), state["failed"])
+        self.assertFalse(isolation.sealed(self.closed / "secreto.txt"))
+        self.assertNotIn(isolation._key(str(self.closed)), isolation._load(self.data)[0])
+
     # --- cuando Windows o el disco no dejan ---
 
     def test_a_data_folder_windows_refuses_is_reported_not_counted_as_closed(self) -> None:

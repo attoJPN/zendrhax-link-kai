@@ -38,6 +38,8 @@ Lo que no cierra, y la app lo dice:
   git se le pide OpenSSL (``environment``); node, npm y Python traen el suyo.
 - Mientras una carpeta esté cerrada, tampoco la leen por su cuenta las apps de la Tienda, que son de nivel Bajo.
 - En una unidad sin permisos de Windows (FAT, exFAT, muchas de red) la marca no se puede poner: se avisa (``failed``).
+- Tampoco en lo que no es de quien usa la app (lo creó otra cuenta o un programa abierto como administrador): la
+  carpeta que lo tenga dentro se avisa igual, tenga o no control total sobre ella (``_reached``).
 """
 
 from __future__ import annotations
@@ -116,6 +118,13 @@ READY_WAIT_S = 20.0
 NOT_READY = ("isolated mode is still closing the owner's folders, so nothing is run yet. Try again in a moment; "
              "if it goes on, tell the owner to look at Permissions > Isolated mode in the app.")
 _FILE_GONE = (2, 3)             # ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND: lo quitaron mientras se repasaba
+_DENIED = 5                     # ERROR_ACCESS_DENIED
+_WRITE_OWNER = 0x00080000       # el derecho que Windows pide para cambiar la marca de un archivo o carpeta
+_GRANT = 1                      # GRANT_ACCESS
+_BY_NAME = 1                    # TRUSTEE_IS_NAME
+_REPARSE, _FOLDER = 0x400, 0x10     # FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_DIRECTORY
+_LINKS = (0xA0000003, 0xA000000C)   # un enlace a otra carpeta (junction) o simbólico
+_LEVELS = {"S-1-16-4096": "LW", "S-1-16-8192": "ME", "S-1-16-12288": "HI"}
 
 
 def enabled(saved: dict | None = None) -> bool:
@@ -176,6 +185,8 @@ def _advapi():
     advapi.SetEntriesInAclW.argtypes = [wintypes.ULONG, ctypes.c_void_p, ctypes.c_void_p,
                                         ctypes.POINTER(ctypes.c_void_p)]
     advapi.SetEntriesInAclW.restype = wintypes.DWORD
+    advapi.GetFileSecurityW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.DWORD)]
     return advapi
 
 
@@ -189,7 +200,27 @@ def _free(pointer) -> None:
 def set_label(path: str | os.PathLike, sddl: str) -> int:
     """Pone la marca ``sddl`` en ``path`` (y Windows la hereda hacia dentro). 0 si salió bien; si no, el error.
 
-    Con ``"S:"`` se quita la propia y vuelve a heredar la de la carpeta que lo contiene."""
+    Con ``"S:"`` se quita la propia y vuelve a heredar la de la carpeta que lo contiene.
+
+    Cambiar la marca pide a Windows el derecho WRITE_OWNER. «Control total» lo trae; «Modificar» no, y ser el
+    dueño de la carpeta tampoco. En el perfil el dueño tiene control total, pero en una carpeta creada en otra
+    unidad (``D:\\``) solo hereda «Modificar» y Windows contesta 5: ahí se pone con ``_label_as_owner``.
+
+    Windows no cuenta como error lo de dentro que no se dejó marcar: se lo salta. Por eso, salga por donde salga,
+    se recorre después la carpeta (``_reached``) y solo devuelve 0 si la marca llegó a todo."""
+    path = str(path)
+    code = _put_label(path, sddl)
+    if not code:
+        if _reached(path):
+            return 0
+    elif code != _DENIED:
+        return code
+    elif _level(_own(label(path))) == _level(sddl) and _reached(path):
+        return 0        # ya la lleva y llegó a todo: lo normal en cada arranque después del primero
+    return _label_as_owner(path, sddl)
+
+
+def _put_label(path: str, sddl: str) -> int:
     advapi = _advapi()
     descriptor = ctypes.c_void_p()
     if not advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, byref(descriptor), None):
@@ -197,28 +228,139 @@ def set_label(path: str | os.PathLike, sddl: str) -> int:
     try:
         present, sacl, defaulted = wintypes.BOOL(), ctypes.c_void_p(), wintypes.BOOL()
         advapi.GetSecurityDescriptorSacl(descriptor, byref(present), byref(sacl), byref(defaulted))
-        return int(advapi.SetNamedSecurityInfoW(str(path), _SE_FILE_OBJECT, _LABEL_INFORMATION,
-                                                None, None, None, sacl))
+        return int(advapi.SetNamedSecurityInfoW(path, _SE_FILE_OBJECT, _LABEL_INFORMATION, None, None, None, sacl))
     finally:
         _free(descriptor)
+
+
+def _label_as_owner(path: str, sddl: str) -> int:
+    """Pone la marca donde quien es dueño de ``path`` no tiene el derecho de cambiarla: se lo da a sí mismo
+    (WRITE_OWNER, heredable hacia dentro), pone la marca y deja los permisos como estaban. Cambiar los permisos
+    de lo suyo lo puede cualquier dueño, sin ser administrador; si ``path`` no es suyo, Windows niega ese primer
+    paso y la marca no se pone.
+
+    Lo de dentro que no sea suyo (lo creó un programa abierto como administrador, u otra cuenta) no recibe ni el
+    permiso ni la marca: si algo quedó sin ella, devuelve 5 aunque la carpeta la lleve.
+
+    Son cuatro recorridos de la carpeta (dar el permiso, marcar, devolver los permisos, comprobar)."""
+    found = _dacl_text(path)
+    if found is None:
+        return _DENIED
+    _grant_label_right(path)        # si falla, la marca de abajo falla igual y eso es lo que se devuelve
+    try:
+        code = _put_label(path, sddl)
+    finally:
+        after = _dacl_text(path)
+        if after is None or after[0] != found[0]:
+            undone = _set_dacl_text(path, found[0])
+            if undone:
+                log.warning("isolation: the owner's permissions could not be left as they were (Windows error %d): "
+                            "the folder keeps a rule that lets its owner change its mark", undone)
+    if code:
+        return code
+    return 0 if _reached(path) else _DENIED
+
+
+def _grant_label_right(path: str) -> int:
+    """Da a quien ejecuta la app el derecho de cambiar la marca de ``path`` y de lo de dentro. Solo si es su dueño."""
+    advapi = _advapi()
+    dacl, descriptor, fresh = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    code = advapi.GetNamedSecurityInfoW(path, _SE_FILE_OBJECT, _DACL_INFORMATION, None, None, byref(dacl), None,
+                                        byref(descriptor))
+    if code:
+        return int(code)
+    try:
+        name = ctypes.c_wchar_p("CURRENT_USER")
+        entry = _Entry(_WRITE_OWNER, _GRANT, 3 if os.path.isdir(path) else 0,
+                       _Trustee(None, 0, _BY_NAME, 0, ctypes.cast(name, ctypes.c_void_p)))
+        code = advapi.SetEntriesInAclW(1, byref(entry), dacl, byref(fresh))
+        if code:
+            return int(code)
+        return int(advapi.SetNamedSecurityInfoW(path, _SE_FILE_OBJECT, _DACL_INFORMATION, None, None, fresh, None))
+    finally:
+        _free(descriptor)
+        _free(fresh)
+
+
+def _level(text: str | None) -> tuple[frozenset, str] | None:
+    """De una marca leída, lo que niega y por debajo de qué nivel, sea propia o heredada. None si no lleva."""
+    match = _ACE.search(text or "")
+    if not match:
+        return None
+    rights = match.group(2)
+    return (frozenset(rights[at:at + 2] for at in range(0, len(rights), 2)),
+            _LEVELS.get(match.group(3), match.group(3)))
+
+
+def _long(path: str) -> str:
+    """La misma ruta, escrita de la forma que Windows acepta aunque pase de 260 letras."""
+    path = os.path.abspath(path)
+    if path.startswith("\\\\?\\"):
+        return path
+    return "\\\\?\\UNC\\" + path[2:] if path.startswith("\\\\") else "\\\\?\\" + path
+
+
+def _reached(root: str) -> bool:
+    """Si la marca de ``root`` llegó a todo lo de dentro. Lo que lleva una propia no cuenta ni se entra en ello
+    (otra carpeta marcada, que tiene su repaso), ni un enlace a otra carpeta: su marca es la de donde apunta."""
+    if not os.path.isdir(root):
+        return True
+    advapi = _advapi()
+    wanted = _level(label(root))
+    buffer, needed = ctypes.create_string_buffer(1024), wintypes.DWORD()
+    seen: dict[bytes, bool | None] = {}     # cada marca distinta leída: vale, no vale, o es propia (None)
+    pending = [_long(root)]
+    while pending:
+        try:
+            with os.scandir(pending.pop()) as listing:
+                entries = list(listing)
+        except OSError:
+            return False
+        for entry in entries:
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue                # lo quitaron mientras se repasaba
+            link = bool(info.st_file_attributes & _REPARSE)
+            if link and info.st_reparse_tag in _LINKS:
+                continue
+            if not advapi.GetFileSecurityW(entry.path, _LABEL_INFORMATION, buffer, len(buffer), byref(needed)):
+                # Lo quitaron mientras, o es un enlace de otra clase que no se deja abrir. Lo demás no se sabe.
+                if ctypes.get_last_error() in _FILE_GONE or link:
+                    continue
+                return False
+            raw = buffer.raw[:needed.value]
+            if raw not in seen:
+                found = _label_text(buffer)
+                seen[raw] = False if found is None else None if _own(found) else _level(found) == wanted
+            if seen[raw] is False:
+                return False
+            if seen[raw] and info.st_file_attributes & _FOLDER:
+                pending.append(entry.path)
+    return True
 
 
 def label(path: str | os.PathLike) -> str | None:
     """La marca de ``path`` como texto (``S:AI(ML;ID;NWNRNX;;;ME)``), vacía si no lleva; None si no se pudo leer."""
     advapi = _advapi()
-    sacl, descriptor, text = ctypes.c_void_p(), ctypes.c_void_p(), wintypes.LPWSTR()
+    sacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p()
     if advapi.GetNamedSecurityInfoW(str(path), _SE_FILE_OBJECT, _LABEL_INFORMATION, None, None, None,
                                     byref(sacl), byref(descriptor)):
         return None
     try:
-        if not advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, _LABEL_INFORMATION,
-                                                                           byref(text), None):
-            return None
-        found = text.value or ""
-        _free(ctypes.cast(text, ctypes.c_void_p))
-        return found if "(ML;" in found else ""
+        return _label_text(descriptor)
     finally:
         _free(descriptor)
+
+
+def _label_text(descriptor) -> str | None:
+    text = wintypes.LPWSTR()
+    if not _advapi().ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, _LABEL_INFORMATION,
+                                                                          byref(text), None):
+        return None
+    found = text.value or ""
+    _free(ctypes.cast(text, ctypes.c_void_p))
+    return found if "(ML;" in found else ""
 
 
 _ACE = re.compile(r"\(ML;([A-Z]*);([A-Z]*);;;([^)]+)\)")
@@ -295,9 +437,14 @@ def _drop_barrier(path: str) -> int:
     kept = _BARRED.sub(lambda ace: ace.group(0) if "ID" in ace.group(0).split(";")[1] else "", found[0])
     if kept == found[0]:
         return 0
+    return _set_dacl_text(path, kept)
+
+
+def _set_dacl_text(path: str, text: str) -> int:
+    """Deja en ``path`` los permisos de ``text`` (como los da ``_dacl_text``)."""
     advapi = _advapi()
     descriptor = ctypes.c_void_p()
-    if not advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW(kept, 1, byref(descriptor), None):
+    if not advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW(text, 1, byref(descriptor), None):
         return ctypes.get_last_error() or 87
     try:
         present, dacl, defaulted = wintypes.BOOL(), ctypes.c_void_p(), wintypes.BOOL()
