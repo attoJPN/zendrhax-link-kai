@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import io
 import json
 import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -22,6 +25,7 @@ from musewin.approvals import ActivityLog, Approver, Decision
 from musewin.executor_win import COMMAND_SPECS, WindowsExecutor
 from musewin.permissions import Permissions
 from musewin.service_win import WindowsService
+from musewin import notices, service_win, watches
 
 OPEN = {"command": "system.run", "params": {"command": "Start-Process notepad"}}
 TYPE = {"command": "screen.input", "params": {"window": "Bloc de notas", "steps": [
@@ -231,7 +235,7 @@ class ListAndSaveTest(unittest.TestCase):
         app = App([{"name": "Mañana", "steps": [OPEN]}, {"name": "Rota", "steps": [{"command": "system.admin"}]},
                    {"name": 7, "steps": [OPEN]}, "basura"])
         listed = step_routines.listing(app.desk)
-        self.assertEqual(listed["payload"]["routines"], [{"name": "Mañana", "steps": [OPEN]}])     # la que no vale no se ofrece
+        self.assertEqual(listed["payload"]["routines"], [{"name": "Mañana", "alone": False, "steps": [OPEN]}])     # la que no vale no se ofrece
         self.assertIn("no step routines yet", step_routines.listing(App().desk)["payload"]["note"])
 
     def test_a_proposal_goes_to_the_owner_and_nowhere_else(self) -> None:
@@ -391,6 +395,185 @@ class ServiceTest(unittest.TestCase):
         self.assertIn("Notas · 2 steps", written)
         self.assertNotIn("secreto-que-no-se-anota", written)
         self.assertNotIn("Start-Process", written)
+
+
+class AloneTest(ServiceTest):
+    """Una rutina que el PC lanza solo, por un aviso de muse-watch: solo las que el dueño marcó, y sin saltarse nada."""
+
+    def mark(self, alone: bool = True) -> None:
+        self.app.routines[0]["alone"] = alone
+
+    def test_one_the_owner_did_not_mark_never_runs_by_itself(self) -> None:
+        self.assertTrue(self.perms.set("system.run", "allow"))
+        for flag in (None, False, "yes", 1):            # solo un true de verdad vale
+            if flag is not None:
+                self.app.routines[0]["alone"] = flag
+            how = self.service.run_alone("Mañana")
+            self.assertEqual((how["ran"], how["why"]), (False, "not_allowed"), flag)
+        self.assertEqual(self.ran, [])
+        self.assertIn("has not marked", how["error"])
+        self.assertEqual({(line["command"], line["ok"]) for line in self.lines()}, {("routine.run", False)})
+        # Y Muse la sigue pudiendo lanzar él, como siempre.
+        self.assertTrue(self.service.run_command("routine.run", {"name": "Mañana"})["payload"]["completed"])
+
+    def test_a_marked_one_runs_and_what_it_returned_is_kept_for_muse(self) -> None:
+        self.assertTrue(self.perms.set("system.run", "allow"))
+        self.mark()
+        how = self.service.run_alone("  mañana ")
+        self.assertEqual(how, {"ran": True, "completed": True, "of": 2})
+        self.assertEqual(self.ran, ["Start-Process notepad", "echo dos"])
+        noted = [line for line in self.lines() if line["command"] == "routine.run"]
+        self.assertEqual((noted[0]["summary"], noted[0]["ok"]), ("mañana · alone", True))      # como la pidió el encargo
+        # Muse pide lo que devolvió, sin que corra otra vez.
+        kept = self.service.run_command("routine.run", {"name": "Mañana", "last": True})
+        self.assertEqual(kept["payload"]["steps"][-1]["result"], {"stdout": "hecho"})
+        self.assertEqual(len(self.ran), 2)
+        self.assertFalse(self.service.run_command("routine.run", {"name": "Otra", "last": True})["ok"])
+        with mock.patch.object(step_routines, "KEEP_ALONE_S", 0.0):
+            self.assertIn("has not run that routine by itself", self.service.run_command(
+                "routine.run", {"name": "Mañana", "last": True})["error"])
+        self.assertEqual(len(self.ran), 2)
+
+    def test_alone_gives_no_permission_either(self) -> None:
+        self.mark()
+        how = self.service.run_alone("Mañana")          # «Ejecutar comandos» en preguntar, y nadie dice que sí
+        self.assertEqual((how["ran"], how["completed"], how["at"]), (True, False, 1))
+        self.assertEqual((self.asked, self.ran), (["system.run"], []))
+        self.assertTrue(self.perms.set("system.run", "deny"))
+        self.assertEqual(self.service.run_alone("Mañana")["at"], 1)
+        self.assertEqual(self.ran, [])
+
+    def test_the_switch_the_pause_and_the_hourly_cap_hold(self) -> None:
+        self.assertTrue(self.perms.set("system.run", "allow"))
+        self.mark()
+        self.assertTrue(self.perms.set("routine.run", "deny"))
+        self.assertEqual(self.service.run_alone("Mañana")["why"], "off")
+        self.assertTrue(self.perms.set("routine.run", "allow"))
+        self.brake.set(True)
+        self.assertEqual(self.service.run_alone("Mañana")["ran"], False)
+        self.brake.set(False)
+        self.assertEqual((self.ran, self.app.got), ([], []))        # a la app ni se le preguntó
+        for _ in range(step_routines.MAX_ALONE_PER_HOUR):
+            self.assertTrue(self.service.run_alone("Mañana")["completed"])
+        self.assertEqual(self.service.run_alone("Mañana")["why"], "limit")
+        self.assertEqual(len(self.ran), 2 * step_routines.MAX_ALONE_PER_HOUR)
+
+    def test_one_routine_at_a_time_alone_too(self) -> None:
+        self.mark()
+        self.assertTrue(self.service._routine_lock.acquire(blocking=False))
+        try:
+            self.assertEqual(self.service.run_alone("Mañana")["why"], "busy")
+        finally:
+            self.service._routine_lock.release()
+
+    def test_muse_sees_which_ones_may_run_alone(self) -> None:
+        self.app.routines.append({"name": "Tarde", "alone": True, "steps": [OPEN]})
+        listed = self.service.run_command("routine.list", {})["payload"]["routines"]
+        self.assertEqual([(one["name"], one["alone"]) for one in listed], [("Mañana", False), ("Tarde", True)])
+
+
+class WatchRoutineTest(unittest.TestCase):
+    """``muse-watch ... -Routine``: al ocurrir, el PC lanza la rutina una vez y se lo cuenta a Muse."""
+
+    class Session:
+        def __init__(self) -> None:
+            self.registered = asyncio.Event()
+            self.registered.set()
+            self.said: list[str] = []
+            self.broken = False
+
+        async def send_chat(self, text: str) -> dict:
+            if self.broken:
+                raise ConnectionError("no")
+            self.said.append(text)
+            return {}
+
+    def setUp(self) -> None:
+        from tests.test_engine import FakeProbes
+        self.folder = Path(tempfile.mkdtemp(prefix="zl-watchroutine-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.folder, ignore_errors=True))
+        self.probes = FakeProbes()
+        self.watcher = watches.Watcher(self.folder / "watches", self.probes, "MiPC")
+        self.service = WindowsService(identity=Identity("02:00:00:00:00:02"), executor=WindowsExecutor())
+        self.launched: list[str] = []
+        self.how = {"ran": True, "completed": True, "of": 8}
+        self.service.run_alone = lambda name: (self.launched.append(name), dict(self.how))[1]
+
+    def add(self, *args: str) -> str:
+        out = io.StringIO()
+        watches.command(list(args), out, self.folder / "watches", self.probes)
+        return out.getvalue()
+
+    def loop(self, until, seconds: float = 0.15) -> None:
+        async def main() -> None:
+            task = asyncio.ensure_future(service_win.watch_pc(
+                self.service, self.watcher, lambda: True, None, None, poll_s=0.01))
+            end = time.monotonic() + 10
+            while not until() and time.monotonic() < end:
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(seconds)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        asyncio.run(main())
+
+    def test_muse_asks_for_a_routine_with_the_watch(self) -> None:
+        said = self.add("in", "1m", "di qué llegó", "-Routine", "  Ordenar   descargas ")
+        saved = watches.load(self.folder / "watches")
+        self.assertEqual((saved[0]["routine"], saved[0]["note"]), ("Ordenar descargas", "di qué llegó"))
+        self.assertIn("runs the routine «Ordenar descargas» by itself", said)
+        self.assertIn("only if the owner has marked it", said)
+        self.assertEqual(self.watcher.listing()[0]["routine"], "Ordenar descargas")
+        self.add("in", "2m", "sin rutina")
+        self.assertEqual(self.watcher.listing()[1]["routine"], "")
+        for bad in (["in", "1m", "x", "-Routine"], ["in", "1m", "x", "-Routine", "  "],
+                    ["in", "1m", "x", "-Routine", "a" * 61]):
+            with self.assertRaises(watches.Problem):
+                self.add(*bad)
+        self.assertEqual(len(watches.load(self.folder / "watches")), 2)
+
+    def test_the_routine_runs_once_and_muse_is_told_how_it_went(self) -> None:
+        self.add("in", "1m", "di qué llegó", "-Routine", "Ordenar descargas")
+        self.add("in", "1m", "otro, sin rutina")
+        self.probes.clock += 60
+        session = self.Session()
+        self.service.live = session
+        self.loop(lambda: len(session.said) == 2)
+        self.assertEqual(self.launched, ["Ordenar descargas"])              # solo el encargo que la pidió
+        told = next(text for text in session.said if "Ordenar descargas" in text)
+        self.assertIn("ran your routine “Ordenar descargas” by itself: 8 steps, complete.", told)
+        self.assertIn("do not run it again", told)
+        self.assertIn("last true", told)
+        self.assertIn("Your note: di qué llegó.", told)
+        self.assertTrue(told.rstrip().endswith("]") and told.count("[") == 1)   # un solo bloque para Muse
+        self.assertEqual(self.watcher.listing(), [])
+
+    def test_a_notice_that_goes_out_late_does_not_run_it_again(self) -> None:
+        self.add("in", "1m", "x", "-Routine", "Ordenar descargas")
+        self.probes.clock += 60
+        session = self.Session()
+        session.broken = True
+        self.service.live = session
+        self.loop(lambda: self.launched, 0.2)
+        self.assertEqual((self.launched, session.said), (["Ordenar descargas"], []))
+        self.assertEqual(watches.load(self.folder / "watches")[0]["notice"]["routine"], self.how)   # apuntado en disco
+        session.broken = False
+        self.loop(lambda: session.said)
+        self.assertEqual((len(self.launched), len(session.said)), (1, 1))
+
+    def test_muse_is_told_when_it_did_not_run_or_stopped(self) -> None:
+        text = notices.compose("es", "MiPC", ["terminó la descarga"], ["Tú pediste este aviso (muse-watch w1)."])
+        no = notices.with_routine("es", text, "Ordenar [x]", {"ran": False, "why": "not_allowed", "error": "the owner has not marked it"})
+        self.assertIn("No lanzó la rutina «Ordenar (x)»: no está marcada para lanzarse sola.", no)
+        self.assertIn("solo lo hace el dueño", no)
+        stopped = notices.with_routine("en", notices.compose("en", "MiPC", ["x"], ["y"]), "Sort",
+                                       {"ran": True, "completed": False, "at": 3, "of": 8, "error": "nothing named ]x[ " + "z" * 900})
+        self.assertIn("stopped at step 3 of 8.", stopped)
+        self.assertEqual((stopped.count("["), stopped.count("]")), (1, 1))      # lo de fuera no cierra ni abre el bloque
+        self.assertLess(len(stopped), 900)
+        self.assertEqual(notices.with_routine("es", "un texto cualquiera", "x", {"ran": False}), "un texto cualquiera")
+        for why in ("off", "limit", "busy", "refused", "algo nuevo"):
+            for lang in ("es", "en"):
+                self.assertNotIn("{", notices.with_routine(lang, text, "x", {"ran": False, "why": why}))
 
 
 if __name__ == "__main__":

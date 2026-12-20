@@ -222,6 +222,19 @@ what is on screen.
   It is turned off as a whole under **Permissions → Run your step routines**
   (on by default). A routine lasts 4 minutes at most, and only one runs at a
   time.
+- **A routine that runs by itself (off by default).** Muse can leave a notice
+  ("when this download ends", "at 9") and ask that, when it fires, the PC run
+  one of your step routines with nobody asking at that moment; Muse then gets
+  a message saying how it went. It only works for routines you mark as
+  **"May run by itself"** when you edit one under **Routines**: Muse cannot
+  mark it, and if it is not marked the notice still goes out but nothing
+  runs. Be clear about it before marking one: the PC will move the mouse and
+  keyboard with nobody in front of the conversation, maybe while you work.
+  Each step still goes through your permissions and questions; moving the
+  mouse, pausing Muse or turning off "Run your step routines" stops it; and at
+  most 6 run by themselves in an hour. Under **Monitoring** you see which of
+  Muse's watches would run a routine and can remove it. If Muse proposes new
+  steps for a marked routine, the mark is removed.
 
 <p>
   <img src="media/screenshots/13-mascot-bubble.png" width="49%" alt="The mascot says Muse's message in a bubble with a time bar">

@@ -42,6 +42,9 @@ MAX_RUN_S = 240.0           # lo más que dura una rutina entera
 MAX_RESULT_CHARS = 80_000      # lo que devuelven todos los pasos juntos
 MAX_ACT_CHARS = 1_500          # ...y de eso, un paso que actúa (no es el último): lo que cuenta es lo que se lee
 READS = ("screen.read", "screen.windows", "system.run")
+MAX_ALONE_PER_HOUR = 6         # rutinas que el PC lanza solo, por un aviso de muse-watch, en una hora
+KEEP_ALONE_S = 3600.0          # lo que se guarda (en memoria) lo que devolvió una rutina lanzada sola
+NOT_ALONE = "not_allowed"      # por qué no se lanzó sola: el dueño no la marcó para eso
 APP_WAIT_S = 10.0           # lo que tarda la app en decir qué rutinas hay
 SAVE_WAIT_S = 120.0         # lo que tiene el dueño para leer una propuesta y contestar
 # Lo que puede ir en una rutina. Fuera queda lo que el dueño contesta siempre en persona (administrador,
@@ -78,7 +81,9 @@ SPECS = {
             "which: then look at the screen and go on by hand, do not just run it again. A routine gives no "
             "extra permission: each step is allowed, asked or refused exactly as if you had sent it alone."),
         "required": {"name": {"type": "string", "description": "The routine's name, as routine.list gives it."}},
-        "optional": {},
+        "optional": {"last": {"type": "boolean", "description": (
+            "true: runs nothing; gives you what the routine returned the last time this PC ran it by itself "
+            "for a muse-watch notice (kept for an hour, until the app closes).")}},
         # Muse corta a los 30 s si no se dice otra cosa.
         "timeout_ms": int(MAX_RUN_S + 45) * 1000,
     },
@@ -225,21 +230,25 @@ def listing(desk: Desk | None) -> dict:
     routines = []
     for one in saved:
         try:
-            routines.append({"name": one["name"], "steps": told(checked(one.get("steps")))})
+            routines.append({"name": one["name"], "alone": one.get("alone") is True,
+                             "steps": told(checked(one.get("steps")))})
         except Wrong:
             continue        # una que no vale no se ofrece: tampoco se lanzaría
     return ok({"routines": routines, "note": (
-        "Run one with routine.run and its name. Each step is still allowed, asked or refused as if you sent it alone."
+        "Run one with routine.run and its name. Each step is still allowed, asked or refused as if you sent it alone. "
+        "`alone` true: the owner lets this PC run it by itself when a muse-watch notice fires "
+        "(`muse-watch ... -Routine '<name>'`); only they can mark one, in the app."
         if routines else
         "The owner has no step routines yet. When they ask you to keep one, do the steps once and propose it "
         "with routine.save.")})
 
 
-def run(params: object, desk: Desk | None, run_step, clock=time.monotonic) -> tuple[dict, dict]:
+def run(params: object, desk: Desk | None, run_step, clock=time.monotonic, alone: bool = False) -> tuple[dict, dict]:
     """Lanza una rutina. Devuelve lo que recibe Muse y lo que se anota (``ok`` es si llegó al final).
 
     ``run_step(command, params, timeout_ms)`` es el camino de siempre de un comando de Muse: pregunta, anota y
-    nunca lanza.
+    nunca lanza. ``alone``: la lanza el PC por un aviso, sin Muse delante; solo corre si el dueño la marcó
+    para eso en la app (``alone`` en lo que la app contesta), y si no, el error empieza por ``NOT_ALONE``.
     """
     try:
         name = name_of(params)
@@ -254,6 +263,10 @@ def run(params: object, desk: Desk | None, run_step, clock=time.monotonic) -> tu
         refused = error((f"no step routine is called «{name}»" if not found else
                          f"the owner has {len(found)} step routines called «{name}»: ask them to rename one")
                         + f". The owner's step routines: {names}.")
+        return refused, refused
+    if alone and found[0].get("alone") is not True:
+        refused = error(f"{NOT_ALONE}: the owner has not marked «{found[0]['name']}» as a routine this PC may run "
+                        "by itself. Only they can, in the app, under Routines.")
         return refused, refused
     try:
         steps = checked(found[0].get("steps"))
@@ -386,4 +399,21 @@ def summary(name: str, params: object) -> str:
     steps = params.get("steps") if isinstance(params, dict) else None
     if name == SAVE:
         return f"{title} · {len(steps) if isinstance(steps, list) else 0} steps"
+    if isinstance(params, dict) and params.get("alone") is True:
+        return f"{title} · alone"
+    if isinstance(params, dict) and params.get("last") is True:
+        return f"{title} · last"
     return title
+
+
+def outcome(told: dict) -> dict:
+    """Cómo fue una rutina lanzada sola, en corto: lo que cabe en el aviso que sale al chat. Sin lo que leyó."""
+    if not (isinstance(told, dict) and told.get("ok")):
+        why = str(told.get("error", "")) if isinstance(told, dict) else ""
+        return {"ran": False, "why": NOT_ALONE if why.startswith(NOT_ALONE) else "refused",
+                "error": why.removeprefix(NOT_ALONE + ": ")}
+    payload = told.get("payload") or {}
+    if payload.get("completed"):
+        return {"ran": True, "completed": True, "of": payload.get("of", 0)}
+    return {"ran": True, "completed": False, "at": payload.get("stopped_at", 0), "of": payload.get("of", 0),
+            "error": str(payload.get("error", ""))}

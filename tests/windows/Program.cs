@@ -1222,6 +1222,31 @@ Check(routinesBack.Count == 2 && routinesBack[0] == morning && routinesBack[1] =
     Check(Routines.Save(stepMineNow) && Routines.Load()[1] is { Strange: false, Steps: "" } && Routines.Offered().Single().Id == "mia",
         "el dueño puede quitarle los pasos");
 
+    // «Puede lanzarse sola»: solo lo marca el dueño, va en la huella y unos pasos nuevos no lo heredan.
+    var stepAlone = Routines.Load();
+    Check(stepAlone[0] is { Id: "mia", Alone: false, RunsAlone: false } && !stepDisk.Contains("alone"), "de fábrica, ninguna rutina puede lanzarse sola");
+    stepAlone[0] = stepAlone[0] with { Alone = true };
+    stepAlone[1] = stepAlone[1] with { Alone = true };          // sin pasos: no hay nada que lanzar
+    Check(Routines.Save(stepAlone) && Routines.Load() is [{ Alone: true, RunsAlone: true, Strange: false }, { Alone: false, RunsAlone: false, Strange: false }]
+        && stepDisk.Split("\"alone\":true").Length == 2,
+        "el dueño marca una de pasos para lanzarse sola; en una sin pasos la marca no se queda");
+    Check(Routines.Print(stepAlone[0]) != Routines.Print(stepAlone[0] with { Alone = false }), "la marca entra en la huella");
+    var stepWithMark = stepDisk;
+    stepDisk = stepWithMark.Replace(",\"alone\":true", "");
+    Check(stepDisk != stepWithMark && Routines.Load()[0] is { Strange: true, Alone: false }, "quitarla por fuera también se nota");
+    stepDisk = stepWithMark;
+    Check(Routines.Keep("Resumen", """[{"command":"screen.windows"},{"command":"screen.windows"}]""", "t") is null
+        && Routines.Load()[0] is { Alone: false, Strange: false, Steps.Length: > 0 } && !stepDisk.Contains("alone"),
+        "unos pasos nuevos que Muse propone no heredan el «puede lanzarse sola»");
+    var stepUnmarked = stepDisk;
+    stepDisk = stepUnmarked.Replace(""","steps":[""", ""","alone":true,"steps":[""");
+    Check(stepDisk != stepUnmarked && Routines.Load()[0] is { Strange: true } && Routines.Offered().Count == 0,
+        "marcarla por fuera en el archivo la vuelve extraña: no se ofrece ni se lanza");
+    stepDisk = stepUnmarked;
+    var stepAgain = Routines.Load();
+    stepAgain[0] = stepAgain[0] with { Alone = true };
+    Check(Routines.Save(stepAgain) && Routines.Offered().Single().RunsAlone, "(marcada otra vez)");
+
     // Lo que el motor y la app se dicen.
     var stepWire = new List<string>();
     var stepAsking = new EngineClient(new()) { Wire = line => { stepWire.Add(line); return true; } };
@@ -1241,10 +1266,15 @@ Check(routinesBack.Count == 2 && routinesBack[0] == morning && routinesBack[1] =
         var stepFirst = stepSentList.RootElement.GetProperty("routines")[0];
         Check(stepSentList.RootElement.GetProperty("op").GetString() == "routines" && stepSentList.RootElement.GetProperty("id").GetInt32() == 7
             && stepFirst.GetProperty("name").GetString() == "Resumen" && stepFirst.GetProperty("steps")[0].GetProperty("command").GetString() == "screen.windows"
-            && stepFirst.EnumerateObject().Count() == 2,
-            "al motor le va el nombre y los pasos de cada una, nada más");
+            && stepFirst.GetProperty("alone").ValueKind == JsonValueKind.True && stepFirst.EnumerateObject().Count() == 3,
+            "al motor le va el nombre, los pasos y si puede lanzarse sola, nada más");
     }
     Check(stepWire[1] == """{"op":"routine_answer","id":8,"saved":false,"why":"declined"}""", "y lo que el dueño contestó a la propuesta");
+    stepAsking.Handle("""{"event":"watches","watches":[{"id":"w1","kind":"file","target":"C:/x","note":"mira","repeat":false,"routine":"Resumen"},{"id":"w2","kind":"file","target":"C:/y","note":"otra","repeat":false,"routine":""}]}""");
+    Check(stepAsking.Watches is [{ Routine: "Resumen" } stepWatched, { Routine: "" } stepLoose]
+        && stepWatched.NoteText.Contains("mira") && stepWatched.NoteText.Contains("lanzará sola tu rutina «Resumen»")
+        && !stepLoose.NoteText.Contains("rutina"),
+        "en Vigilancia se ve qué encargo de Muse lanzaría una rutina, y cuál");
 
     Routines.Sealing = false;
     (Routines.SealReader, Routines.SealWriter, Routines.SealedBefore) = (() => null, _ => true, () => false);

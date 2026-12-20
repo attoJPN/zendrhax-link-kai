@@ -217,6 +217,19 @@ lo que quedó más arriba o más abajo de lo que se ve.
   sale como extraña y Muse ya no puede lanzarla hasta que la revises. Se
   apaga entero en **Permisos → Lanzar tus rutinas de pasos** (viene
   encendido). Una rutina dura como mucho 4 minutos, y solo corre una a la vez.
+- **Una rutina que se lanza sola (apagado de fábrica).** Muse puede dejar un
+  aviso («cuando acabe esta descarga», «a las 9») y pedir que, al saltar, el
+  PC lance una de tus rutinas de pasos sin que nadie se lo pida en ese
+  momento; después Muse recibe un mensaje con cómo fue. Solo vale para las
+  rutinas que tú marques como **«Puede lanzarse sola»** al cambiarla en
+  **Rutinas**: Muse no puede marcarla, y si no lo está el aviso sale igual
+  pero no se lanza nada. Tenlo claro antes de marcar una: el PC moverá el
+  ratón y el teclado sin nadie delante de la conversación, quizá mientras
+  trabajas. Cada paso sigue pasando por tus permisos y tus preguntas; mover
+  el ratón, pausar a Muse o apagar «Lanzar tus rutinas de pasos» la paran;
+  y como mucho se lanzan 6 solas en una hora. En **Vigilancia** ves qué encargo
+  de Muse lanzaría una rutina y puedes quitarlo. Si Muse te propone pasos
+  nuevos para una rutina marcada, la marca se quita.
 
 <p>
   <img src="media/capturas/13-mascota-globo.png" width="49%" alt="La mascota dice el mensaje de Muse en un globo con barra de tiempo">

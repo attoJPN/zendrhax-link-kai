@@ -46,6 +46,17 @@ public sealed partial class RoutinesView : UserControl
                     Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
                 });
             }
+            if (routine.RunsAlone)
+            {
+                // Se dice en la tarjeta: es la única rutina que el PC puede hacer sin que nadie se lo pida en ese momento.
+                text.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("Puede lanzarse sola: si Muse deja un aviso con esta rutina, el PC hace sus pasos cuando salte, sin esperar a que nadie se lo pida."),
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4),
+                    Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"],
+                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                });
+            }
             text.Children.Add(new TextBlock
             {
                 Text = routine.Timed ? Loc.T("Cada día a las {0}", routine.At) : Loc.T("Solo cuando la mandes tú"),
@@ -129,8 +140,20 @@ public sealed partial class RoutinesView : UserControl
         // Los pasos no se escriben a mano: los propone Muse y el dueño los acepta. Aquí solo se pueden quitar.
         var drop = new CheckBox { Content = Loc.T("Quitar sus pasos (queda como una rutina de texto)"),
             Visibility = old is { Steps.Length: > 0 } ? Visibility.Visible : Visibility.Collapsed };
+        // Lanzarse sola: apagado de fábrica, y solo lo enciende el dueño aquí. Sin pasos no hay nada que lanzar.
+        var hasSteps = old is { Steps.Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        var alone = new CheckBox { Content = Loc.T("Puede lanzarse sola cuando salte un aviso de Muse"), IsChecked = old?.RunsAlone == true,
+            Visibility = hasSteps };
+        var aloneNote = new TextBlock
+        {
+            Text = Loc.T("Muse puede dejar un aviso (cuando acabe una descarga, a una hora…) que lance esta rutina: el PC hará sus pasos sin nadie delante, puede que mientras trabajas. Cada paso sigue pasando por tus permisos, y mover el ratón o pausar a Muse la para. Como mucho 6 a la hora."),
+            TextWrapping = TextWrapping.Wrap, Opacity = .72, Margin = new Thickness(28, -8, 0, 0), Visibility = hasSteps,
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+        };
+        drop.Checked += (_, _) => { alone.IsChecked = false; alone.IsEnabled = false; };
+        drop.Unchecked += (_, _) => alone.IsEnabled = true;
         var panel = new StackPanel { Spacing = 12, MinWidth = 380 };
-        foreach (var part in new UIElement[] { name, text, at, drop, problem }) panel.Children.Add(part);
+        foreach (var part in new UIElement[] { name, text, at, drop, alone, aloneNote, problem }) panel.Children.Add(part);
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
@@ -160,7 +183,7 @@ public sealed partial class RoutinesView : UserControl
             // Con otra hora, hoy vuelve a contar; con la misma, no se repite.
             old is not null && old.At == (Routines.Hour(at.Text) ?? "") ? old.LastRun : "",
             old is not null && old.At == (Routines.Hour(at.Text) ?? "") ? old.State : "")
-            { Steps = drop.IsChecked == true ? "" : old?.Steps ?? "" };
+            { Steps = drop.IsChecked == true ? "" : old?.Steps ?? "", Alone = drop.IsChecked != true && alone.IsChecked == true && old is { Steps.Length: > 0 } };
         var index = all.FindIndex(other => other.Id == saved.Id);
         if (index >= 0) all[index] = saved; else all.Add(saved);
         if (!Routines.Save(all)) Tell(Loc.T("No se pudo guardar el cambio."));

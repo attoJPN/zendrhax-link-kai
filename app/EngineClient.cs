@@ -592,6 +592,9 @@ public sealed class Watch
     public string Note { get; init; } = "";
     public bool Repeat { get; init; }
 
+    /// <summary>La rutina de pasos que Muse pidió lanzar cuando salte; vacío si el aviso solo le escribe.</summary>
+    public string Routine { get; init; } = "";
+
     private DateTimeOffset DueTime => DateTimeOffset.FromUnixTimeMilliseconds((long)(Due * 1000));
 
     /// <summary>Cuándo avisará, sin nombres técnicos.</summary>
@@ -617,7 +620,8 @@ public sealed class Watch
         }
     }
 
-    public string NoteText => Loc.T("Nota de Muse: {0}", Note);
+    public string NoteText => Routine.Length == 0 ? Loc.T("Nota de Muse: {0}", Note)
+        : Loc.T("Nota de Muse: {0}", Note) + "\n" + Loc.T("Al saltar, el PC lanzará sola tu rutina «{0}», si la tienes marcada para eso en Rutinas.", Routine);
 }
 
 /// <summary>
@@ -1004,14 +1008,14 @@ public sealed class EngineClient
     /// como llegaron. Quien decide es el dueño; se contesta con <see cref="AnswerRoutine"/>.</summary>
     public event Action<int, string, string>? RoutineProposed;
 
-    /// <summary>Las rutinas de pasos del dueño, para el motor: solo el nombre y los pasos.</summary>
+    /// <summary>Las rutinas de pasos del dueño, para el motor: el nombre, los pasos y si puede lanzarse sola.</summary>
     public void SendRoutines(int id, IEnumerable<Routine> routines) => Send(new
     {
         op = "routines", id,
         routines = routines.Select(routine =>
         {
             using var read = JsonDocument.Parse(routine.Steps);
-            return new { name = routine.Name, steps = read.RootElement.Clone() };
+            return new { name = routine.Name, alone = routine.RunsAlone, steps = read.RootElement.Clone() };
         }).ToList(),
     });
 
@@ -1739,6 +1743,7 @@ public sealed class EngineClient
                                 Due = Number(watch, "due"),
                                 Note = ActivityEntry.Text(watch, "note"),
                                 Repeat = Flag(watch, "repeat"),
+                                Routine = ActivityEntry.Text(watch, "routine"),
                             });
                         }
                     }

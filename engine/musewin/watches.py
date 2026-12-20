@@ -44,6 +44,7 @@ Fact = notices.Fact
 
 MAX_WATCHES = 20
 MAX_NOTE_CHARS = 500
+MAX_ROUTINE_CHARS = 60      # el nombre de la rutina que un encargo lanza al ocurrir (``-Routine``)
 MAX_PER_HOUR = 20           # avisos que salen hacia Muse en una hora
 POLL_S = 2.0
 SETTLE_S = 3.0              # un archivo que se está escribiendo: se espera a que deje de cambiar
@@ -84,6 +85,9 @@ When it happens you get a chat message from this PC with your note, so write
 in the note what you will want to do then. It tells you once; add -Repeat to
 keep watching (at HH:mm then means every day; not for in, session, process,
 window).
+Add -Routine '<name>' and, when it happens, this PC first runs that step
+routine of the owner by itself, then messages you with how it went. Only a
+routine the owner marked to run by itself (routine.list: `alone` true).
 The owner sees these in the app and can remove any. They survive a restart.
 """
 
@@ -136,7 +140,7 @@ def public(watch: dict) -> dict:
     """Lo que la app enseña de un encargo."""
     return {"id": watch["id"], "kind": watch.get("kind", ""), "target": str(watch.get("target", "")),
             "amount": watch.get("amount"), "due": watch.get("due"), "note": watch.get("note", ""),
-            "repeat": bool(watch.get("repeat"))}
+            "repeat": bool(watch.get("repeat")), "routine": str(watch.get("routine") or "")}
 
 
 # ---------------------------------------------------------------- lo que se mira en el PC
@@ -462,6 +466,14 @@ class Watcher:
         """No se puede avisar ahora (la pausa, o el dueño lo apagó): tampoco se mira nada."""
         self.probes.keep_windows(set())
 
+    def ran(self, watch: dict, how: dict) -> None:
+        """La rutina del encargo ya se lanzó (o no se pudo): se apunta, para no lanzarla otra vez si el aviso tarda en salir."""
+        current = _read(self.directory / f"{watch['id']}.json")
+        if current is not None and current.get("notice"):
+            current["notice"]["routine"] = how
+            with contextlib.suppress(OSError):
+                _write(self.directory, current)
+
     def sent(self, watch: dict) -> None:
         """El aviso salió: un encargo de una vez se acaba; uno que se repite, sigue."""
         if not watch.get("repeat"):
@@ -493,7 +505,8 @@ def _describe(watch: dict) -> str:
         "back": lambda: f"when the owner is back after {amount} minutes away",
         "away": lambda: f"when nobody has used the PC for {amount} minutes",
     }[kind]()
-    return f"{watch['id']}  {what}{', every time' if watch.get('repeat') else ''}  - {watch.get('note', '')}"
+    runs = f", and then this PC runs the routine «{watch['routine']}» by itself" if watch.get("routine") else ""
+    return f"{watch['id']}  {what}{', every time' if watch.get('repeat') else ''}{runs}  - {watch.get('note', '')}"
 
 
 def _number(text: str, name: str, low: float, high: float) -> float:
@@ -592,6 +605,15 @@ def command(args: list[str], out, directory: Path, probes: Probes, allowed: bool
     repeat = any(arg.lower() == "-repeat" for arg in args)
     everything = any(arg.lower() == "-all" for arg in args)
     args = [arg for arg in args if arg.lower() not in ("-repeat", "-all")]
+    routine = ""
+    for at, arg in enumerate(args):
+        if arg.lower() == "-routine":
+            routine = " ".join(args[at + 1].split()) if at + 1 < len(args) else ""
+            if not routine or len(routine) > MAX_ROUTINE_CHARS or not routine.isprintable():
+                raise Problem("-Routine takes the name of one of the owner's step routines, in quotes "
+                              "(routine.list shows them)")
+            args = args[:at] + args[at + 2:]
+            break
     verb = args[0].lower() if args else "help"
     if verb in ("help", "-h", "--help", "/?"):
         out.write(USAGE)
@@ -623,10 +645,14 @@ def command(args: list[str], out, directory: Path, probes: Probes, allowed: bool
         if sum(watch.get("kind") == "window" for watch in watches) >= MAX_WINDOWS:
             raise Problem(f"there are already {MAX_WINDOWS} windows being watched; cancel one first")
     watch = build(verb, args[1:], repeat, probes)
+    if routine:
+        watch["routine"] = routine
     taken = {item["id"] for item in watches}
     watch["id"] = next(f"w{number}" for number in range(1, 10000) if f"w{number}" not in taken)
     _write(directory, watch, new=True)
     out.write(f"Watching: {_describe(watch)}\nYou will get a chat message from this PC when it happens.\n"
+              + ("The routine runs only if the owner has marked it to run by itself (routine.list: `alone` true); "
+                 "if not, the message says so and nothing runs.\n" if routine else "")
               + ("Leave that window in view: a browser that is minimized or completely covered stops updating, and "
                  "the message waits until it can be seen again.\n" if verb == "window" else ""))
     return 0

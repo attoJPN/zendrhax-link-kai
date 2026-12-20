@@ -42,6 +42,7 @@ is not a sandbox around Muse, except where "isolated mode" says so below.
 | Token and pairing keys encrypted | Windows (DPAPI), for your account. | A program running as you can ask Windows to decrypt them. |
 | The seal on settings and routines | The app notices a change made outside it and asks you. | A program running as you can forge the seal. |
 | Step routines (on by default) | The app. Muse can run one you saved and propose a new one; only you save it, after the app shows you every step. Each step goes through the same permission, question, pause and brakes as a command sent on its own. | It grants nothing, but it also checks nothing new: a step you allow without asking runs without asking inside a routine too. What a step's command really does is as visible as any command: its text. |
+| A routine that runs by itself (off by default, per routine) | The app. A notice Muse left (`muse-watch … -Routine`) runs a step routine when it fires, only if you marked that routine "May run by itself"; the mark is inside the seal and Muse cannot set it. At most 6 an hour, one at a time, never while paused, and each step is still allowed, asked or refused as always. | Muse chooses *when*: it can leave a notice that fires soon, or often (up to the hourly cap). The PC then acts with nobody watching the conversation, possibly while you use it; a screen step stops if you move the mouse, a command step does not. Mark only routines whose steps are harmless at any moment. |
 | Signed updates | The app checks an ECDSA signature made with the author's key before installing an update. | The first download: the installer has no Windows (Authenticode) signature, so SmartScreen warns. `installer/verify.ps1` checks the same signature by hand. |
 | Secrets hidden in the Activity history | A text filter. | A secret in a shape it does not recognize. |
 | The green border while Muse uses the screen | The app's own screen tools. | A script Muse starts with a command could use the screen without it. |
@@ -203,8 +204,10 @@ simulated engine. Not with a real call.
   proposed a routine of 8 screen steps, the owner saved it and it ran in full
   in 8 seconds. Not tested with commands inside, with permission questions in
   the middle, nor Muse going on by hand after a step fails. Returning every
-  reading and scrolling until a text shows up were tested only with
-  stand-ins, not with a real Muse or a real list. The rest was
+  reading was seen once with a real Muse (four readings came back whole);
+  scrolling until a text shows up, and a routine run by itself from a notice,
+  were tested only with stand-ins, not with a real Muse, a real list or a
+  real notice. The rest was
   tested with a stand-in for Muse and for the screen, and the proposal window
   in a copy of the app with a simulated engine.
 - Pairing on a clean PC and with Bluetooth adapters other than the author's.
@@ -250,6 +253,7 @@ una caja cerrada alrededor de Muse, salvo donde lo dice el «modo aislado».
 | Token y claves de vinculación cifrados | Windows (DPAPI), para tu cuenta. | Un programa que corra como tú puede pedirle a Windows que los descifre. |
 | El sello de los ajustes y las rutinas | La app nota un cambio hecho por fuera y te pregunta. | Un programa que corra como tú puede falsificar el sello. |
 | Rutinas de pasos (encendido de fábrica) | La app. Muse puede lanzar una que guardaste y proponer una nueva; solo la guardas tú, después de que la app te enseñe cada paso. Cada paso pasa por el mismo permiso, pregunta, pausa y frenos que un comando suelto. | No da nada, pero tampoco comprueba nada nuevo: un paso que permites sin preguntar corre sin preguntar también dentro de una rutina. Lo que hace de verdad el comando de un paso se ve igual que en cualquier comando: por su texto. |
+| Una rutina que se lanza sola (apagado de fábrica, por rutina) | La app. Un aviso que dejó Muse (`muse-watch … -Routine`) lanza una rutina de pasos al saltar, solo si marcaste esa rutina como «Puede lanzarse sola»; la marca va dentro del sello y Muse no puede ponerla. Como mucho 6 a la hora, una a la vez, nunca en pausa, y cada paso se permite, se pregunta o se niega como siempre. | El *cuándo* lo elige Muse: puede dejar un aviso que salte pronto, o a menudo (hasta el tope por hora). El PC actúa entonces sin nadie mirando la conversación, quizá mientras lo usas; un paso de pantalla se para si mueves el ratón, un paso de comando no. Marca solo rutinas cuyos pasos no hagan daño en ningún momento. |
 | Actualizaciones firmadas | La app comprueba una firma ECDSA hecha con la clave del autor antes de instalar una actualización. | La primera descarga: el instalador no lleva firma de Windows (Authenticode), así que SmartScreen avisa. `installer/verify.ps1` comprueba la misma firma a mano. |
 | Secretos ocultos en el historial de Actividad | Un filtro de texto. | Un secreto con una forma que no reconoce. |
 | El borde verde mientras Muse usa la pantalla | Las herramientas de pantalla de la app. | Un script que Muse lance con un comando podría usar la pantalla sin él. |
@@ -416,8 +420,10 @@ simulado. No con una llamada real.
   del autor: Muse propuso una rutina de 8 pasos de pantalla, el dueño la
   guardó y corrió entera en 8 segundos. No se ha probado con comandos dentro,
   con preguntas de permiso en medio, ni que Muse siga a mano cuando un paso
-  falla. Que vuelvan todas las lecturas y desplazar hasta que aparezca un
-  texto se probaron solo con dobles, no con un Muse ni una lista de verdad. El resto se probó con un doble de Muse y de la pantalla, y la ventana
+  falla. Que vuelvan todas las lecturas se vio una vez con un Muse de verdad
+  (cuatro lecturas, enteras); desplazar hasta que aparezca un texto, y una
+  rutina lanzada sola por un aviso, se probaron solo con dobles, no con un
+  Muse, una lista ni un aviso de verdad. El resto se probó con un doble de Muse y de la pantalla, y la ventana
   de la propuesta en una copia de la app con un motor simulado.
 - La vinculación en un PC limpio y con adaptadores Bluetooth distintos del del
   autor.

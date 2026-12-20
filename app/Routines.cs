@@ -18,6 +18,13 @@ public sealed record Routine(string Id, string Name, string Text, string At = ""
     /// escritos tal como se guardan; vacío en las que solo son un texto.</summary>
     public string Steps { get; init; } = "";
 
+    /// <summary>El dueño deja que el PC la lance solo cuando salte un aviso de Muse (muse-watch con -Routine),
+    /// sin nadie delante de la conversación. Solo él lo marca, en la página Rutinas; solo cuenta si tiene pasos.</summary>
+    public bool Alone { get; init; }
+
+    /// <summary>Si de verdad puede lanzarse sola: marcada y con pasos.</summary>
+    public bool RunsAlone => Alone && Steps.Length > 0;
+
     /// <summary>No es como el dueño la guardó desde la app: apareció o cambió por fuera. No se manda hasta que
     /// él la revise. No se guarda en el archivo: se deduce del sello al leer.</summary>
     public bool Strange { get; init; }
@@ -142,8 +149,10 @@ public static class Routines
                     // Unos pasos que no valgan no se quedan: y como el sello los llevaba, la rutina sale como extraña.
                     var steps = one.TryGetProperty("steps", out var listed) && listed.ValueKind == JsonValueKind.Array
                         ? RoutineSteps.Canon(listed.GetRawText()) ?? "" : "";
+                    // Solo un «true» de verdad, y solo con pasos: sin ellos no hay nada que lanzar.
+                    var alone = steps.Length > 0 && one.TryGetProperty("alone", out var marked) && marked.ValueKind == JsonValueKind.True;
                     found.Add(new Routine(id, name.Trim(), text, Hour(at) ?? "", Read("last_run"),
-                        state is Routine.Pending or Routine.Sent or Routine.Failed ? state : "") { Steps = steps });
+                        state is Routine.Pending or Routine.Sent or Routine.Failed ? state : "") { Steps = steps, Alone = alone });
                 }
             }
         }
@@ -164,6 +173,7 @@ public static class Routines
         {
             using var read = JsonDocument.Parse(steps);
             one["steps"] = read.RootElement.Clone();
+            if (routine.Alone) one["alone"] = true;
         }
         return one;
     }));
@@ -258,8 +268,10 @@ public static class Routines
     {
         var plain = Convert.ToHexString(SHA256.HashData(
             Encoding.UTF8.GetBytes(string.Join("\n", routine.Id, routine.Name, routine.At, routine.Text))));
-        return routine.Steps.Length == 0 ? plain
-            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("steps\n" + plain + "\n" + routine.Steps)));
+        if (routine.Steps.Length == 0) return plain;
+        // Que pueda lanzarse sola entra en la huella: marcarla por fuera la deja como extraña, y no se ofrece.
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            (routine.Alone ? "alone\n" : "") + "steps\n" + plain + "\n" + routine.Steps)));
     }
 
     /// <summary>Las rutinas de pasos que Muse puede ver y lanzar: las del dueño, selladas. Sin el primer sello, ninguna.</summary>
@@ -288,7 +300,8 @@ public static class Routines
         if (same.Count > 1 || same.Any(routine => routine.Strange)) return "invalid";    // no se sabe cuál, o no es del dueño
         if (same.Count == 1)
         {
-            all[all.IndexOf(same[0])] = same[0] with { Steps = canon };
+            // Unos pasos nuevos no heredan el «puede lanzarse sola»: el dueño lo marcó para los de antes.
+            all[all.IndexOf(same[0])] = same[0] with { Steps = canon, Alone = false };
         }
         else if (all.Count >= Most)
         {

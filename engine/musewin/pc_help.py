@@ -201,6 +201,9 @@ back to back. You send one call and get one answer, instead of thinking between 
   shortened; read that window again (screen.read with `find`) for the rest.
   It stops at the first step that fails and tells you which: read the window and go on by hand
   from there. Steps already done are not undone, so do not just run it again.
+- A routine with `alone` true can also be run by this PC itself when a muse-watch notice fires
+  (`device.help` topic watch): then `routine.run` with `name` and `last` true gives you what it
+  returned, without running it again.
 - `routine.save` with `name` and `steps`: proposes one. You cannot save a routine: a window on
   the PC shows the owner every step, and only they keep it. Propose one when the owner asks you
   to remember how to do something, after doing it once so you know the steps work.
@@ -427,6 +430,13 @@ Having this PC message you later, in the chat: `muse-watch`, inside `system.run`
   or completely covered by another, it waits until it can be seen.
 - `muse-watch file <path> '<note>'`, `muse-watch battery 20 '<note>'`, `muse-watch back '<note>'`
   (the owner returned to the PC). `muse-watch list` and `muse-watch cancel <id>` manage them.
+- Add `-Routine '<name>'` to any of them and, when it happens, this PC first runs that step routine of
+  the owner by itself, with nobody thinking, and then messages you with how it went: for example
+  `muse-watch file C:\\Users\\me\\Downloads 'say what arrived' -Routine 'Sort downloads'`. It only runs a
+  routine the owner marked to run by itself (`routine.list` shows `alone` true); only they can mark one,
+  in the app, so ask them rather than trying. Otherwise the message says nothing ran. What the routine
+  read is not in the chat message: get it with `routine.run` and `last` true. Each step is still allowed,
+  asked or refused as always, and a screen step stops if the owner is using the mouse; at most 6 an hour.
 Put in the note what you will do then. `muse-watch help` shows the rest. Separately, the PC
 watches some things by itself (disk space, crashes, downloads, pending restart) and tells
 you, if the owner turned that on. These messages only tell you; what to do is still decided

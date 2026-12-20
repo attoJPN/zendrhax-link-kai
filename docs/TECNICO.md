@@ -1275,11 +1275,35 @@ encendido).
   corrigió sola. Un lanzamiento un segundo después de pulsar «Guardar» se
   paró en el paso 1 porque el ratón del dueño aún se movía (`stopped by the
   owner`); el siguiente corrió entero.
+- **Lanzarse sola** (`WindowsService.run_alone`, `Routine.Alone`). Un encargo
+  de `muse-watch` puede llevar `-Routine '<nombre>'` (se guarda en el encargo
+  como `routine`). Cuando ocurre, `watch_pc` llama una vez a `run_alone`
+  antes de mandar el aviso, y apunta cómo fue en el propio encargo
+  (`notice.routine`, `Watcher.ran`): si el aviso no sale a la primera, la
+  rutina no se repite. `run_alone` pide las rutinas a la app y solo corre la
+  que llega con `alone: true`; la marca la pone el dueño en el cuadro de
+  cambiar la rutina, entra en la huella (`Routines.Print`: marcarla o
+  desmarcarla por fuera la vuelve extraña) y `Routines.Keep` la quita cuando
+  se aceptan pasos nuevos. Antes de correr mira la pausa, el interruptor
+  `routine.run`, el tope (`MAX_ALONE_PER_HOUR`, 6 completadas o paradas por
+  hora) y que no haya otra en marcha; después cada paso pasa por
+  `_run_command` como siempre, así que una pregunta de permiso sale igual y
+  sin respuesta el paso se niega. Lo que devolvió se guarda una hora en
+  memoria (`_alone_kept`, solo la última) y Muse lo pide con `routine.run`,
+  `name` y `last: true`, que no corre nada. El aviso que sale al chat
+  (`notices.with_routine`) añade una línea para el dueño y, dentro del
+  bloque para Muse, qué hacer: no relanzarla, pedir `last`, o que no se
+  lanzó y por qué (`not_allowed`, `off`, `limit`, `busy`, `refused`). El
+  nombre y el error pasan por `clean`: no pueden cerrar el bloque. En
+  Actividad queda `routine.run` con «nombre · alone»; en la página
+  Vigilancia, el encargo dice qué rutina lanzaría. Límite: el cuándo lo decide Muse, y
+  un paso de comando no se para porque el dueño esté usando el PC.
 - **Sin probar:** con comandos dentro, con preguntas de permiso en medio, y
   que Muse siga a mano tras un paso que falla. Que vuelvan todas las
-  lecturas y el desplazar hasta un texto (`until`) solo se han probado con
-  dobles: no con un Muse ni con una lista de verdad, donde cada programa
-  carga a su manera. Lo demás, con dobles de Muse,
+  lecturas se vio una vez con un Muse de verdad (cuatro lecturas, enteras).
+  El desplazar hasta un texto (`until`) y el lanzarse sola por un aviso solo
+  se han probado con dobles: no con un Muse, una lista ni un aviso de verdad,
+  donde cada programa carga a su manera. Lo demás, con dobles de Muse,
   de la app y de la pantalla, y la ventana de la propuesta en una copia de
   la app con un motor simulado.
 

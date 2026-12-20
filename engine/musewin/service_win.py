@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Callable
 
 from musegadget import __version__, config, device_guide, identity as identity_module, tls
-from musegadget.executor import error
+from musegadget.executor import error, ok
 from musegadget.link_client import Outcome, acknowledgement
 from musegadget.muse_turn import Reply, _bare_message_id, _update_reply
 from musegadget.service import Service
@@ -334,6 +334,9 @@ class WindowsService(Service):
     # Las rutinas de pasos del dueño viven en la app: se le piden por aquí (``step_routines.Desk``). Y de una en una.
     routines: object | None = None
     _routine_lock: object = field(default_factory=threading.Lock, repr=False)
+    # Las rutinas que el PC lanzó solo: cuándo (para el tope por hora) y lo que devolvió la última.
+    _alone_runs: collections.deque = field(default_factory=collections.deque, repr=False)
+    _alone_kept: dict = field(default_factory=dict, repr=False)
 
     def _run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         if not name.startswith("screen."):
@@ -598,6 +601,10 @@ class WindowsService(Service):
             noted = step_routines.listing(self.routines)
         elif name == step_routines.SAVE:
             noted = step_routines.save(params, self.routines)
+        elif isinstance(params, dict) and params.get("last") is True:
+            # Lo que devolvió la última vez que el PC la lanzó solo. No corre nada.
+            told = self._kept_alone(params)
+            noted = ok({"last": True}) if told.get("ok") else told
         elif not self._routine_lock.acquire(blocking=False):
             noted = error("Another routine is running. Wait for its result.")
         else:
@@ -609,6 +616,57 @@ class WindowsService(Service):
             self.activity.record(name, params if isinstance(params, dict) else {}, decision, noted,
                                  int((time.monotonic() - started) * 1000))
         return noted if told is None else told
+
+    def _kept_alone(self, params: dict) -> dict:
+        name = params.get("name")
+        key = " ".join(name.split()).casefold() if isinstance(name, str) else ""
+        kept = self._alone_kept.get(key)
+        if kept is None or time.monotonic() - kept[0] > step_routines.KEEP_ALONE_S:
+            self._alone_kept.pop(key, None)
+            return error("This PC has not run that routine by itself in the last hour (or the app was restarted "
+                         "since). Run it now with routine.run if you need what it reads.")
+        return kept[1]
+
+    def run_alone(self, name: str) -> dict:
+        """Una rutina que lanza el PC al ocurrir un aviso de ``muse-watch``, sin Muse delante.
+
+        Solo una que el dueño marcó para eso, y cada paso pasa por ``_run_command`` como siempre: no da ningún
+        permiso. Devuelve cómo fue, en corto, para el aviso; lo que leyó se guarda una hora en memoria para
+        que Muse lo pida con ``routine.run`` y ``last``.
+        """
+        started = time.monotonic()
+        params = {"name": name, "alone": True}
+        current = self.approver.modes() if self.approver is not None else dict(modes.DEFAULTS)
+        while self._alone_runs and started - self._alone_runs[0] > 3600:
+            self._alone_runs.popleft()
+        decision, why = Decision.AUTO, None
+        if self._paused(step_routines.RUN):
+            told, why = error("Zendrhax Link is paused."), "refused"
+        elif current.get(step_routines.KIND, modes.ALLOW) == modes.DENY:
+            decision, told, why = Decision.OFF, error(step_routines.OFF), "off"
+        elif len(self._alone_runs) >= step_routines.MAX_ALONE_PER_HOUR:
+            told, why = error(f"This PC already ran {step_routines.MAX_ALONE_PER_HOUR} routines by itself this hour."), "limit"
+        elif not self._routine_lock.acquire(blocking=False):
+            told, why = error("Another routine was running."), "busy"
+        else:
+            try:
+                told, noted = step_routines.run(params, self.routines, self._run_command, alone=True)
+            finally:
+                self._routine_lock.release()
+            if told.get("ok"):
+                self._alone_runs.append(started)
+                key = " ".join(str(told["payload"].get("routine", name)).split()).casefold()
+                self._alone_kept = {key: (time.monotonic(), told)}      # solo la última: es lo que se va a pedir
+        if why is not None or not told.get("ok"):
+            noted = told
+        if self.activity is not None:
+            self.activity.record(step_routines.RUN, params, decision, noted, int((time.monotonic() - started) * 1000))
+        how = step_routines.outcome(told)
+        if why is not None:
+            how["why"] = why
+        log.info("routine run by a pc notice: %s", "done" if how.get("completed") else
+                 f"stopped at step {how.get('at')}" if how.get("ran") else f"not run ({how.get('why')})")
+        return how
 
     def _paused(self, name: str) -> bool:
         return self.pause is not None and self.pause.active and name not in pause.ANSWERS_PAUSED
@@ -986,8 +1044,17 @@ async def watch_pc(service: WindowsService, watcher: watches.Watcher, allowed: C
                 if len(recent) >= watches.MAX_PER_HOUR:
                     break
                 notice = watch["notice"]
+                text = notice["text"]
+                if watch.get("routine"):
+                    # La rutina del encargo, una sola vez: si el aviso no sale a la primera, no se repite.
+                    how = notice.get("routine")
+                    if not isinstance(how, dict):
+                        how = await asyncio.to_thread(service.run_alone, str(watch["routine"]))
+                        notice["routine"] = how
+                        await asyncio.to_thread(watcher.ran, watch, how)
+                    text = notices.with_routine(watcher.language(), text, str(watch["routine"]), how)
                 try:
-                    await session.send_chat(notice["text"])
+                    await session.send_chat(text)
                 except Exception as exc:
                     if not failing:
                         log.warning("pc notice %s (%s) could not be sent, will keep trying: %s",

@@ -3694,7 +3694,7 @@ class WatchesTest(unittest.TestCase):
     def test_the_app_is_shown_each_watch(self) -> None:
         self.ask("away", "10", "apaga la música", "-Repeat")
         self.assertEqual(self.watcher.listing(), [{"id": "w1", "kind": "away", "target": "", "amount": 10,
-                                                   "due": None, "note": "apaga la música", "repeat": True}])
+                                                   "due": None, "note": "apaga la música", "repeat": True, "routine": ""}])
 
 
 class WatchLoopTest(unittest.TestCase):
@@ -5049,6 +5049,15 @@ class WatchToolTest(unittest.TestCase):
         result = self.executor.run("system.run", {"command": command})
         self.assertTrue(result["ok"], result)
         return result["payload"]
+
+    def test_a_watch_can_name_a_routine_through_powershell(self) -> None:
+        done = self.shell("muse-watch in 20m 'di qué llegó' -Routine 'Ordenar descargas'")
+        self.assertEqual(done["stderr"], "", done)
+        saved = watches.load(self.root / "watches_dir")
+        self.assertEqual((saved[0]["routine"], saved[0]["note"]), ("Ordenar descargas", "di qué llegó"))
+        self.assertIn("runs the routine «Ordenar descargas» by itself", self.shell("muse-watch list")["stdout"])
+        self.assertIn("-Routine takes the name", self.shell("muse-watch in 20m 'x' -Routine")["stderr"])
+        self.assertIn("-Routine", self.shell("muse-watch help")["stdout"])
 
     def test_muse_leaves_lists_and_cancels_a_watch(self) -> None:
         done = self.shell("muse-watch in 20m 'revisa el horno: ñ, \"comillas\" y ''más'' aquí'")

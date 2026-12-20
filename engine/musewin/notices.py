@@ -198,6 +198,25 @@ _TEXT = {
         "keeps": "Sigue vigilando; `muse-watch cancel {id}` lo para.",
         "with_note": "Haz lo que dice tu nota y cuéntaselo al dueño breve, en su idioma.",
         "without_note": "Cuéntaselo al dueño breve, en su idioma.",
+        "routine_done": "y lanzó sola tu rutina «{name}»: {of} pasos, completa",
+        "routine_stopped": "y lanzó sola tu rutina «{name}», que se paró en el paso {at} de {of}",
+        "routine_not": "no lanzó la rutina «{name}»: {why}",
+        "routine_why": {
+            "not_allowed": "no está marcada para lanzarse sola",
+            "off": "las rutinas de pasos están apagadas en Permisos",
+            "limit": "ya se lanzaron demasiadas solas en esta hora",
+            "busy": "había otra rutina en marcha",
+            "refused": "no se pudo lanzar",
+        },
+        "routine_done_muse": (
+            "Este PC ya lanzó esa rutina; no la lances otra vez. Lo que devolvió cada paso: routine.run con "
+            "name «{name}» y last true (se guarda una hora)."),
+        "routine_stopped_muse": (
+            "Se paró ahí: {error} Lo hecho no se deshace. El detalle y lo que leyó antes: routine.run con name "
+            "«{name}» y last true. No la relances a ciegas."),
+        "routine_not_muse": (
+            "No se lanzó nada: {error} Marcar una rutina para lanzarse sola solo lo hace el dueño, en la app. "
+            "Si tu nota lo pide, puedes lanzarla tú con routine.run."),
         "update": (
             "Solo el dueño puede instalarla, en la app, en Configuración › Actualizaciones; tú no debes "
             "intentarlo. Díselo una sola vez, breve y en su idioma; ofrécele opciones para tocar si puedes "
@@ -219,6 +238,25 @@ _TEXT = {
         "keeps": "It keeps watching; `muse-watch cancel {id}` stops it.",
         "with_note": "Do what your note says and tell the owner briefly, in their language.",
         "without_note": "Tell the owner briefly, in their language.",
+        "routine_done": "and ran your routine \u201c{name}\u201d by itself: {of} steps, complete",
+        "routine_stopped": "and ran your routine \u201c{name}\u201d by itself, which stopped at step {at} of {of}",
+        "routine_not": "it did not run the routine \u201c{name}\u201d: {why}",
+        "routine_why": {
+            "not_allowed": "it is not marked to run by itself",
+            "off": "step routines are turned off in Permissions",
+            "limit": "too many were already run by themselves this hour",
+            "busy": "another routine was running",
+            "refused": "it could not be run",
+        },
+        "routine_done_muse": (
+            "This PC already ran that routine; do not run it again. What each step returned: routine.run with "
+            "name \u201c{name}\u201d and last true (kept for an hour)."),
+        "routine_stopped_muse": (
+            "It stopped there: {error} What was done is not undone. The detail and what it read before: "
+            "routine.run with name \u201c{name}\u201d and last true. Do not run it again blindly."),
+        "routine_not_muse": (
+            "Nothing was run: {error} Only the owner can mark a routine to run by itself, in the app. If your "
+            "note calls for it, you can run it yourself with routine.run."),
         "update": (
             "Only the owner can install it, in the app under Settings › Updates; you must not try. Tell them "
             "once, briefly, in their language; offer options to tap if you can (remind later, or leave it)."),
@@ -286,6 +324,31 @@ def for_watch(lang: str, pc_name: str, what: str, watch_id: str, note: str, repe
         guidance.append(text["keeps"].format(id=clean(watch_id)))
     guidance.append(text["with_note" if note else "without_note"])
     return compose(lang, pc_name, [what], guidance)
+
+
+def with_routine(lang: str, text: str, name: str, how: dict) -> str:
+    """El aviso de un encargo, con cómo fue la rutina que el PC lanzó solo al ocurrir.
+
+    Una línea más para el dueño y, dentro de los corchetes, qué hacer con ello. Lo que la rutina leyó no va
+    en el chat: Muse lo pide con ``routine.run`` y ``last``.
+    """
+    words = _TEXT[_lang(lang)]
+    name = clean(name, 60)
+    wrong = _end(clean(how.get("error", ""), 300)) if how.get("error") else ""
+    if not how.get("ran"):
+        why = words["routine_why"].get(how.get("why"), words["routine_why"]["refused"])
+        said, guide = words["routine_not"].format(name=name, why=why), words["routine_not_muse"].format(error=wrong)
+    elif how.get("completed"):
+        said = words["routine_done"].format(name=name, of=how.get("of", 0))
+        guide = words["routine_done_muse"].format(name=name)
+    else:
+        said = words["routine_stopped"].format(name=name, at=how.get("at", 0), of=how.get("of", 0))
+        guide = words["routine_stopped_muse"].format(name=name, error=wrong)
+    lines = text.split("\n")
+    if not lines[-1].startswith("[") or not lines[-1].endswith("]"):
+        return text         # no es un aviso de los nuestros: se deja como está
+    said = _end(said[:1].upper() + said[1:])
+    return "\n".join([*lines[:-1], said, lines[-1][:-1] + " " + " ".join(guide.split()) + "]"])
 
 
 _SHOT = {
