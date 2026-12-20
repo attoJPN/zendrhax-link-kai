@@ -691,6 +691,53 @@ Check(phone.InCall && phone.CallState == "speaking" && phone.CallMicOff && !phon
     phone.Handle("""{"event":"call","state":"ended","mic_off":false,"sound_off":false,"problem":"","why":"hung_up"}""");
     phone.MuteUnanswered();
     Check(!phone.MutePending && phone.MicChange == "" && !phone.InCall, "al acabar la llamada no queda nada pendiente ni ningún aviso");
+
+    // Al REABRIR: nunca se enseña «silenciado» si el motor puede estar captando ya.
+    phone.Handle(Says(false, false, null));             // otra llamada: la cuenta parte de cero
+    Check(phone.MuteNumber == 0 && !phone.MicMayBeOpen, "cada llamada numera sus peticiones desde cero");
+    phone.MuteMic(true);
+    phone.Handle(Says(true, false, 1));
+    Check(phone.MicShownOff && phone.MicChange == "", "(silenciado y confirmado)");
+    wire.Clear();
+    phone.MuteMic(false);                               // sale, y el motor lo abre, pero su respuesta tarda
+    Check(phone.MicMayBeOpen && !phone.MicShownOff && phone.MicChange == "opening", "con un «ábrelo» que ya salió no se enseña silenciado");
+    phone.MuteTimedOut();
+    Check(!phone.MicShownOff && phone.MicChange == "unknown" && !phone.MutePending && Shown().Contains("No se sabe") && Shown().Contains("cuelga")
+        && !Shown().Contains("sigue silenciado") && MicArt.Of(phone.CallState, phone.MicShownOff) != MicSign.Muted,
+        "si la respuesta al «ábrelo» no llega a tiempo, NO se dice «sigue silenciado»: se dice que no se sabe");
+    Check(wire.Count == 2 && wire[1].Contains("call_state"), "y se le pregunta al motor cómo está");
+    Check(!phone.MicWanted, "con el micrófono en duda, el siguiente clic lo silencia");
+    phone.MuteSound(true);
+    Check(phone.MicChange == "unknown" && !phone.MicShownOff, "tocar el sonido no quita la duda del micrófono");
+    phone.Handle(Says(true, false, 1));                 // un estado anterior al «ábrelo»
+    Check(phone.MicChange == "unknown" && !phone.MicShownOff, "ni un estado anterior a esa petición");
+    phone.Handle(Says(false, true, 3));                 // el motor contesta por fin (a la del sonido, que es posterior)
+    Check(!phone.MicMayBeOpen && !phone.CallMicOff && phone.MicChange == "" && phone.CallSoundOff, "cuando el motor contesta, se enseña como está: abierto");
+
+    phone.MuteMic(true);
+    phone.Handle(Says(true, true, phone.MuteNumber));
+    var reopen = phone.MuteNumber + 1;
+    phone.MuteMic(false);                               // abrir y silenciar seguidos, antes de las dos respuestas
+    phone.MuteMic(true);
+    Check(!phone.MicShownOff && phone.MicChange == "muting" && phone.MicWanted, "abrir y volver a silenciar: no se enseña silenciado hasta que se confirme lo segundo");
+    phone.Handle(Says(false, true, reopen));
+    Check(!phone.MicShownOff && phone.MicChange == "muting" && !phone.MicMayBeOpen, "(llega la respuesta del «ábrelo»: abierto, silenciando)");
+    phone.Handle(Says(true, true, reopen + 1));
+    Check(phone.MicShownOff && phone.MicChange == "" && !phone.MutePending, "(y la del silencio: silenciado)");
+
+    phone.MuteMic(false);
+    var newest = phone.MuteNumber;
+    phone.Handle(Says(false, true, newest));            // la respuesta nueva: abierto
+    phone.Handle(Says(true, true, newest - 1));         // y después una vieja que decía silenciado
+    Check(!phone.CallMicOff && !phone.MicShownOff && phone.MicChange == "", "una respuesta vieja que llega después de la nueva no vuelve a enseñar silenciado");
+    phone.Handle("""{"event":"call","state":"working","mic_off":true,"sound_off":true,"mute_n":0,"problem":"","why":""}""");
+    Check(phone.CallState == "working" && !phone.MicShownOff, "(de un estado viejo sí se toma en qué anda la llamada)");
+
+    phone.MuteMic(true);                                // silenciar que sale y no se confirma: sigue abierto, sin duda
+    phone.MuteTimedOut();
+    Check(phone.MicChange == "failed" && !phone.MicShownOff && Shown().Contains("sigue abierto"), "un silencio sin confirmar sigue diciéndose abierto");
+    phone.Handle("""{"event":"call","state":"ended","mic_off":false,"sound_off":false,"problem":"","why":"hung_up"}""");
+    Check(!phone.MicMayBeOpen && phone.MicChange == "" && phone.MuteNumber == 0, "al colgar no queda ninguna duda pendiente");
     phone.Wire = null;
     phone.Handle(Says(false, false, null));
 }
@@ -959,6 +1006,25 @@ Check(routinesBack.Count == 2 && routinesBack[0] == morning && routinesBack[1] =
     disk = Routines.Write([edited]);
     (sealWrites, failAt) = (0, 0);
     Check(Routines.Save([edited]) && !seal!.Contains('|'), "el siguiente guardado deja el sello con una sola huella por rutina");
+
+    // El mismo guardado, fallando dos y tres veces seguidas: la que sigue en el archivo no pierde su huella.
+    var retried = edited with { Text = "Dime qué tengo pasado mañana", At = "09:00" };
+    var timed = edited with { At = "09:00" };
+    Check(Routines.Save([timed]), "(con hora)");
+    diskFails = true;
+    foreach (var attempt in new[] { 1, 2, 3 })
+    {
+        Check(!Routines.Save([retried]) && Routines.Load().Single() is { Strange: false, Text: "Dime qué tengo mañana" }
+            && Routines.Due(Routines.Load(), new DateTime(2026, 12, 20, 9, 0, 30)).Count == 1,
+            $"guardado fallido n.º {attempt}: la de antes sigue siendo suya y sale a su hora");
+    }
+    Check(seal!.Split('|').Length == 2, "y el sello no acumula huellas de los intentos");
+    Check(!Routines.Save([retried with { Text = "Otra cosa distinta" }]) && Routines.Load().Single() is { Strange: false, Text: "Dime qué tengo mañana" }
+        && seal!.Split('|').Length == 2, "otro cambio que tampoco se guarda: igual, y sin acumular");
+    diskFails = false;
+    Check(Routines.Save([retried]) && Routines.Load().Single() is { Strange: false, Text: "Dime qué tengo pasado mañana" } && !seal!.Contains('|'),
+        "cuando por fin se guarda, queda la nueva, suya, con una sola huella");
+    Check(Routines.Save([edited]), "(se deja como estaba)");
 
     // La primera vez, si el sello no se puede guardar: se ven, pero ninguna sale sola hasta que se pueda.
     (seal, marked) = (null, false);

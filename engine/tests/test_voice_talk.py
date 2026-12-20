@@ -247,9 +247,24 @@ class TalkTest(unittest.TestCase):
             self.assertEqual((self.told[-1]["mic_off"], self.told[-1]["mute_n"]), (False, 4))
             talk.mute(True, None, 9)
             self.assertEqual(self.told[-1]["mute_n"], 9)
+            said = len(self.told)
+            talk.tell()                                     # la app pregunta cómo está: se le repite, sin cambiar nada
+            self.assertEqual(len(self.told), said + 1)
+            self.assertEqual((self.told[-1]["state"], self.told[-1]["mic_off"], self.told[-1]["mute_n"]), ("listening", True, 9))
+            await talk.stop()
+            said = len(self.told)
+            talk.tell()                                     # sin llamada no dice nada
+            self.assertEqual(len(self.told), said)
+            talk.start(VM, "pc-1")                          # otra llamada: sin silencios y con la cuenta a cero
+            await self.settle(talk, lambda: self.states()[-1] == "listening")
+            self.assertEqual((self.told[-1]["mic_off"], self.told[-1]["mute_n"]), (False, 0))
             await talk.stop()
 
         asyncio.run(run())
+        self.assertIn('elif message.get("op") == "call_state":\n'
+                      '                    if service.talk is not None:\n'
+                      '                        loop.call_soon_threadsafe(service.talk.tell)',
+                      __import__("pathlib").Path(voice_talk.__file__).with_name("service_win.py").read_text(encoding="utf-8"))
         from pathlib import Path
         service = Path(voice_talk.__file__).with_name("service_win.py").read_text(encoding="utf-8")
         self.assertIn('service.talk.mute, message.get("mic_off"), message.get("sound_off"),\n'

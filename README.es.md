@@ -412,7 +412,9 @@ es cuánto puede hacer sin que lo veas antes.
   siguiente.
 - En una llamada, la app enseña el micrófono como silenciado solo cuando el
   motor lo confirma. Mientras tanto dice «silenciando…», y si la confirmación
-  no llega en tres segundos dice que sigue abierto.
+  no llega en tres segundos dice que sigue abierto. Al reabrirlo pasa lo
+  contrario: desde que la orden sale ya no se enseña silenciado, y si el motor
+  no contesta dice que no se sabe si está abierto. Si dudas, cuelga.
 - Los [términos de Muse](https://muse.ai/terms) piden supervisión humana: no
   dejes que borre datos o cambie la configuración del sistema sin revisarlo.
 - Lo que Muse haga en tu PC es responsabilidad tuya. La app se entrega tal

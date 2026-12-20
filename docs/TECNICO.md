@@ -979,7 +979,15 @@ encendida.
   lo devuelve en todos los estados (`mute_n`). `CallMicOff` es lo que el motor
   confirmó; lo pedido queda en camino (`MicWanted`, de donde parte el
   siguiente clic) y `MicShownOff` solo es cierto con el silencio confirmado y
-  sin un «ábrelo» pendiente. Un estado con un `mute_n` menor que el de la
+  sin ningún «ábrelo» que haya salido y siga sin respuesta (`_micOpenSent`,
+  `MicMayBeOpen`): esa duda no la quita el plazo, solo un estado con un
+  `mute_n` igual o mayor que el de ese «ábrelo». Mientras dura, `MicChange`
+  vale `unknown` («No se sabe si tu micrófono está abierto»), la señal va en
+  ámbar y el siguiente clic silencia. Al vencer el plazo la app pregunta al
+  motor (`call_state` → `Talk.tell`, que repite el estado). La cuenta parte
+  de cero en cada llamada, en la app y en el motor, y un estado con un
+  `mute_n` menor que otro ya recibido (`_muteSeen`) es viejo: de él solo se
+  toma en qué anda la llamada. Un estado con un `mute_n` menor que el de la
   última petición no la da por atendida. Si la orden no sale (`Send` devuelve
   falso) o pasan 3 s sin respuesta (`MuteUnanswered`, con el reloj de
   `App.WatchMute`), `MicChange` vale `failed`: la barra dice que el micrófono
@@ -1139,6 +1147,10 @@ hora «HH:mm» opcional.
   para lo de antes y para lo nuevo (dos huellas por rutina, separadas por
   «|»), la lista, y el sello solo con lo nuevo. Se corte donde se corte, lo
   que hay en el archivo es una versión del dueño que el sello reconoce.
+  El sello intermedio (`SealBoth`) conserva, de las huellas que ya tenía, la
+  de lo que hay en el archivo en ese momento (todas, si no se pudo leer) y
+  añade la nueva: repetir un guardado que falló no deja sin huella a la
+  versión en disco, ni acumula las de los intentos.
 - **El archivo, entero o nada** (`WriteWhole`, `ReadWhole`). La lista se
   escribe en `routines.json.tmp`, se relee para comprobar que quedó entera y
   ocupa el sitio del archivo de una vez (`File.Replace`), con la versión

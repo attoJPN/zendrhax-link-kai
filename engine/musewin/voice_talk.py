@@ -321,6 +321,7 @@ class Talk:
         self.quiet = quiet
         self._stop_why = "hung_up"
         self.switches.mic_off, self.switches.sound_off = False, quiet
+        self._mute_n = 0        # la app también numera sus peticiones desde cero en cada llamada
         video = video and not quiet
         self._working, self._heard_at, self._chunks, self._replies = False, float("-inf"), 0, 0
         self._live = self._answered = False
@@ -358,6 +359,11 @@ class Talk:
             self.switches.mic_off = mic
         if isinstance(sound, bool):
             self.switches.sound_off = sound or (self.quiet and self.active)
+        if self.active:
+            self._say(self.state)
+
+    def tell(self) -> None:
+        """La app pregunta cómo está la llamada (un silencio que pidió y no vio confirmado): se le repite el estado."""
         if self.active:
             self._say(self.state)
 

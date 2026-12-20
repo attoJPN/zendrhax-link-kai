@@ -415,7 +415,10 @@ first.
   step.
 - In a call, the app shows the microphone as muted only once the engine
   confirms it. Until then it says "muting…", and if no confirmation comes
-  within three seconds it says the microphone is still open.
+  within three seconds it says the microphone is still open. Reopening works
+  the other way round: from the moment the order goes out it is no longer
+  shown as muted, and if the engine does not answer it says it is not known
+  whether it is open. If in doubt, hang up.
 - The [Muse terms](https://muse.ai/terms) ask for human oversight: do not let
   it delete data or change system settings without reviewing it.
 - What Muse does on your PC is your responsibility. The app comes as is, with

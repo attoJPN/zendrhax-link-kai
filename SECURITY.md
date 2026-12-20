@@ -151,6 +151,25 @@ five are fixed, each with its test:
 Tested the same way: with stand-ins, and the routines file in a temporary
 folder. Not with a real call or a disk that really fails.
 
+A third check, of version 0.1.126, confirmed those five and left two points
+open, both in those same fixes. Both are fixed, each with its test:
+
+1. When reopening the microphone, the app could still show it as muted when
+   the engine might already have opened it: if the confirmation took more
+   than three seconds, if you pressed open and mute one after the other, or
+   if an old answer arrived late. Now, from the moment an "open" order goes
+   out, the app does not show the microphone as muted until the engine
+   answers that request or a later one. If it does not answer in time, the
+   app says it is not known whether the microphone is open, asks the engine,
+   and the next click mutes it. An answer older than one already received no
+   longer changes what is shown.
+2. If saving a routine failed twice in a row, the routine you had lost its
+   seal and stopped going out by itself until a save worked. Now a repeated
+   save keeps the seal of the version that is still in the file.
+
+Tested with stand-ins and, for the microphone, in a copy of the app with a
+simulated engine. Not with a real call.
+
 ### What has not been tested
 
 - Isolated mode and "Hide my keys" with real personal folders, real excluded
@@ -333,6 +352,27 @@ propios arreglos. Los cinco están arreglados, cada uno con su prueba:
 
 Probados igual: con dobles, y el archivo de rutinas en una carpeta temporal.
 No con una llamada real ni con un disco que falle de verdad.
+
+Una tercera comprobación, de la versión 0.1.126, confirmó esos cinco y dejó
+dos puntos abiertos, los dos en esos mismos arreglos. Están arreglados, cada
+uno con su prueba:
+
+1. Al reabrir el micrófono, la app podía seguir enseñándolo silenciado cuando
+   el motor quizá ya lo había abierto: si la confirmación tardaba más de tres
+   segundos, si pulsabas abrir y silenciar seguidos, o si una respuesta vieja
+   llegaba tarde. Ahora, desde que sale un «ábrelo», la app no enseña el
+   micrófono como silenciado hasta que el motor contesta a esa petición o a
+   una posterior. Si no contesta a tiempo, la app dice que no se sabe si el
+   micrófono está abierto, se lo pregunta al motor, y el siguiente clic lo
+   silencia. Una respuesta más vieja que otra ya recibida no cambia lo que se
+   enseña.
+2. Si el guardado de una rutina fallaba dos veces seguidas, la rutina que
+   tenías perdía su sello y dejaba de salir sola hasta que un guardado
+   funcionara. Ahora un guardado repetido conserva el sello de la versión que
+   sigue en el archivo.
+
+Probados con dobles y, el del micrófono, en una copia de la app con un motor
+simulado. No con una llamada real.
 
 ### Lo que no está probado
 

@@ -11,9 +11,12 @@ internal static class CallTexts
     /// <summary>Cómo va la llamada. Con el micrófono silenciado se dice siempre: es lo que el dueño necesita saber.</summary>
     /// <param name="quiet">Es «Solo actuar»: a Muse no se le oye, así que o escucha o trabaja.</param>
     /// <param name="micOff">El micrófono está silenciado y el motor lo ha confirmado.</param>
-    /// <param name="micChange">"muting" u "opening" mientras el motor no confirma; "failed" si no confirmó.</param>
+    /// <param name="micChange">"muting" u "opening" mientras el motor no confirma; "failed" si no confirmó;
+    /// "unknown" si salió un «ábrelo» y no se sabe qué hizo el motor.</param>
     public static string State(string state, bool micOff, string name, bool quiet = false, string micChange = "") => state switch
     {
+        // Pudo abrirse y el motor no lo ha dicho: ni «silenciado» ni «abierto». Se dice que no se sabe.
+        _ when micChange == "unknown" => Loc.T("No se sabe si tu micrófono está abierto: puede estarlo. Silencíalo otra vez o cuelga."),
         // Sin confirmación no se dice «silenciado»: se dice que no se pudo, y cómo está de verdad.
         _ when micChange == "failed" => micOff ? Loc.T("No se pudo abrir tu micrófono: sigue silenciado. Prueba otra vez.")
             : Loc.T("No se pudo silenciar tu micrófono: sigue abierto. Prueba otra vez o cuelga."),

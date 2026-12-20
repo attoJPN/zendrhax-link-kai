@@ -791,18 +791,30 @@ public sealed class EngineClient
     private int _muteAsked;
     private bool _micUnconfirmed;
 
-    /// <summary>Hacia dónde va cada interruptor: lo pedido, si hay algo en camino; si no, lo confirmado. De aquí
-    /// parte el siguiente clic, para que dos seguidos no se pisen.</summary>
-    public bool MicWanted => _micAsked ?? CallMicOff;
+    // El número más alto que el motor ha devuelto en esta llamada: un estado con uno menor es viejo y no cambia
+    // lo que se enseña. Y el del último «abre el micrófono» que SALIÓ hacia el motor y este no ha contestado (0:
+    // ninguno): mientras lo haya, el micrófono puede estar abierto, diga lo que diga lo último confirmado.
+    private int _muteSeen, _micOpenSent;
+
+    /// <summary>El micrófono puede estar abierto aunque lo último confirmado sea «silenciado»: salió un «ábrelo»
+    /// y el motor aún no ha dicho qué hizo con él.</summary>
+    public bool MicMayBeOpen => _micOpenSent > 0;
+
+    /// <summary>Hacia dónde va cada interruptor: lo pedido, si hay algo en camino; si no, lo que se enseña. De aquí
+    /// parte el siguiente clic, para que dos seguidos no se pisen; con el micrófono en duda, el clic lo silencia.</summary>
+    public bool MicWanted => _micAsked ?? MicShownOff;
 
     public bool SoundWanted => _soundAsked ?? CallSoundOff;
 
-    /// <summary>Se puede decir «silenciado»: el motor lo confirmó y no hay un «ábrelo» en camino.</summary>
-    public bool MicShownOff => CallMicOff && _micAsked != false;
+    /// <summary>Se puede decir «silenciado»: el motor lo confirmó y no ha salido después ningún «ábrelo» que siga
+    /// sin respuesta. Nunca es cierto si el motor puede estar captando.</summary>
+    public bool MicShownOff => CallMicOff && !MicMayBeOpen;
 
-    /// <summary>El cambio del micrófono: "" (ninguno en camino), "muting", "opening", o "failed" si el motor no
-    /// confirmó el último: entonces el micrófono está como dice <see cref="CallMicOff"/>, no como se pidió.</summary>
-    public string MicChange => _micUnconfirmed ? "failed" : _micAsked is not { } asked || asked == CallMicOff ? "" : asked ? "muting" : "opening";
+    /// <summary>El cambio del micrófono: "" (ninguno), "muting" u "opening" (en camino), "failed" (el último no se
+    /// hizo: el micrófono está como dice <see cref="MicShownOff"/>) o "unknown" (salió un «ábrelo» y el motor no
+    /// ha contestado: no se sabe si está abierto).</summary>
+    public string MicChange => _micAsked is { } asked ? asked ? MicShownOff ? "" : "muting" : "opening"
+        : MicMayBeOpen ? "unknown" : _micUnconfirmed ? "failed" : "";
 
     /// <summary>Hay un silencio pedido sin confirmar, y cuál es: quien lleve el reloj llama a
     /// <see cref="MuteUnanswered"/> si pasa demasiado.</summary>
@@ -873,25 +885,41 @@ public sealed class EngineClient
         // motor lo confirme. Si la orden ni sale, se dice ya.
         (_micAsked, _soundAsked) = (micOff ?? _micAsked, soundOff ?? _soundAsked);
         _muteAsked++;
-        _micUnconfirmed = false;
+        if (micOff is not null)
+        {
+            _micUnconfirmed = false;        // un intento nuevo del micrófono; tocar el sonido no borra su aviso
+        }
         var order = MuteOrder(micOff, soundOff);
         order["n"] = _muteAsked;
         if (!Send(order))
         {
-            MuteUnanswered();
+            MuteUnanswered();               // no salió: el micrófono sigue como estaba
             return;
+        }
+        if (micOff == false)
+        {
+            _micOpenSent = _muteAsked;      // salió: desde ya puede estar abierto, hasta que el motor diga qué hizo
         }
         CallChanged?.Invoke();
     }
 
     /// <summary>El motor no confirmó a tiempo, o la orden no salió: lo pedido no se da por hecho. Si era el
-    /// micrófono, se dice (<see cref="MicChange"/> = "failed") hasta el siguiente intento o hasta que confirme.</summary>
+    /// micrófono, se dice hasta el siguiente intento o hasta que confirme (<see cref="MicChange"/>: "failed" si
+    /// sigue como estaba; "unknown" si había salido un «ábrelo», porque entonces puede estar abierto).</summary>
     public void MuteUnanswered()
     {
         if (!MutePending) return;
-        _micUnconfirmed = _micAsked is { } asked && asked != CallMicOff;
+        _micUnconfirmed = _micAsked is { } asked && asked != MicShownOff;
         (_micAsked, _soundAsked) = (null, null);
         CallChanged?.Invoke();
+    }
+
+    /// <summary>Pasó el plazo sin confirmación: no se da por hecho, y se le pregunta al motor cómo está.</summary>
+    public void MuteTimedOut()
+    {
+        if (!MutePending) return;
+        MuteUnanswered();
+        Send(new { op = "call_state" });
     }
 
     /// <summary>La orden de silenciar, solo con lo que cambia: el motor deja como está lo que no se nombra.</summary>
@@ -907,12 +935,29 @@ public sealed class EngineClient
     private void SetCall(string state, bool micOff, bool soundOff, string problem, string end, bool? quiet = null, int? muteNumber = null)
     {
         var live = state is "connecting" or "listening" or "speaking" or "working" ? state : "";
-        (CallState, CallMicOff, CallSoundOff) = (live, live.Length > 0 && micOff, live.Length > 0 && soundOff);
-        // Solo la respuesta a la última petición (o una posterior) la da por atendida: una anterior, que llega
-        // tarde, deja lo pedido en camino. Al acabar la llamada no queda nada pendiente.
-        if (live.Length == 0 || muteNumber is not { } answered || answered >= _muteAsked)
+        var fresh = live.Length == 0 || CallState.Length == 0;      // acaba, o empieza: la cuenta parte de cero
+        if (fresh)
         {
-            (_micAsked, _soundAsked, _micUnconfirmed) = (null, null, false);
+            (_micAsked, _soundAsked, _micUnconfirmed, _muteAsked, _muteSeen, _micOpenSent) = (null, null, false, 0, 0, 0);
+        }
+        // Un estado con un número menor que otro ya recibido es viejo: no cambia lo que se sabe de los silencios.
+        var stale = !fresh && muteNumber is { } old && old < _muteSeen;
+        CallState = live;
+        if (!stale)
+        {
+            (CallMicOff, CallSoundOff) = (live.Length > 0 && micOff, live.Length > 0 && soundOff);
+            _muteSeen = muteNumber ?? _muteSeen;
+            // Solo la respuesta a la última petición (o una posterior) la da por atendida: una anterior, que llega
+            // tarde, deja lo pedido en camino. Lo mismo el «ábrelo»: deja de estar en duda cuando el motor contesta
+            // a esa petición o a una posterior. Un estado sin número (un motor antiguo) se cree como está.
+            if (muteNumber is not { } answered || answered >= _muteAsked)
+            {
+                (_micAsked, _soundAsked, _micUnconfirmed) = (null, null, false);
+            }
+            if (muteNumber is not { } heard || heard >= _micOpenSent)
+            {
+                _micOpenSent = 0;
+            }
         }
         if ((live.Length > 0 || problem.Length > 0) && quiet is { } silent)
         {

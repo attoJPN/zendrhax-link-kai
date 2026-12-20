@@ -257,10 +257,26 @@ public static class Routines
     private static bool SealBoth(Dictionary<string, string> before, IEnumerable<Routine> all)
     {
         var both = new Dictionary<string, string>(before);
+        // Lo que hay ahora mismo en el archivo: su huella no se suelta hasta que el cambio esté hecho. Repetir un
+        // guardado que falló no puede dejar sin huella a la versión que sigue en disco.
+        Dictionary<string, string>? there = null;
+        if (Reader() is { } disk)
+        {
+            there = [];
+            foreach (var routine in Parse(disk))
+            {
+                there.TryAdd(routine.Id, Print(routine));
+            }
+        }
         foreach (var routine in all.Where(routine => !routine.Strange))
         {
             var print = Print(routine);
-            both[routine.Id] = both.TryGetValue(routine.Id, out var old) && !old.Split('|').Contains(print) ? old + "|" + print : print;
+            // De las huellas que el sello ya tenía se quedan las de lo que hay en disco (todas, si no se pudo
+            // leer), y se añade la nueva: así tampoco se acumulan las de intentos que no llegaron a guardarse.
+            var kept = both.TryGetValue(routine.Id, out var old)
+                ? old.Split('|').Where(one => one != print && (there is null || !there.TryGetValue(routine.Id, out var now) || one == now))
+                : [];
+            both[routine.Id] = string.Join("|", kept.Append(print));
         }
         return SealWriter(JsonSerializer.Serialize(both));
     }

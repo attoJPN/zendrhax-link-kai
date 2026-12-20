@@ -1466,6 +1466,8 @@ internal static class Strings
         ["Silenciando tu micrófono…"] = "Muting your microphone…",
         ["Abriendo tu micrófono…"] = "Opening your microphone…",
         ["El micrófono no se silenció"] = "The microphone was not muted",
+        ["Micrófono sin confirmar"] = "Microphone not confirmed",
+        ["No se sabe si tu micrófono está abierto: puede estarlo. Silencíalo otra vez o cuelga."] = "It is not known whether your microphone is open: it may be. Mute it again or hang up.",
         ["Tus rutinas con hora no salen solas por ahora"] = "Your timed routines are not going out by themselves for now",
         ["La app no pudo guardar el sello que las protege. Lo sigue intentando; mientras, puedes mandarlas a mano desde Rutinas."] = "The app could not save the seal that protects them. It keeps trying; meanwhile, you can send them by hand from Routines.",
         ["No se pudo comprobar que los permisos fueran los que guardaste. Se conserva lo que protege (carpetas cerradas, apps excluidas, bloqueos) y lo demás vuelve a lo de fábrica. Revísalos."] = "The app could not check that the permissions were the ones you saved. What protects is kept (closed folders, excluded apps, blocks) and the rest goes back to the defaults. Review them.",

@@ -140,7 +140,7 @@ public partial class App : Application
         _muteTimer = _ui.CreateTimer();
         _muteTimer.Interval = EngineClient.MuteWait;
         _muteTimer.IsRepeating = false;
-        _muteTimer.Tick += (_, _) => { _muteWatched = 0; _engine.MuteUnanswered(); };
+        _muteTimer.Tick += (_, _) => { _muteWatched = 0; _engine.MuteTimedOut(); };
         _failTimer = _ui.CreateTimer();
         _failTimer.Interval = TimeSpan.FromSeconds(12);
         _failTimer.IsRepeating = false;
@@ -458,7 +458,8 @@ public partial class App : Application
     {
         var sign = _quitting ? MicSign.None : MicArt.Of(_engine.CallState, _engine.MicShownOff);
         // Se pidió silenciar y el motor no lo confirmó: el micrófono sigue abierto, y se dice en ámbar, no en rojo.
-        var unmuted = sign != MicSign.None && _engine.MicChange == "failed" && !_engine.CallMicOff;
+        var unsure = sign != MicSign.None && _engine.MicChange == "unknown";
+        var unmuted = unsure || (sign != MicSign.None && _engine.MicChange == "failed" && !_engine.MicShownOff);
         if (unmuted)
         {
             sign = MicSign.Failed;
@@ -485,7 +486,7 @@ public partial class App : Application
             _pill.Beside(sign, mascot);
             return;
         }
-        var text = unmuted ? Loc.T("El micrófono no se silenció") : sign == MicSign.Muted ? Loc.T("Micrófono silenciado")
+        var text = unsure ? Loc.T("Micrófono sin confirmar") : unmuted ? Loc.T("El micrófono no se silenció") : sign == MicSign.Muted ? Loc.T("Micrófono silenciado")
             : _engine.CallQuiet ? Loc.T("Solo actuar") : Loc.T("En llamada");
         _pill.Show(sign, text, dark);
     }

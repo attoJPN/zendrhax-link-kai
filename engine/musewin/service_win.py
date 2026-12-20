@@ -1541,6 +1541,9 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "call_stop":
                     if service.talk is not None:
                         asyncio.run_coroutine_threadsafe(service.talk.stop(), loop)
+                elif message.get("op") == "call_state":
+                    if service.talk is not None:
+                        loop.call_soon_threadsafe(service.talk.tell)
                 elif message.get("op") == "call_mute":
                     if service.talk is not None:
                         loop.call_soon_threadsafe(service.talk.mute, message.get("mic_off"), message.get("sound_off"),
