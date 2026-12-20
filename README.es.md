@@ -207,7 +207,8 @@ y recibe al final cómo fue cada paso y el resultado del último.
   pide criterio (qué es nuevo, qué importa, qué contestar), ni las preguntas
   de permiso. Y es frágil ante los cambios: si una ventana cambia de nombre o
   un botón de texto, la rutina se para en ese paso y Muse sigue a mano; lo ya
-  hecho no se deshace.
+  hecho no se deshace. Mover el ratón mientras corre también la para, como
+  cualquier acción de pantalla.
 - Los pasos van dentro del sello: si alguien cambia uno por fuera, la rutina
   sale como extraña y Muse ya no puede lanzarla hasta que la revises. Se
   apaga entero en **Permisos → Lanzar tus rutinas de pasos** (viene

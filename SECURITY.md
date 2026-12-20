@@ -199,10 +199,12 @@ simulated engine. Not with a real call.
   through a simulated call. Windows editions without the H.264 decoder (the
   N editions without the Media Feature Pack) are untested: there the call
   should stay with the animation.
-- Step routines with a real Muse: proposing one, running it and Muse going on
-  by hand after a step fails. They were tested with a stand-in for Muse and
-  for the screen, and the proposal window in a copy of the app with a
-  simulated engine.
+- Step routines with a real Muse beyond one trial on the author's PC: Muse
+  proposed a routine of 8 screen steps, the owner saved it and it ran in full
+  in 8 seconds. Not tested with commands inside, with permission questions in
+  the middle, nor Muse going on by hand after a step fails. The rest was
+  tested with a stand-in for Muse and for the screen, and the proposal window
+  in a copy of the app with a simulated engine.
 - Pairing on a clean PC and with Bluetooth adapters other than the author's.
 - Windows 10 and ARM PCs.
 
@@ -408,10 +410,12 @@ simulado. No con una llamada real.
   reproduciendo ese vídeo guardado con una llamada simulada. Las ediciones
   de Windows sin decodificador H.264 (las N sin el Media Feature Pack) están
   sin probar: ahí la llamada debería quedarse con la animación.
-- Las rutinas de pasos con un Muse de verdad: proponer una, lanzarla y que
-  Muse siga a mano cuando un paso falla. Se probaron con un doble de Muse y
-  de la pantalla, y la ventana de la propuesta en una copia de la app con un
-  motor simulado.
+- Las rutinas de pasos con un Muse de verdad, más allá de una prueba en el PC
+  del autor: Muse propuso una rutina de 8 pasos de pantalla, el dueño la
+  guardó y corrió entera en 8 segundos. No se ha probado con comandos dentro,
+  con preguntas de permiso en medio, ni que Muse siga a mano cuando un paso
+  falla. El resto se probó con un doble de Muse y de la pantalla, y la ventana
+  de la propuesta en una copia de la app con un motor simulado.
 - La vinculación en un PC limpio y con adaptadores Bluetooth distintos del del
   autor.
 - Windows 10 y los PC con ARM.

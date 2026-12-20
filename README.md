@@ -211,7 +211,8 @@ step went and the result of the last one.
   It does not save what needs judgement (what is new, what matters, what to
   answer), nor the permission questions. And it is brittle to change: if a
   window is renamed or a button's text changes, the routine stops at that step
-  and Muse goes on by hand; what was already done is not undone.
+  and Muse goes on by hand; what was already done is not undone. Moving the mouse while
+  it runs also stops it, like any screen action.
 - The steps are inside the seal: if someone changes one outside the app, the
   routine shows as strange and Muse can no longer run it until you review it.
   It is turned off as a whole under **Permissions → Run your step routines**

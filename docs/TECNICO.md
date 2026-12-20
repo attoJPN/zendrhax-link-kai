@@ -1255,9 +1255,16 @@ encendido).
   comandos» en «Permitir» corre sin más pregunta, igual que suelto. Las
   rutinas no esperan «a que algo cambie» más allá de `wait_for` (30 s por
   espera, 60 por paso de pantalla).
-- **Sin probar:** con un Muse de verdad (proponer, lanzar y seguir a mano
-  tras un fallo). Probado con dobles de Muse, de la app y de la pantalla, y
-  la ventana de la propuesta en una copia de la app con un motor simulado.
+- **Probado con un Muse de verdad, una vez** (20 de diciembre de 2026, PC del
+  autor): Muse propuso una rutina de 8 pasos de pantalla, el dueño la guardó
+  y corrió entera en 8,0 s. Su primera propuesta la rechazó `checked` y la
+  corrigió sola. Un lanzamiento un segundo después de pulsar «Guardar» se
+  paró en el paso 1 porque el ratón del dueño aún se movía (`stopped by the
+  owner`); el siguiente corrió entero.
+- **Sin probar:** con comandos dentro, con preguntas de permiso en medio, y
+  que Muse siga a mano tras un paso que falla. Lo demás, con dobles de Muse,
+  de la app y de la pantalla, y la ventana de la propuesta en una copia de
+  la app con un motor simulado.
 
 ### El portapapeles, los mandos del PC y las ventanas (`clipboard.py`, `pc_controls.py`, `window_arrange.py`)
 
