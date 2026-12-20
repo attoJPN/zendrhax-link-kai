@@ -92,6 +92,10 @@ class StepsTest(unittest.TestCase):
         self.assertIn("`window` is required", self.wrong(typed({"do": "type", "text": "hola"}, window=None)))
         self.assertIn("point by `name`", self.wrong(typed({"do": "click", "x": 10, "y": 10})))
         self.assertIn("point by `name`", self.wrong(typed({"do": "click", "element": 3})))
+        # Desplazar hasta dar con un texto vale en una rutina: va por nombre.
+        seek = typed({"do": "scroll", "name": "Mensajes", "amount": -10, "until": "Zendrhax", "times": 6})
+        self.assertEqual(step_routines.checked(seek), seek)
+        self.assertIn("1 to 15", self.wrong(typed({"do": "scroll", "name": "Mensajes", "amount": 5, "until": "x", "times": 40})))
         self.assertIn("point by `name`", self.wrong(typed({"do": "invoke", "element": 3})))
         self.assertIn("point by `name`", self.wrong(typed({"do": "drag", "x": 1, "y": 1, "to_x": 9, "to_y": 9})))
         self.assertIn("screen.input", self.wrong(typed({"do": "fly"})))
@@ -121,8 +125,51 @@ class RunTest(unittest.TestCase):
         self.assertEqual([one[0] for one in ran], ["system.run", "screen.input", "screen.read"])
         self.assertEqual(ran[1][1], TYPE["params"])
         self.assertTrue(told["ok"] and noted["ok"])
-        self.assertEqual((told["payload"]["completed"], told["payload"]["of"], told["payload"]["result"]), (True, 3, {"n": 3}))
+        self.assertEqual((told["payload"]["completed"], told["payload"]["of"]), (True, 3))
+        self.assertEqual([step.get("result") for step in told["payload"]["steps"]], [{"n": 1}, {"n": 2}, {"n": 3}])
+        self.assertNotIn("steps", noted["payload"])     # en Actividad no se repite lo que leyó cada paso
         self.assertEqual([step["ok"] for step in told["payload"]["steps"]], [True, True, True])
+
+    def test_every_reading_comes_back_not_only_the_last(self) -> None:
+        # Cuatro canales: abrir y leer, abrir y leer. Lo que se leyó en los primeros no se pierde.
+        steps = [TYPE, READ, TYPE, READ, TYPE, READ]
+        results = {n: ok({"text": f"canal {n}: " + "x" * 3000}) for n in (2, 4, 6)}
+        results.update({n: ok({"done": 3, "text": "y" * 5000}) for n in (1, 3, 5)})
+        told, _noted, _ran = self.run_it(App([{"name": "Mañana", "steps": steps}]), results=results)
+        got = told["payload"]["steps"]
+        self.assertEqual([one["result"]["text"][:8] for one in got if one["command"] == "screen.read"],
+                         ["canal 2:", "canal 4:", "canal 6:"])
+        self.assertTrue(all(len(one["result"]["text"]) > 3000 and "cut" not in one for one in got[1::2]))   # enteras
+        # Un paso que solo actúa lleva un resumen corto: lo que cuenta es lo que se lee.
+        self.assertTrue(all(one["cut"] and len(json.dumps(one["result"])) <= step_routines.MAX_ACT_CHARS for one in got[0::2]))
+        self.assertEqual(got[0]["result"]["done"], 3)
+
+    def test_the_readings_share_one_budget_and_say_when_they_were_cut(self) -> None:
+        steps = [READ, READ, READ, OPEN]
+        results = {1: ok({"text": "corta"}), 2: ok({"text": "a" * 70_000}), 3: ok({"text": "b" * 70_000}),
+                   4: ok({"stdout": "hecho"})}
+        told, _noted, _ran = self.run_it(App([{"name": "Mañana", "steps": steps}]), results=results)
+        got = told["payload"]["steps"]
+        self.assertLessEqual(len(json.dumps(got, ensure_ascii=False)), step_routines.MAX_RESULT_CHARS + 2000)
+        self.assertEqual((got[0]["result"], got[3]["result"]), ({"text": "corta"}, {"stdout": "hecho"}))    # lo que cabe, entero
+        self.assertTrue(got[1]["cut"] and got[2]["cut"] and "cut" not in got[0])
+        halves = [len(got[n]["result"]["text"]) for n in (1, 2)]
+        self.assertTrue(all(15_000 < size < 45_000 for size in halves), halves)      # a partes iguales
+        self.assertIn("70000 characters in all", got[1]["result"]["text"])           # y dice cuánto había
+
+    def test_a_result_made_of_many_small_pieces_is_cut_too(self) -> None:
+        many = {"elements": [{"n": n, "name": f"botón {n}"} for n in range(20_000)]}
+        got = step_routines.fitted([{"step": 1, "command": "screen.read", "ok": True}], {1: many}, [READ], budget=5000)
+        self.assertTrue(got[0]["cut"])
+        self.assertLessEqual(len(json.dumps(got[0]["result"], ensure_ascii=False)), 5100)
+
+    def test_what_was_read_before_a_step_failed_comes_back_too(self) -> None:
+        results = {1: ok({"text": "lo primero"}), 2: error("no control is called «Editor de texto»")}
+        told, noted, ran = self.run_it(App([{"name": "Mañana", "steps": [READ, TYPE, READ]}]), results=results)
+        self.assertEqual(len(ran), 2)
+        self.assertEqual((told["payload"]["stopped_at"], noted["ok"]), (2, False))
+        self.assertEqual(told["payload"]["steps"][0]["result"], {"text": "lo primero"})
+        self.assertNotIn("result", told["payload"]["steps"][1])
 
     def test_it_stops_at_the_first_step_that_fails(self) -> None:
         told, noted, ran = self.run_it(App([{"name": "Mañana", "steps": [OPEN, TYPE, READ]}]),
@@ -285,7 +332,7 @@ class ServiceTest(unittest.TestCase):
         result = self.service.run_command("routine.run", {"name": "Mañana"})
         self.assertEqual(self.asked, ["system.run"] * 3)            # una pregunta por paso
         self.assertEqual(self.ran, ["Start-Process notepad", "echo dos"])
-        self.assertEqual(result["payload"]["result"], {"stdout": "hecho"})
+        self.assertEqual(result["payload"]["steps"][-1]["result"], {"stdout": "hecho"})
 
     def test_a_kind_the_owner_turned_off_stays_off_inside_a_routine(self) -> None:
         self.assertTrue(self.perms.set("system.run", "deny"))

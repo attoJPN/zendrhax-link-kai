@@ -195,7 +195,10 @@ Step routines: things the owner does often, kept as a short list of commands tha
 back to back. You send one call and get one answer, instead of thinking between every step.
 
 - `routine.list`: the owner's step routines, each with its steps.
-- `routine.run` with `name`: runs one. You get how each step went and the last step's result.
+- `routine.run` with `name`: runs one. You get how each step went and what each returned
+  (`steps[n].result`): every screen.read, screen.windows and system.run, and the last step. A routine that
+  reads four windows gives you the four readings. They share one budget: a result marked `cut` was
+  shortened; read that window again (screen.read with `find`) for the rest.
   It stops at the first step that fails and tells you which: read the window and go on by hand
   from there. Steps already done are not undone, so do not just run it again.
 - `routine.save` with `name` and `steps`: proposes one. You cannot save a routine: a window on
@@ -212,8 +215,10 @@ How to write steps that still work tomorrow:
 - A `screen.input` step must say its `window` and point by `name` only (click, double_click,
   right_click, move, scroll), plus type, key, wait and wait_for. No x and y, no element numbers:
   they belong to one reading. Begin it with a wait_for, so it starts when the window is ready.
-- End with a `screen.read` step when the point of the routine is to read something: its result
-  is what you get back.
+  A scroll with `until` (see `device.help` topic screen) and the program's own search box both work in a
+  routine: use them when what must be read may not be loaded yet.
+- Put a `screen.read` step after each thing the routine opens to read: every reading comes back,
+  each in its own step's `result`, not only the last one. Use `find` to bring only what matters.
 
 A routine gives you nothing extra. Each step is allowed, asked or refused as if you had sent it
 alone: the owner's switches, the pause, the question before a button that deletes or sends, the
@@ -359,6 +364,14 @@ Seeing and using the screen.
   `stop_if` name shows up, it stops there and you get the window read again: say what happened or decide
   from that reading. Names are the ones `screen.read` shows; guess one only for a `wait_for`. Use this for
   steps that need no thinking; when what comes next depends on what the screen says, read first.
+- What you look for is further up or down a long list (a chat, a feed, a log): one step scrolls until it
+  shows. `{"do": "scroll", "name": "<the list, as screen.read names it>", "amount": -10, "until": "<part of
+  the text>", "times": 8}` scrolls that control `amount` notches at a time (negative is up) until some
+  control whose text CONTAINS `until` is in the window, at most `times` times (1 to 15; 8 if you leave it
+  out). It scrolls nothing if it is already there. It stops, and says so, when the window stops changing
+  (the end of what loads that way) or after `times`. Follow it with a `screen.read` with `find`. For
+  something old or far away, the program's own search is faster and surer: click its search box by name,
+  `type` the words, `key` enter, `wait_for` a result, then read.
 """,
     "reading": """\
 Reading something to the owner, and talking with someone on the screen (another AI, a person in

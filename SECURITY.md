@@ -202,7 +202,9 @@ simulated engine. Not with a real call.
 - Step routines with a real Muse beyond one trial on the author's PC: Muse
   proposed a routine of 8 screen steps, the owner saved it and it ran in full
   in 8 seconds. Not tested with commands inside, with permission questions in
-  the middle, nor Muse going on by hand after a step fails. The rest was
+  the middle, nor Muse going on by hand after a step fails. Returning every
+  reading and scrolling until a text shows up were tested only with
+  stand-ins, not with a real Muse or a real list. The rest was
   tested with a stand-in for Muse and for the screen, and the proposal window
   in a copy of the app with a simulated engine.
 - Pairing on a clean PC and with Bluetooth adapters other than the author's.
@@ -414,7 +416,8 @@ simulado. No con una llamada real.
   del autor: Muse propuso una rutina de 8 pasos de pantalla, el dueño la
   guardó y corrió entera en 8 segundos. No se ha probado con comandos dentro,
   con preguntas de permiso en medio, ni que Muse siga a mano cuando un paso
-  falla. El resto se probó con un doble de Muse y de la pantalla, y la ventana
+  falla. Que vuelvan todas las lecturas y desplazar hasta que aparezca un
+  texto se probaron solo con dobles, no con un Muse ni una lista de verdad. El resto se probó con un doble de Muse y de la pantalla, y la ventana
   de la propuesta en una copia de la app con un motor simulado.
 - La vinculación en un PC limpio y con adaptadores Bluetooth distintos del del
   autor.

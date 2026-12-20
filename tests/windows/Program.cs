@@ -1145,6 +1145,16 @@ Check(routinesBack.Count == 2 && routinesBack[0] == morning && routinesBack[1] =
         && RoutineSteps.Canon("""[{"command":7}]""") is null && RoutineSteps.Canon("[1]") is null && RoutineSteps.Canon("[{") is null,
         "lo que no puede ir en una rutina no se guarda: administrador, apagar, archivos, otra rutina, MCP");
 
+    var stepSeek = RoutineSteps.Describe(RoutineSteps.Canon(
+        "[{\"command\":\"screen.input\",\"params\":{\"window\":\"Chat\",\"steps\":["
+        + "{\"do\":\"scroll\",\"name\":\"Mensajes\",\"amount\":-10,\"until\":\"Zendrhax\",\"times\":6},"
+        + "{\"do\":\"scroll\",\"name\":\"Mensajes\",\"amount\":5,\"until\":\"fin\"},"
+        + "{\"do\":\"scroll\",\"name\":\"Mensajes\",\"amount\":5}]}}]")!);
+    Check(stepSeek.Count == 4
+        && stepSeek[1].EndsWith("Desplazar hacia arriba en «Mensajes» hasta que aparezca un texto con «Zendrhax» (como mucho 6 veces)")
+        && stepSeek[2].EndsWith("Desplazar hacia abajo en «Mensajes» hasta que aparezca un texto con «fin» (como mucho 8 veces)")
+        && stepSeek[3].EndsWith("Desplazar hacia abajo en «Mensajes»"),
+        "desplazar hasta dar con un texto se le cuenta al dueño: hacia dónde, en qué, buscando qué y cuántas veces");
     var stepTold = RoutineSteps.Describe(stepCanon);
     Check(stepTold.Count == 10 && stepTold[0] == "1. Ejecutar este comando: Start-Process notepad"
         && stepTold[1] == "2. En la ventana «Bloc de notas», con el ratón y el teclado:"

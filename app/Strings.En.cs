@@ -674,6 +674,8 @@ internal static class Strings
         ["Arrastrar con el ratón"] = "Drag with the mouse",
         ["Desplazar hacia arriba"] = "Scroll up",
         ["Desplazar hacia abajo"] = "Scroll down",
+        ["Desplazar hacia arriba en «{0}» hasta que aparezca un texto con «{1}» (como mucho {2} veces)"] = "Scroll up in \u201c{0}\u201d until a text with \u201c{1}\u201d shows up ({2} times at most)",
+        ["Desplazar hacia abajo en «{0}» hasta que aparezca un texto con «{1}» (como mucho {2} veces)"] = "Scroll down in \u201c{0}\u201d until a text with \u201c{1}\u201d shows up ({2} times at most)",
         ["Escribir: {0}"] = "Type: {0}",
         ["Pulsar {0}"] = "Press {0}",
         ["Esperar un momento"] = "Wait a moment",

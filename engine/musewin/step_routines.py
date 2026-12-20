@@ -2,7 +2,8 @@
 
 Una rutina de pasos es una lista corta de órdenes de las que Muse ya puede mandar (un comando, unos clics por
 nombre, leer una ventana), guardada con un nombre. Muse la lanza con ``routine.run`` y el PC las ejecuta una
-detrás de otra; Muse recibe al final cómo fue cada una y el resultado de la última.
+detrás de otra; Muse recibe al final cómo fue cada una y lo que devolvió cada paso (``fitted``): una rutina
+que lee cuatro ventanas devuelve las cuatro lecturas, recortadas entre todas a ``MAX_RESULT_CHARS``.
 
 Lo que una rutina NO da:
 
@@ -38,6 +39,9 @@ MAX_STEPS = 12
 MAX_NAME_CHARS = 60         # como el nombre de cualquier rutina en la app
 MAX_STEPS_BYTES = 8000      # todos los pasos de una rutina, escritos
 MAX_RUN_S = 240.0           # lo más que dura una rutina entera
+MAX_RESULT_CHARS = 80_000      # lo que devuelven todos los pasos juntos
+MAX_ACT_CHARS = 1_500          # ...y de eso, un paso que actúa (no es el último): lo que cuenta es lo que se lee
+READS = ("screen.read", "screen.windows", "system.run")
 APP_WAIT_S = 10.0           # lo que tarda la app en decir qué rutinas hay
 SAVE_WAIT_S = 120.0         # lo que tiene el dueño para leer una propuesta y contestar
 # Lo que puede ir en una rutina. Fuera queda lo que el dueño contesta siempre en persona (administrador,
@@ -67,8 +71,10 @@ SPECS = {
     RUN: {
         "description": (
             "Runs one of the owner's step routines, by `name` (routine.list has them). This PC runs its steps "
-            "in order and you get, in one answer, how each went and the last step's result (end a routine "
-            "with screen.read to get what is on the window). It stops at the first step that fails and says "
+            "in order and you get, in one answer, how each went and what each returned, in `steps[n].result`: "
+            "every screen.read, screen.windows and system.run of the routine, and the last step (the others "
+            "only in brief). All of it shares one budget; a result marked `cut` was shortened, so read that "
+            "window again for the rest. It stops at the first step that fails and says "
             "which: then look at the screen and go on by hand, do not just run it again. A routine gives no "
             "extra permission: each step is allowed, asked or refused exactly as if you had sent it alone."),
         "required": {"name": {"type": "string", "description": "The routine's name, as routine.list gives it."}},
@@ -254,7 +260,7 @@ def run(params: object, desk: Desk | None, run_step, clock=time.monotonic) -> tu
     except Wrong as exc:
         refused = error(f"the routine «{name}» cannot run as it is saved ({exc}). Tell the owner; do the steps by hand.")
         return refused, refused
-    started, done, last = clock(), [], None
+    started, done, last, results = clock(), [], None, {}
     for index, step in enumerate(steps, 1):
         left = MAX_RUN_S - (clock() - started)
         failure = None
@@ -269,7 +275,7 @@ def run(params: object, desk: Desk | None, run_step, clock=time.monotonic) -> tu
             done.append({"step": index, "command": step["command"], "ok": False})
             payload = {
                 "routine": found[0]["name"], "completed": False, "stopped_at": index, "of": len(steps),
-                "steps": done, "error": failure,
+                "steps": fitted(done, results, steps), "error": failure,
                 # El paso en el que se paró, entero: para seguir a mano desde ahí sin volver a lanzarlo todo.
                 "failed_step": {"command": step["command"], "params": step["params"]},
                 "next": (f"Steps 1 to {index - 1} were done and are not undone. " if index > 1 else "Nothing was done. ")
@@ -278,11 +284,73 @@ def run(params: object, desk: Desk | None, run_step, clock=time.monotonic) -> tu
             }
             return ok(payload), error(f"stopped at step {index} of {len(steps)}: {failure}")
         done.append({"step": index, "command": step["command"], "ok": True})
+        if last.get("payload") is not None:
+            results[index] = last["payload"]
     log.info("routine done: %d steps in %.1f s", len(steps), clock() - started)
-    payload = {"routine": found[0]["name"], "completed": True, "of": len(steps), "steps": done,
-               "seconds": round(clock() - started, 1),
-               "result": last.get("payload") if isinstance(last, dict) else None}
-    return (answer := ok(payload)), answer
+    payload = {"routine": found[0]["name"], "completed": True, "of": len(steps),
+               "steps": fitted(done, results, steps), "seconds": round(clock() - started, 1)}
+    # En Actividad, cómo fue; lo que leyó cada paso ya tiene su propia línea y no se repite aquí.
+    noted = ok({"routine": found[0]["name"], "completed": True, "of": len(steps), "seconds": payload["seconds"]})
+    return ok(payload), noted
+
+
+def _size(value: object) -> int:
+    return len(json.dumps(value, ensure_ascii=False, default=str))
+
+
+def _shortened(value: object, limit: int) -> object:
+    """El mismo resultado con cada texto de más de ``limit`` letras cortado, diciendo cuántas tenía."""
+    if isinstance(value, str):
+        return value if len(value) <= limit else value[:limit] + f"… [cut: {len(value)} characters in all]"
+    if isinstance(value, list):
+        return [_shortened(one, limit) for one in value]
+    if isinstance(value, dict):
+        return {key: _shortened(one, limit) for key, one in value.items()}
+    return value
+
+
+def _cut(value: object, room: int) -> object:
+    """Un resultado que no cabe en ``room`` letras: sus textos largos se acortan hasta que quepa."""
+    limit = room
+    while limit >= 100:
+        shorter = _shortened(value, limit)
+        if _size(shorter) <= room:
+            return shorter
+        limit //= 2
+    # Muchas piezas pequeñas (una lista larga): se da el principio, tal cual está escrito.
+    written, keep = json.dumps(value, ensure_ascii=False, default=str), max(0, room - 40)
+    while keep > 0 and _size({"beginning": written[:keep]}) > room:      # las comillas de dentro ocupan el doble
+        keep = keep * 4 // 5
+    return {"beginning": written[:keep]}
+
+
+def fitted(done: list[dict], results: dict[int, object], steps: list[dict], budget: int = MAX_RESULT_CHARS) -> list[dict]:
+    """Los pasos hechos, cada uno con lo que devolvió, repartiendo ``budget`` letras entre todos.
+
+    Lo que se lee (``READS``) y el último paso van primero; un paso que solo actúa lleva un resumen corto. Lo
+    que cabe va entero; lo que no, se reparte a partes iguales entre los que piden más y se marca ``cut``.
+    """
+    last = max(results, default=0)
+    room: dict[int, int] = {}
+    for index, result in results.items():
+        reads = steps[index - 1]["command"] in READS or index == last
+        room[index] = _size(result) if reads else min(_size(result), MAX_ACT_CHARS)
+    left = budget
+    # Reparto: los que piden menos que la parte igual se la quedan entera, y lo que sobra es para los demás.
+    for count, index in zip(range(len(room), 0, -1), sorted(room, key=room.get)):
+        room[index] = min(room[index], left // count)
+        left -= room[index]
+    told = []
+    for entry in done:
+        entry = dict(entry)
+        result = results.get(entry["step"])
+        if result is not None:
+            whole = _size(result) <= room[entry["step"]]
+            entry["result"] = result if whole else _cut(result, room[entry["step"]])
+            if not whole:
+                entry["cut"] = True
+        told.append(entry)
+    return told
 
 
 def save(params: object, desk: Desk | None) -> dict:

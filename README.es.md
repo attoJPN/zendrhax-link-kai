@@ -185,7 +185,11 @@ escribe aparte y se cambia de una vez, con la versión anterior de copia.
 (hasta 12) de órdenes que el PC hace seguidas, sin que Muse piense entre una y
 otra. Por ejemplo: abrir tres programas, esperar a que salga una ventana,
 pulsar un botón por su nombre y leer lo que hay. Muse la lanza por su nombre
-y recibe al final cómo fue cada paso y el resultado del último.
+y recibe al final cómo fue cada paso y lo que devolvió cada uno: una rutina
+que abre y lee cuatro ventanas le da las cuatro lecturas, no solo la última
+(si entre todas pasan de unas 80 000 letras, se recortan y se dice cuáles).
+Un paso puede también desplazar una lista hasta que aparezca un texto, para
+lo que quedó más arriba o más abajo de lo que se ve.
 
 - **Los pasos no los escribes tú.** Pídele a Muse que haga la tarea una vez y
   que te la guarde como rutina. Muse solo puede *proponerla*: la app te

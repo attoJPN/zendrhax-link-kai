@@ -448,7 +448,15 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
   2,1 s; por número siguen en 2,9 s, porque ahí nada vuelve a mirar. Lo que hay
   bajo el ratón se comprueba en cada clic como antes (0,1 s cada uno). Se lee
   la ventana de los pasos o, si lo tiene delante, un diálogo suyo. Tras el primero de estos pasos ya no valen números ni píxeles
-  de la lectura anterior. `stop_if` lleva hasta cinco nombres ante los que se
+  de la lectura anterior. Un `scroll` por nombre admite además `until` (un
+  texto) y `times` (1 a 15; 8 si no se dice): el ratón se pone sobre ese
+  control y se desplaza `amount` muescas cada vez hasta que en la ventana
+  haya un control cuyo texto *contenga* ese (`_seek`, `_holds`; sin distinguir
+  mayúsculas). Si ya está, no desplaza. Antes de cada vuelta se mira lo mismo
+  que antes de un paso (pausa, permiso, el ratón del dueño, lo que hay bajo
+  el puntero, los `stop_if`) y entre vuelta y vuelta se dejan 0,25 s para que
+  la lista cargue. Para, diciéndolo, tras `times` vueltas o cuando dos
+  lecturas seguidas son iguales (el final de lo que carga así). `stop_if` lleva hasta cinco nombres ante los que se
   para. Si algo no llega a tiempo, hay dos con ese nombre o sale un `stop_if`,
   no se hace ese paso ni los siguientes y Muse recibe la ventana leída de
   nuevo. Todo lo demás es lo de siempre: el clic pasa por las mismas
@@ -1204,7 +1212,7 @@ cuando Muse la lanza por su nombre.
 | Comando | Qué hace |
 |---|---|
 | `routine.list` | Las rutinas de pasos del dueño: nombre y pasos |
-| `routine.run` | Lanza una por su nombre. Devuelve cómo fue cada paso y el resultado del último |
+| `routine.run` | Lanza una por su nombre. Devuelve cómo fue cada paso y lo que devolvió cada uno |
 | `routine.save` | Propone una al dueño. No guarda nada: devuelve `saved` según lo que él conteste |
 
 Los tres se rigen por el interruptor `routine.run` (encendido o apagado; viene
@@ -1229,7 +1237,13 @@ encendido).
   excluidas, carpetas cerradas, y su línea en Actividad. Al primer paso que
   no acaba bien, la rutina se para y Muse recibe `completed: false`,
   `stopped_at`, el error de ese paso y el paso entero (`failed_step`), para
-  seguir a mano desde ahí; lo hecho no se deshace. Una rutina
+  seguir a mano desde ahí; lo hecho no se deshace. Lo que devolvió cada paso
+  va en `steps[n].result` (`fitted`): enteros los que leen (`screen.read`,
+  `screen.windows`, `system.run`) y el último; de un paso que solo actúa,
+  1500 letras. Entre todos, 80 000 letras (`MAX_RESULT_CHARS`): lo que cabe
+  va entero y lo que no se reparte a partes iguales, con sus textos largos
+  cortados y la marca `cut`. En Actividad la rutina deja cómo fue, sin
+  repetir lo que leyó cada paso, que ya tiene su línea. Una rutina
   dura 240 s como mucho (cada paso recibe el tiempo que queda) y solo corre
   una a la vez.
 - **Proponer** (`routine.save`). El motor comprueba los pasos y manda
@@ -1262,7 +1276,10 @@ encendido).
   paró en el paso 1 porque el ratón del dueño aún se movía (`stopped by the
   owner`); el siguiente corrió entero.
 - **Sin probar:** con comandos dentro, con preguntas de permiso en medio, y
-  que Muse siga a mano tras un paso que falla. Lo demás, con dobles de Muse,
+  que Muse siga a mano tras un paso que falla. Que vuelvan todas las
+  lecturas y el desplazar hasta un texto (`until`) solo se han probado con
+  dobles: no con un Muse ni con una lista de verdad, donde cada programa
+  carga a su manera. Lo demás, con dobles de Muse,
   de la app y de la pantalla, y la ventana de la propuesta en una copia de
   la app con un motor simulado.
 

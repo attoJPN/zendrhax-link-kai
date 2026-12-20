@@ -114,6 +114,85 @@ class FlowTest(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("could not be read", result["error"])
 
+    # --- desplazar hasta encontrar un texto
+
+    def wheels(self) -> list:
+        return [did for did in self.desktop.did if did[0] == "wheel"]
+
+    def test_it_scrolls_a_list_until_a_text_shows_up(self) -> None:
+        chat = element(1, "Mensajes", "List", left=400, top=300)
+        self.looks = [reading(chat, element(2, "hoy: nada nuevo", "Text")),      # para dar con la lista
+                      reading(chat, element(2, "hoy: nada nuevo", "Text")),
+                      reading(chat, element(2, "ayer: hola", "Text")),
+                      reading(chat, element(2, "lunes: alguien dijo Zendrhax Link aquí", "Text"))]
+        result = self.run_steps({"do": "scroll", "name": "Mensajes", "amount": -5, "until": "zendrhax  link"})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["payload"]["checks"], ["found"])
+        self.assertEqual(self.wheels(), [("wheel", -5), ("wheel", -5)])      # dos veces, y a la tercera lectura ya estaba
+        self.assertEqual(self.clicks(), [("move", 440, 315)])               # el ratón, sobre la lista; ningún clic
+
+    def test_it_scrolls_nothing_when_the_text_is_already_there(self) -> None:
+        self.looks = [reading(element(1, "Mensajes", "List"), element(2, "Zendrhax Link ya está", "Text"))]
+        result = self.run_steps({"do": "scroll", "name": "Mensajes", "amount": 5, "until": "Zendrhax"})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.wheels(), [])
+
+    def test_it_stops_at_the_end_of_the_list(self) -> None:
+        chat = element(1, "Mensajes", "List")
+        self.looks = [reading(chat, element(2, "uno", "Text")), reading(chat, element(2, "uno", "Text")),
+                      reading(chat, element(2, "dos", "Text")), reading(chat, element(2, "dos", "Text"))]
+        result = self.run_steps({"do": "scroll", "name": "Mensajes", "amount": 5, "until": "Zendrhax", "times": 10})
+        self.assertFalse(result["ok"])
+        self.assertIn("the window stopped changing", result["error"])
+        self.assertEqual(len(self.wheels()), 2)                             # no sigue dando vueltas en el final
+
+    def test_it_gives_up_after_the_times_it_was_given(self) -> None:
+        chat = element(1, "Mensajes", "List")
+        self.looks = [reading(chat)] + [reading(chat, element(2, f"mensaje {n}", "Text")) for n in range(20)]
+        result = self.run_steps({"do": "scroll", "name": "Mensajes", "amount": 5, "until": "Zendrhax", "times": 3},
+                                {"do": "click", "name": "Mensajes"})
+        self.assertFalse(result["ok"])
+        self.assertIn("after scrolling 3 time(s)", result["error"])
+        self.assertEqual(len(self.wheels()), 3)
+        self.assertEqual([did for did in self.desktop.did if did[0] == "left"], [])     # lo de después no se hace
+
+    def test_a_stop_name_that_scrolls_into_view_stops_it(self) -> None:
+        chat = element(1, "Mensajes", "List")
+        self.looks = [reading(chat), reading(chat), reading(chat, element(2, "Error de conexión", "Text"))]
+        result = self.run_steps({"do": "scroll", "name": "Mensajes", "amount": 5, "until": "Zendrhax"},
+                                stop_if=["Error de conexión"])
+        self.assertFalse(result["ok"])
+        self.assertIn("you said to", result["error"])
+        self.assertEqual(len(self.wheels()), 1)
+
+    def test_until_needs_a_named_scroll_and_a_sane_count(self) -> None:
+        for step, said in (
+                ({"do": "click", "name": "Mensajes", "until": "x"}, "go with scroll and `name`"),
+                ({"do": "scroll", "name": "Mensajes", "amount": 5, "until": "x", "times": 99}, "1 to 15"),
+                ({"do": "scroll", "name": "Mensajes", "amount": 5, "until": "x", "times": True}, "1 to 15"),
+                ({"do": "scroll", "name": "Mensajes", "amount": 5, "until": ""}, "name must be"),
+                ({"do": "scroll", "name": "Mensajes", "amount": 5, "times": 3}, "go with scroll and `name`")):
+            with self.assertRaises(desktop_input.InputError) as caught:
+                desktop_input.parse([step])
+            self.assertIn(said, str(caught.exception), step)
+        parsed = desktop_input.parse([{"do": "scroll", "name": "Mensajes", "amount": -3, "until": " hola   mundo "}])
+        self.assertEqual((parsed[0].until, parsed[0].times), ("hola mundo", desktop_input.SEEK_ROUNDS))
+
+    def test_the_owner_taking_the_mouse_stops_the_scrolling(self) -> None:
+        chat = element(1, "Mensajes", "List")
+        self.looks = [reading(chat)] + [reading(chat, element(2, f"mensaje {n}", "Text")) for n in range(20)]
+        wheel = self.desktop.wheel
+
+        def wheel_and_grab(notches):
+            wheel(notches)
+            if len(self.wheels()) == 2:
+                self.desktop.position = (5, 5)       # el dueño coge el ratón
+        self.desktop.wheel = wheel_and_grab
+        result = self.run_steps({"do": "scroll", "name": "Mensajes", "amount": 5, "until": "Zendrhax", "times": 10})
+        self.assertFalse(result["ok"])
+        self.assertIn("moved the mouse", result["error"])
+        self.assertEqual(len(self.wheels()), 2)
+
     # --- señalar por el nombre
 
     def test_two_controls_with_that_name_are_not_guessed(self) -> None:

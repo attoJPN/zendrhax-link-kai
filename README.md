@@ -190,7 +190,11 @@ as a copy.
 commands the PC does back to back, without Muse thinking in between. For
 example: open three programs, wait for a window, press a button by its name
 and read what is there. Muse runs it by name and gets, at the end, how each
-step went and the result of the last one.
+step went and what each one returned: a routine that opens and reads four
+windows gives it the four readings, not only the last one (if together they
+exceed about 80,000 characters they are cut, and it says which). A step can
+also scroll a list until a text shows up, for what is further up or down than
+what is on screen.
 
 - **You do not write the steps.** Ask Muse to do the task once and to save it
   as a routine. Muse can only *propose* it: the app shows you every step in

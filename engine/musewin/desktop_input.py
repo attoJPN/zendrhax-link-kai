@@ -59,6 +59,9 @@ ALL_STEPS = (*DIRECT, *POINTER_STEPS, "type", "key", "wait", WAIT_FOR)
 MAX_NAME_CHARS = 120
 MAX_WAIT_FOR_S = 30.0       # lo más que espera un paso a que algo aparezca o se vaya
 MAX_FLOW_WAIT_S = 60.0      # y todos los de una petición juntos
+MAX_SEEK_ROUNDS = 15        # veces que un paso desplaza buscando un texto (``until``)
+SEEK_ROUNDS = 8             # ...si no se dice
+SEEK_SETTLE_S = 0.25        # lo que se deja a la lista para cargar lo que asoma, antes de volver a leerla
 MAX_STOPS = 5               # nombres ante los que una petición puede decir que se pare
 POLL_S = 0.15               # cada cuánto se mira la ventana mientras se espera: leerla cuesta centésimas
 NAME_WAIT_S = 1.0           # lo que un paso por nombre aguarda a que su control esté: el clic anterior puede tardar en notarse
@@ -149,6 +152,8 @@ class Step:
     name: str = ""                  # o el nombre de un control, que se busca en la ventana justo antes (``screen_flow``)
     kind: str = ""                  # y, si hace falta, su tipo: Button, Edit...
     gone: bool = False              # ``wait_for``: se espera a que deje de estar
+    until: str = ""                 # ``scroll`` por nombre: se desplaza hasta que haya un control con este texto
+    times: int = 0                  # ...como mucho estas veces
 
 
 def shape(raw: object) -> str:
@@ -415,7 +420,18 @@ def parse(raw: object) -> list[Step]:
                 if isinstance(amount, bool) or not isinstance(amount, int) or not 0 < abs(amount) <= MAX_SCROLL:
                     raise InputError(f"step {index}: amount is the number of wheel notches, 1 to {MAX_SCROLL}; "
                                      "negative scrolls up")
-            steps.append(Step(do, name=_name(item["name"], index), kind=_kind(item, index), amount=amount))
+            until, times = "", 0
+            if do == "scroll" and item.get("until") is not None:
+                until = _name(item["until"], index)
+                times = item.get("times", SEEK_ROUNDS)
+                if isinstance(times, bool) or not isinstance(times, int) or not 0 < times <= MAX_SEEK_ROUNDS:
+                    raise InputError(f"step {index}: times is how many times to scroll at most while looking for "
+                                     f"`until`, 1 to {MAX_SEEK_ROUNDS}")
+            elif "until" in item or "times" in item:
+                raise InputError(f"step {index}: `until` and `times` go with scroll and `name`: scroll that control "
+                                 "until one with that text is in the window")
+            steps.append(Step(do, name=_name(item["name"], index), kind=_kind(item, index), amount=amount,
+                              until=until, times=times))
             looked = looked or index
         elif do in POINTER_STEPS:
             if looked:
@@ -667,6 +683,45 @@ def _there(reading, name: str, kind: str = "") -> list:
             and (not kind or element.kind.casefold() == kind.casefold())]
 
 
+def _holds(reading, text: str) -> bool:
+    """Si en la lectura hay un control cuyo texto contiene ``text`` (un mensaje entero no se sabe de antemano)."""
+    wanted = " ".join(text.split()).casefold()
+    return any(wanted in " ".join(element.name.split()).casefold() for element in reading.elements)
+
+
+def _seek(step: Step, see, desktop: "Desktop", point: tuple[int, int], guard, index: int, total: int, sees,
+          stops: tuple[str, ...]) -> int:
+    """Desplaza sobre ``point`` hasta que en la ventana haya un control con el texto de ``step.until``.
+
+    Devuelve cuántas veces desplazó (0 si ya estaba). ``Unmet`` si no aparece en ``step.times`` veces, o si la
+    lista deja de moverse: se llegó al final. Antes de cada vuelta se mira lo mismo que antes de un paso.
+    """
+    before = None
+    for turn in range(step.times + 1):
+        _owner_check(desktop, point, index, total)
+        if sees is None or not sees():
+            raise Stopped(f"the owner no longer lets you see the screen, so this stopped at step {index} of {total}")
+        reading = see()
+        _stop_seen(reading, stops, index)
+        if reading is None:
+            raise Unmet(f"step {index}: the window could not be read to look for {step.until!r}", index - 1)
+        if _holds(reading, step.until):
+            return turn
+        now = tuple((element.kind, element.name) for element in reading.elements)
+        if turn and now == before:
+            raise Unmet(f"step {index}: scrolled {turn} time(s) and the window stopped changing without anything "
+                        f"that says {step.until!r}: that is the end of what it loads this way. Use the program's "
+                        "own search instead", index - 1)
+        if turn == step.times:
+            break
+        before = now
+        guard()
+        desktop.wheel(step.amount)
+        time.sleep(SEEK_SETTLE_S * desktop.pace)
+    raise Unmet(f"step {index}: nothing that says {step.until!r} showed up after scrolling {step.times} time(s) "
+                f"of {step.amount} notches; it may be further, or not there", index - 1)
+
+
 def _stop_seen(reading, stops: tuple[str, ...], index: int) -> None:
     for name in stops:
         if reading is not None and _there(reading, name):
@@ -863,7 +918,21 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                         brake(view, step, point, index - 1, eye)
                         # Mirar lleva unas décimas: si el dueño cogió el ratón entretanto, el clic caería en otro sitio.
                         _owner_check(desktop, point, index, total)
-                _point(desktop, step, point, end, check if step.do in PRESS_STEPS else None, quick)
+                if step.until:
+                    _tell(point)
+                    desktop.move(*point)
+                    time.sleep(desktop.pause / 3)
+
+                    def over(point=point, index=index) -> None:
+                        # Lo que hay bajo el ratón puede haber cambiado entre una vuelta y otra.
+                        under = desktop.at(*point)
+                        _guard(under, index)
+                        if expected and (under.pid != expected or not desktop.related(anchor, under.handle)):
+                            raise InputError(f"step {index}: another window ({under.title or under.process}) "
+                                             "covers that spot; use screen.read again")
+                    _seek(step, see, desktop, point, over, index, total, sees, stops)
+                else:
+                    _point(desktop, step, point, end, check if step.do in PRESS_STEPS else None, quick)
                 last = end or point     # donde lo dejó Muse: si luego está en otro sitio, lo movió el dueño
             elif step.do == "wait":
                 early = _wait(desktop, step.seconds, last, index, total, calm if index == total else None)
@@ -884,6 +953,8 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                 checks.append("waited")
             elif step.do == WAIT_FOR:
                 checks.append("gone" if step.gone else "appeared")
+            elif step.until:
+                checks.append("found")
             elif step.do in POINTER_STEPS and desktop.cursor() != last:
                 checks.append("pointer_moved")
             elif after.handle != before.handle:

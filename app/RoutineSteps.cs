@@ -193,6 +193,10 @@ public static class RoutineSteps
     {
         var (action, name) = (Word(step, "do"), Word(step, "name"));
         var (typed, keys, gone) = (Flat(Word(step, "text")), Word(step, "keys"), Word(step, "gone"));
+        // Desplazar buscando un texto: hasta cuántas veces (8 si no se dice, como en el motor).
+        var (until, times) = (Word(step, "until"), Number(step, "times"));
+        var up = Number(step, "amount").StartsWith('-');
+        if (times.Length == 0) times = "8";
         string At(string what) => name.Length > 0 ? Loc.T("{0} en «{1}»", what, name) : what;
         var told = action switch
         {
@@ -200,7 +204,10 @@ public static class RoutineSteps
             "double_click" => At(Loc.T("Hacer doble clic")),
             "right_click" => At(Loc.T("Hacer clic con el botón derecho")),
             "move" => At(Loc.T("Mover el ratón")),
-            "scroll" => At(Number(step, "amount").StartsWith('-') ? Loc.T("Desplazar hacia arriba") : Loc.T("Desplazar hacia abajo")),
+            "scroll" when until.Length > 0 && name.Length > 0 => up
+                ? Loc.T("Desplazar hacia arriba en «{0}» hasta que aparezca un texto con «{1}» (como mucho {2} veces)", name, until, times)
+                : Loc.T("Desplazar hacia abajo en «{0}» hasta que aparezca un texto con «{1}» (como mucho {2} veces)", name, until, times),
+            "scroll" => At(up ? Loc.T("Desplazar hacia arriba") : Loc.T("Desplazar hacia abajo")),
             "type" => Loc.T("Escribir: {0}", typed),
             "key" => Loc.T("Pulsar {0}", keys),
             "wait" => Loc.T("Esperar un momento"),
@@ -208,7 +215,7 @@ public static class RoutineSteps
             "wait_for" => Loc.T("Esperar a que aparezca «{0}»", name),
             _ => "",
         };
-        string[] known = ["do", "name", "kind", "text", "keys", "seconds", "gone", "amount"];
+        string[] known = ["do", "name", "kind", "text", "keys", "seconds", "gone", "amount", "until", "times"];
         var odd = step.ValueKind != JsonValueKind.Object || told.Length == 0
             || step.EnumerateObject().Any(part => !known.Contains(part.Name));
         return odd ? step.GetRawText() : told;

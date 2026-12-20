@@ -236,7 +236,9 @@ COMMAND_SPECS = {
                 "exactly that text is in the window and enabled, or until none is; and click, double_click, "
                 "right_click, move and scroll take `name` (and `kind`, such as Button) instead of element: "
                 "the PC finds that control in the window as it is at that moment and clicks only if exactly "
-                "one matches. After the first of these, point only with `name`. If what a step waits for or "
+                "one matches. A scroll by `name` with `until` (a text) scrolls that control, up to `times` "
+                f"times (1 to {desktop_input.MAX_SEEK_ROUNDS}), until a control containing that text is in the "
+                "window. After the first of these, point only with `name`. If what a step waits for or "
                 "names is not there, it stops and you get the window read again."
             )},
         },
