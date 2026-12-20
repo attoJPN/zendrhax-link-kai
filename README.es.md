@@ -552,7 +552,7 @@ de que se reiniciaba: suele volver en un par de minutos sin que hagas nada.
 reintentando…» y antes funcionaba, puede que el servidor de tu Muse esté dormido:
 Meta lo suspende a ratos, y por ahora no deja que
 un dispositivo lo despierte
-([aviso abierto](https://github.com/facebookincubator/muse-gadget-sdk/issues/701)).
+([aviso abierto](https://github.com/meta/muse-gadget-sdk/issues/701)).
 Abre Muse en el móvil, en la web o en el chat de la app, y el PC se conecta solo.
 
 ## Capturas
@@ -631,7 +631,7 @@ inventados. Hay más en [`media/`](media).
 ## Para desarrolladores
 
 - `engine/`: el dispositivo, en Python, sobre el
-  [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk)
+  [Muse Gadget SDK](https://github.com/meta/muse-gadget-sdk)
   oficial de Meta (en `vendor/`, sin modificar).
 - `app/`: la app de Windows, C# y WinUI 3.
 - `installer/`: el instalador, Inno Setup.

@@ -9,6 +9,8 @@ Estas cosas del SDK no funcionan en Windows tal cual:
   (archivo y carpeta de CA), que en Windows no existen.
 - ``config.py`` guarda las credenciales en claro, confiando en los permisos de
   root; aquí se cifran con Windows (``secret_store``).
+- ``config.py`` asegura cada guardado abriendo la carpeta con ``os.open``, que
+  en Windows falla siempre: sin sustituirlo, ningún guardado terminaría bien.
 
 Aquí se sustituyen sin tocar el código de ``vendor/``. La ejecución de
 comandos (bash, procesos de Unix) se sustituye aparte, en ``executor_win.py``.
@@ -75,6 +77,29 @@ def _pwd_shim() -> types.ModuleType:
     return module
 
 
+def _sync_dir_windows(directory) -> None:
+    """Lo que hace ``config._sync_dir`` (que el cambio de nombre de un archivo recién guardado aguante un corte de
+    luz), con lo que Windows ofrece: vaciar a disco la carpeta. Si Windows no deja, no se hace y no es un error: el
+    archivo ya está escrito y vaciado, y el SDK también sigue cuando un sistema de archivos no sabe hacerlo."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                     wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.FlushFileBuffers.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    # GENERIC_WRITE, compartida con todos, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS (lo que permite abrir una carpeta).
+    handle = kernel32.CreateFileW(str(directory), 0x40000000, 0x7, None, 3, 0x02000000, None)
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        return
+    try:
+        kernel32.FlushFileBuffers(handle)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def _windows_trust_store_check(tls_module) -> None:
     """Misma comprobación que el SDK (raíces comprometidas), sobre el almacén de Windows.
 
@@ -114,6 +139,7 @@ def install() -> None:
         from musewin import secret_store
 
         _windows_trust_store_check(tls)
+        config._sync_dir = _sync_dir_windows
         secret_store.install(config)
     _installed = True
 

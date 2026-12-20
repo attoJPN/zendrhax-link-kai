@@ -62,7 +62,7 @@ activas.
 | `docs/` | La guía de vinculación que la app muestra (`vincular.html`, `pairing.html`) y este documento | HTML, Markdown |
 | `media/` | Capturas y vídeo de demostración, hechos con datos de ejemplo; no van en el instalador | PNG, MP4 |
 
-El motor parte del [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk)
+El motor parte del [Muse Gadget SDK](https://github.com/meta/muse-gadget-sdk)
 de Meta (Apache 2.0). Se reutiliza el emparejado, la sesión cifrada y el cliente
 de Muse. Se adaptan a Windows tres piezas:
 
@@ -73,7 +73,7 @@ de Muse. Se adaptan a Windows tres piezas:
 Las aprobaciones se enganchan donde el ejemplo oficial `command_guard`
 intercepta cada comando (`Service.run_command`).
 
-La copia del SDK es del 16 de diciembre de 2026 (el commit está en
+La copia del SDK es del 20 de diciembre de 2026 (el commit está en
 `vendor/muse-gadget-sdk/VENDORED.txt`). Lo que cambia para la app:
 
 - **Nombre del PC en Muse:** una vinculación nueva usa `gadget-xxxxxx`; las de
@@ -88,6 +88,29 @@ La copia del SDK es del 16 de diciembre de 2026 (el commit está en
   cierra y ya no ejecuta nada. El SDK lo comprueba antes de cada envío y de cada
   comando; si el archivo no ha cambiado, `secret_store.py` contesta con lo ya
   leído, para que un antivirus que lo coja un momento no corte la conexión.
+- **Renovación de claves que se corta** (copia del 20 de diciembre): Meta gasta
+  la clave de renovación al recibirla y acepta la anterior una sola vez; dos
+  respuestas perdidas seguidas desvinculaban el PC. Ahora el SDK:
+  - apunta la renovación antes de pedirla (`.rotation.json`, con una huella de
+    la clave, nunca la clave) y borra el apunte cuando las nuevas están guardadas;
+  - la hace en un hilo propio (`rotate_tokens`), que guarda las claves nuevas en
+    cuanto llegan aunque el servicio ya esté parando o cancelado;
+  - al parar espera a esa renovación como mucho 8 segundos
+    (`ROTATION_STOP_WAIT_S`); la app da 10 al motor antes de matarlo;
+  - si una renovación pudo llegar a Meta sin respuesta, no la repite hasta
+    pasados 5 minutos;
+  - si aun así Meta rechaza la clave, quita la vinculación y deja una nota sin
+    claves (`.pairing.held`, solo el id del PC). La app no enseña esa nota:
+    dice que hay que vincular, como con cualquier vinculación perdida.
+- **Lo que el motor sustituye para eso** (`_bootstrap.py`, `secret_store.py`):
+  - `config._sync_dir`: el SDK asegura cada guardado abriendo la carpeta con
+    `os.open`, que en Windows falla siempre (`PermissionError`); sin sustituirlo
+    ningún guardado terminaría bien. Aquí se vacía la carpeta con
+    `FlushFileBuffers` y, si Windows no deja, se sigue sin error.
+  - `config.end_rotation`: no borra el apunte mientras las claves nuevas estén
+    solo en memoria (cuando Windows no pudo cifrarlas o escribirlas).
+  - Pruebas: `engine/tests/test_token_rotation_win.py`, con claves inventadas y
+    sin red. No se ha probado con una renovación real cortada.
 
 ## Uso del motor
 
@@ -2900,7 +2923,7 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
   (`POST /vm/wake`), pero Meta contesta 401 a los dispositivos. Vuelve sola a veces,
   y al abrir Muse en el móvil o en la web. Mientras, la app reintenta cada minuto y
   no hace falta vincular otra vez. Lo siguen en
-  [una incidencia del SDK](https://github.com/facebookincubator/muse-gadget-sdk/issues/701).
+  [una incidencia del SDK](https://github.com/meta/muse-gadget-sdk/issues/701).
   Si Muse avisa antes de cortar (`service.notice`), el código queda en `engine.log`.
 - Lo que sigue no tiene arreglo dentro de la app, y se dice para no prometer más
   de lo que hay:

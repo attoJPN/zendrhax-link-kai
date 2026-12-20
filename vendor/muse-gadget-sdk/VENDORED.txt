@@ -1,4 +1,4 @@
-Origen: https://github.com/facebookincubator/muse-gadget-sdk
-Commit: 3281d7cc4f9a6437d024e36cacbeaec1319d49c7 (2026-12-16)
+Origen: https://github.com/meta/muse-gadget-sdk
+Commit: a5754939e9627d5e5770a5293aed1f85d6b39205 (2026-12-20)
 Carpetas: linux/, protocols/ y LICENSE (Apache-2.0), sin modificar.
 No editar aqui: las adaptaciones a Windows van en engine/.

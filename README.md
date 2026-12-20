@@ -556,7 +556,7 @@ you doing anything.
 **If it stays on "Waiting for Muse to wake up…"** or "No connection; trying
 again…" and it worked before, your Muse's server may be asleep: Meta suspends it
 at times, and for now does not let a device
-wake it ([open report](https://github.com/facebookincubator/muse-gadget-sdk/issues/701)).
+wake it ([open report](https://github.com/meta/muse-gadget-sdk/issues/701)).
 Open Muse on your phone, on the web or in the app's chat, and the PC connects by
 itself.
 
@@ -635,7 +635,7 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
 ## For developers
 
 - `engine/`: the device, in Python, built on Meta's official
-  [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk)
+  [Muse Gadget SDK](https://github.com/meta/muse-gadget-sdk)
   (in `vendor/`, unmodified).
 - `app/`: the Windows app, C# and WinUI 3.
 - `installer/`: the installer, Inno Setup.

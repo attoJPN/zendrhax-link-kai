@@ -160,7 +160,7 @@ def state(config, directory: Path | None = None) -> str:
 def install(config) -> None:
     """Sustituye en ``musegadget.config`` las lecturas y escrituras de credenciales."""
     plain_token, plain_load, plain_save = config.sdk_token, config.load_json, config.save_json
-    plain_is = config.pairing_is
+    plain_is, plain_end = config.pairing_is, config.end_rotation
 
     def sdk_token(directory: Path | None = None) -> str | None:
         if os.environ.get(config.SDK_TOKEN_ENV):
@@ -260,8 +260,15 @@ def install(config) -> None:
             _waiting.pop(str(path), None)
             _known[str(path)] = (dict(data), _stamp(path))
 
+    def end_rotation(directory: Path | None = None) -> None:
+        """El SDK apunta cada renovación de claves antes de pedirla y borra el apunte cuando las nuevas están
+        guardadas. Aquí «guardadas» puede ser solo en memoria (``save_json``): mientras no estén en el disco, el
+        apunte se queda, porque un cierre ahora dejaría en el disco las claves de antes, ya usadas una vez."""
+        if waiting(directory) is None:
+            plain_end(directory)
+
     config.sdk_token, config.load_json, config.save_json = sdk_token, load_json, save_json
-    config.pairing_is = pairing_is
+    config.pairing_is, config.end_rotation = pairing_is, end_rotation
 
 
 def has_pairing(config, directory: Path | None = None) -> bool:
