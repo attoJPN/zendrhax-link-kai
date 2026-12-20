@@ -14,6 +14,10 @@ public sealed record Routine(string Id, string Name, string Text, string At = ""
 
     public bool Timed => At.Length > 0;
 
+    /// <summary>Los pasos que el PC ejecuta seguidos cuando Muse la lanza por su nombre (<see cref="RoutineSteps"/>),
+    /// escritos tal como se guardan; vacío en las que solo son un texto.</summary>
+    public string Steps { get; init; } = "";
+
     /// <summary>No es como el dueño la guardó desde la app: apareció o cambió por fuera. No se manda hasta que
     /// él la revise. No se guarda en el archivo: se deduce del sello al leer.</summary>
     public bool Strange { get; init; }
@@ -135,8 +139,11 @@ public static class Routines
                 if (id.Length > 0 && Problem(name, text, at) is null && found.Count < Most && found.All(other => other.Id != id))
                 {
                     var state = Read("state");
+                    // Unos pasos que no valgan no se quedan: y como el sello los llevaba, la rutina sale como extraña.
+                    var steps = one.TryGetProperty("steps", out var listed) && listed.ValueKind == JsonValueKind.Array
+                        ? RoutineSteps.Canon(listed.GetRawText()) ?? "" : "";
                     found.Add(new Routine(id, name.Trim(), text, Hour(at) ?? "", Read("last_run"),
-                        state is Routine.Pending or Routine.Sent or Routine.Failed ? state : ""));
+                        state is Routine.Pending or Routine.Sent or Routine.Failed ? state : "") { Steps = steps });
                 }
             }
         }
@@ -146,8 +153,20 @@ public static class Routines
         return found;
     }
 
-    public static string Write(IEnumerable<Routine> all) => JsonSerializer.Serialize(
-        all.Select(routine => new { id = routine.Id, name = routine.Name, text = routine.Text, at = routine.At, last_run = routine.LastRun, state = routine.State }));
+    public static string Write(IEnumerable<Routine> all) => JsonSerializer.Serialize(all.Select(routine =>
+    {
+        var one = new Dictionary<string, object>
+        {
+            ["id"] = routine.Id, ["name"] = routine.Name, ["text"] = routine.Text, ["at"] = routine.At,
+            ["last_run"] = routine.LastRun, ["state"] = routine.State,
+        };
+        if (RoutineSteps.Canon(routine.Steps) is { } steps)
+        {
+            using var read = JsonDocument.Parse(steps);
+            one["steps"] = read.RootElement.Clone();
+        }
+        return one;
+    }));
 
     private static string? ReadFile() => ReadWhole(File);
 
@@ -233,9 +252,54 @@ public static class Routines
         }
     }
 
-    /// <summary>La huella de lo que decide qué se manda y cuándo. Cuándo se mandó la última vez no entra.</summary>
-    public static string Print(Routine routine) => Convert.ToHexString(SHA256.HashData(
-        Encoding.UTF8.GetBytes(string.Join("\n", routine.Id, routine.Name, routine.At, routine.Text))));
+    /// <summary>La huella de lo que decide qué se manda y cuándo, y de los pasos que el PC ejecutaría. Cuándo se
+    /// mandó la última vez no entra. La de una rutina sin pasos es la de siempre: las de antes siguen selladas.</summary>
+    public static string Print(Routine routine)
+    {
+        var plain = Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes(string.Join("\n", routine.Id, routine.Name, routine.At, routine.Text))));
+        return routine.Steps.Length == 0 ? plain
+            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("steps\n" + plain + "\n" + routine.Steps)));
+    }
+
+    /// <summary>Las rutinas de pasos que Muse puede ver y lanzar: las del dueño, selladas. Sin el primer sello, ninguna.</summary>
+    public static List<Routine> Offered() =>
+        Unsealed ? [] : [.. Load().Where(routine => !routine.Strange && routine.Steps.Length > 0)];
+
+    /// <summary>La rutina a la que irían los pasos que Muse propone con ese nombre: la que ya se llama así, si hay una sola.</summary>
+    public static Routine? Named(string name) =>
+        Load().Where(routine => SameName(routine.Name, name)).ToList() is [var only] ? only : null;
+
+    private static bool SameName(string one, string other) => string.Equals(
+        string.Join(' ', one.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),
+        string.Join(' ', other.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// El dueño aceptó los pasos que Muse propuso: se guardan con ese nombre. Si ya tiene una rutina que se llama
+    /// así, los pasos son para ella (su texto y su hora no cambian); si no, es una nueva, con <paramref name="text"/>
+    /// como lo que se le escribe a Muse. Devuelve por qué no se guardó, o null si se guardó.
+    /// </summary>
+    public static string? Keep(string name, string steps, string text)
+    {
+        name = string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (RoutineSteps.Canon(steps) is not { } canon || Problem(name, text, "") is not null) return "invalid";
+        var all = Load();
+        var same = all.Where(routine => SameName(routine.Name, name)).ToList();
+        if (same.Count > 1 || same.Any(routine => routine.Strange)) return "invalid";    // no se sabe cuál, o no es del dueño
+        if (same.Count == 1)
+        {
+            all[all.IndexOf(same[0])] = same[0] with { Steps = canon };
+        }
+        else if (all.Count >= Most)
+        {
+            return "full";
+        }
+        else
+        {
+            all.Add(new Routine(Guid.NewGuid().ToString("N"), name, text) { Steps = canon });
+        }
+        return Save(all) ? null : "disk";
+    }
 
     private static Dictionary<string, string> Prints(string seal)
     {

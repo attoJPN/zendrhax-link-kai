@@ -163,6 +163,7 @@ class ExecutorTest(unittest.TestCase):
         self.assertEqual(sorted(specs), [
             "clipboard.read", "clipboard.write", "device.health", "device.help", "device.presence", "file.backups", "file.create", "file.edit",
             "file.glob", "file.grep", "file.read", "file.restore", "file.text", "file.write", "pc.brightness", "pc.lock", "pc.power", "pc.volume",
+            "routine.list", "routine.run", "routine.save",
             "screen.arrange", "screen.capture", "screen.input", "screen.point", "screen.read", "screen.windows", "system.admin", "system.run"])
         self.assertIn("PowerShell", specs["system.run"]["description"])
         self.assertIn("cwd", specs["system.run"]["optional"])
@@ -288,7 +289,7 @@ class PermissionsTest(unittest.TestCase):
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
             "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "screen.brake": "allow", "system.vaults": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny", "pc.clipboard": "ask", "pc.controls": "ask", "pc.power": "deny", "lock.personal": "deny", "lock.system": "deny",
-            "lock.isolated": "deny", "lock.container": "deny", "system.secrets": "deny"})
+            "lock.isolated": "deny", "lock.container": "deny", "system.secrets": "deny", "routine.run": "allow"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
         permissions = Permissions(self.path)
@@ -327,7 +328,7 @@ class PermissionsTest(unittest.TestCase):
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
             "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "screen.brake": "allow", "system.vaults": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny", "pc.clipboard": "ask", "pc.controls": "ask", "pc.power": "deny", "lock.personal": "deny", "lock.system": "deny",
-            "lock.isolated": "deny", "lock.container": "deny", "system.secrets": "deny"})
+            "lock.isolated": "deny", "lock.container": "deny", "system.secrets": "deny", "routine.run": "allow"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
     def test_an_answer_cannot_claim_a_setting(self) -> None:

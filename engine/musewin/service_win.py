@@ -39,7 +39,7 @@ from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, elevated, notices, own_files, pair_assistant, pause, profiles, senses
-from musewin import chat_extras, muse_picture, pointing, press_brake, quick_chat, project_access, screen_use, secret_store, sessions, text_files, voice_talk, watches, window_watch
+from musewin import chat_extras, muse_picture, pointing, press_brake, quick_chat, project_access, screen_use, secret_store, sessions, step_routines, text_files, voice_talk, watches, window_watch
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -331,6 +331,9 @@ class WindowsService(Service):
 
     # Los números de los controles pertenecen a una sola lectura, incluso durante el diálogo.
     _screen_lock: object = field(default_factory=threading.Lock, repr=False)
+    # Las rutinas de pasos del dueño viven en la app: se le piden por aquí (``step_routines.Desk``). Y de una en una.
+    routines: object | None = None
+    _routine_lock: object = field(default_factory=threading.Lock, repr=False)
 
     def _run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         if not name.startswith("screen."):
@@ -367,6 +370,8 @@ class WindowsService(Service):
             if self.activity is not None:
                 self.activity.record(name, params, Decision.OFF, result, int((time.monotonic() - started) * 1000))
             return result
+        if name in step_routines.COMMANDS:
+            return self._routine(name, params, started)
         if name == presence.COMMAND:    # si el dueño está delante: no lee datos ni cambia nada
             current = self.approver.modes() if self.approver is not None else dict(modes.DEFAULTS)
             if current.get(presence.COMMAND, modes.ALLOW) == modes.DENY:
@@ -581,6 +586,29 @@ class WindowsService(Service):
     def _reads_freely(self, params: dict) -> bool:
         """Si Muse leería ese archivo sin preguntar: solo entonces el chat puede llevar líneas que ya tiene."""
         return self.approver is not None and self.approver.reads_freely(params)
+
+    def _routine(self, name: str, params: dict, started: float) -> dict:
+        """Las rutinas de pasos del dueño. Lanzar una no da ningún permiso: cada paso vuelve a pasar por aquí
+        (``_run_command``) como si Muse lo mandara suelto, con su pausa, su permiso y su pregunta."""
+        current = self.approver.modes() if self.approver is not None else dict(modes.DEFAULTS)
+        decision, told = Decision.AUTO, None
+        if current.get(step_routines.KIND, modes.ALLOW) == modes.DENY:
+            decision, noted = Decision.OFF, error(step_routines.OFF)
+        elif name == step_routines.LIST:
+            noted = step_routines.listing(self.routines)
+        elif name == step_routines.SAVE:
+            noted = step_routines.save(params, self.routines)
+        elif not self._routine_lock.acquire(blocking=False):
+            noted = error("Another routine is running. Wait for its result.")
+        else:
+            try:
+                told, noted = step_routines.run(params, self.routines, self._run_command)
+            finally:
+                self._routine_lock.release()
+        if self.activity is not None:
+            self.activity.record(name, params if isinstance(params, dict) else {}, decision, noted,
+                                 int((time.monotonic() - started) * 1000))
+        return noted if told is None else told
 
     def _paused(self, name: str) -> bool:
         return self.pause is not None and self.pause.active and name not in pause.ANSWERS_PAUSED
@@ -1286,6 +1314,7 @@ def run(app: bool = False) -> int:
             awake=keeper,
             pause=brake,
             screen_use=screen_use.ScreenUse(link.send if link is not None else None),
+            routines=step_routines.Desk(link.send) if link is not None else None,
             talk=voice_talk.Talk(send) if send is not None else None,
         )
         hub.on_change = service.tools_changed
@@ -1412,6 +1441,9 @@ def run(app: bool = False) -> int:
                     threading.Thread(
                         target=lambda asked=message: link.send(recovery_answer(executor, service.activity, asked)),
                         name="musewin-recovery", daemon=True).start()
+                elif message.get("op") in ("routines", "routine_answer"):
+                    if service.routines is not None:
+                        service.routines.take(message)
                 elif message.get("op") == "cancel_watch":
                     watches.cancel(watches_dir(), message.get("id"))
                     link.send({"event": "watches", "watches": watcher.listing()})

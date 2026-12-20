@@ -171,7 +171,7 @@ send them with one click, or by themselves at a set time every day. The app
 types the request in the chat as if you wrote it, so permissions are the usual
 ones. A routine with a time only goes out if the app is open (the tray counts)
 and Muse is connected at that time; otherwise that day is skipped. Muse cannot
-create or change routines. A routine goes out by itself at most once a day: it
+save, change or remove routines. A routine goes out by itself at most once a day: it
 is noted before it is sent, and if it cannot be noted it is not sent. If the
 app never learns whether Muse received it, the list says so and it is not
 repeated by itself.
@@ -185,6 +185,38 @@ time, it tells you and none goes out by itself until it can (by hand they
 do). And if a save fails halfway, the routine you had stays as it was: the
 list is written aside and swapped in at once, with the previous version kept
 as a copy.
+
+**Step routines.** A routine can also carry steps: a short list (up to 12) of
+commands the PC does back to back, without Muse thinking in between. For
+example: open three programs, wait for a window, press a button by its name
+and read what is there. Muse runs it by name and gets, at the end, how each
+step went and the result of the last one.
+
+- **You do not write the steps.** Ask Muse to do the task once and to save it
+  as a routine. Muse can only *propose* it: the app shows you every step in
+  plain words, in full, and it is saved only if you press "Save". You then see
+  it under **Routines**, with its steps, and can remove it or remove its
+  steps.
+- **It grants no permission.** Each step goes through the same checks as if
+  Muse sent it on its own: your switches, the questions, the pause, the button
+  brake, excluded apps and closed folders. If a step needs your yes, the
+  routine asks you there; if you say no, it stops.
+- **What it can hold:** a command, mouse and keyboard in a named window and
+  pointing by the name of what is pressed (never by pixels), reading a window,
+  the window list, arranging a window, leaving a text on the clipboard, volume
+  and brightness. Left out: administrator commands, shutting down or locking
+  the PC, changing files, terminals, MCP servers and another routine.
+- **What it saves and what it does not.** It saves Muse's round trips between
+  steps: a task of five fixed steps goes from five rounds of thinking to one.
+  It does not save what needs judgement (what is new, what matters, what to
+  answer), nor the permission questions. And it is brittle to change: if a
+  window is renamed or a button's text changes, the routine stops at that step
+  and Muse goes on by hand; what was already done is not undone.
+- The steps are inside the seal: if someone changes one outside the app, the
+  routine shows as strange and Muse can no longer run it until you review it.
+  It is turned off as a whole under **Permissions → Run your step routines**
+  (on by default). A routine lasts 4 minutes at most, and only one runs at a
+  time.
 
 <p>
   <img src="media/screenshots/13-mascot-bubble.png" width="49%" alt="The mascot says Muse's message in a bubble with a time bar">
@@ -607,7 +639,8 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
 - "Act only" mode, also off by default, is that same call without hearing
   Muse: the microphone is sent to Muse while it is open (up to 10 minutes
   with nobody speaking, 30 in total).
-- Routines are stored on your PC and go out as your own messages to Muse.
+- Routines are stored on your PC and go out as your own messages to Muse. The
+  steps of a step routine are shown to Muse when it asks for them.
 - "Report a problem" opens GitHub in your browser. The report goes to your
   clipboard and you paste it: it carries no names, paths or conversations, and
   the app shows the exact text before copying it.

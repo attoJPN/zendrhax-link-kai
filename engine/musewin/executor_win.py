@@ -42,7 +42,7 @@ from pathlib import Path
 
 from musegadget import __version__, config, fileops
 from musewin import screen_actions
-from musewin import clipboard, container, isolation, pc_controls, secret_env, window_arrange
+from musewin import clipboard, container, isolation, pc_controls, secret_env, step_routines, window_arrange
 from musewin import desktop_input, elevated, file_backup, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
@@ -385,6 +385,7 @@ COMMAND_SPECS = {
     **clipboard.SPECS,
     **pc_controls.SPECS,
     **window_arrange.SPECS,
+    **step_routines.SPECS,
     pc_help.COMMAND: pc_help.SPEC,
     presence.COMMAND: presence.SPEC,
     file_backup.LIST: file_backup.LIST_SPEC,

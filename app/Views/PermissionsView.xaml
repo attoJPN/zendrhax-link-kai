@@ -186,6 +186,13 @@
                                          Glyph="&#xE7E8;"
                                          Header="Apagar, reiniciar o suspender" />
 
+                <controls:PermissionCard x:Name="StepRoutinesCard"
+                                         CanAsk="False"
+                                         Command="routine.run"
+                                         Description="Muse puede ver las rutinas de pasos que guardaste, lanzarlas por su nombre y proponerte una nueva, que solo se guarda si tú la aceptas. No da ningún permiso: cada paso se permite, se pregunta o se niega como siempre."
+                                         Glyph="&#xE8FD;"
+                                         Header="Lanzar tus rutinas de pasos" />
+
                 <controls:PermissionCard x:Name="HealthCard"
                                          CanAsk="False"
                                          Command="device.health"

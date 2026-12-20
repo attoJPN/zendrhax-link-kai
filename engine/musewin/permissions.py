@@ -74,6 +74,8 @@ MODES = {
     "pc.controls": (ASK, ALLOW, DENY),
     # Suspender, apagar o reiniciar: cierra lo que el dueño tenga abierto, así que se pregunta siempre.
     "pc.power": (ASK, DENY),
+    # Las rutinas de pasos del dueño (step_routines.py): que Muse las lance y las proponga. Cada paso sigue con su permiso.
+    "routine.run": (ALLOW, DENY),
     # Cerrarle a Muse las carpetas personales y las del sistema (folder_lock.py). «allow» es el bloqueo puesto.
     "lock.personal": (ALLOW, DENY),
     "lock.system": (ALLOW, DENY),
@@ -88,7 +90,7 @@ DEFAULTS = {
     "chat.approve.admin": DENY, "pause.terminals": DENY, "system.brake": ALLOW, "screen.brake": ALLOW, "system.vaults": ALLOW,
     "system.secrets": DENY,
     "sense.disk": DENY, "sense.crash": DENY, "sense.downloads": DENY, "sense.restart": DENY, "sense.act": DENY,
-    "pc.clipboard": ASK, "pc.controls": ASK, "pc.power": DENY, "lock.personal": DENY, "lock.system": DENY, "lock.isolated": DENY,
+    "pc.clipboard": ASK, "pc.controls": ASK, "pc.power": DENY, "routine.run": ALLOW, "lock.personal": DENY, "lock.system": DENY, "lock.isolated": DENY,
     "lock.container": DENY,
 }
 
@@ -107,7 +109,9 @@ SAME_AS = {"screen.read": "screen.capture",
            # Volumen, brillo y bloquear: los mandos del PC.
            "pc.volume": "pc.controls", "pc.brightness": "pc.controls", "pc.lock": "pc.controls",
            # La lista de ventanas es mirar la pantalla; colocarlas o cerrarlas, actuar en ella.
-           "screen.windows": "screen.capture", "screen.arrange": "screen.input"}
+           "screen.windows": "screen.capture", "screen.arrange": "screen.input",
+           # Ver las rutinas de pasos y proponer una van con lanzarlas.
+           "routine.list": "routine.run", "routine.save": "routine.run"}
 
 
 # Lo que solo le enseña algo al dueño: se apaga con el permiso del otro, pero no pregunta. Señalar en la

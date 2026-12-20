@@ -1128,7 +1128,7 @@ hora «HH:mm» opcional.
 - Están en `routines.json`, en la carpeta de datos de la app. Los comandos de
   archivos de Muse rechazan esa carpeta y un comando que la nombre se pregunta
   siempre (`own_files.py`), para que no se deje encargos a sí mismo. El motor no
-  sabe nada de ellas.
+  guarda ninguna: las de pasos se las pide a la app (más abajo).
 - Mandar una es escribir su texto en el chat con `chat_send`, igual que desde el
   chat rápido. Los permisos de lo que Muse haga después son los de siempre.
 - La que sale sola a su hora va con `auto`: el dueño puede no estar, así que ni
@@ -1195,6 +1195,69 @@ hora «HH:mm» opcional.
   pedirle a Windows que descifre y vuelva a cifrar el sello. Evita que baste
   con escribir un JSON para dejarle un encargo a Muse. A Muse la carpeta ya se
   le cierra por otro lado (`own_files`, y el modo aislado).
+
+### Rutinas de pasos (`step_routines.py`, `RoutineSteps.cs`, `App.Routines.cs`)
+
+Una rutina puede llevar `steps`: hasta 12 órdenes que el PC ejecuta seguidas
+cuando Muse la lanza por su nombre.
+
+| Comando | Qué hace |
+|---|---|
+| `routine.list` | Las rutinas de pasos del dueño: nombre y pasos |
+| `routine.run` | Lanza una por su nombre. Devuelve cómo fue cada paso y el resultado del último |
+| `routine.save` | Propone una al dueño. No guarda nada: devuelve `saved` según lo que él conteste |
+
+Los tres se rigen por el interruptor `routine.run` (encendido o apagado; viene
+encendido).
+
+- **Dónde viven.** En `routines.json`, en la app, como cualquier rutina: el
+  motor no guarda nada. Para listar o lanzar, el motor pregunta a la app
+  (`routines_wanted` → `routines`, con un número) y espera 10 s
+  (`step_routines.Desk`). La app solo da las del dueño, selladas y con pasos
+  (`Routines.Offered`); sin el primer sello, ninguna.
+- **Un paso** es `{"command", "params"}`, con los parámetros que ese comando
+  lleva suelto. Valen `system.run`, `screen.input`, `screen.read`,
+  `screen.windows`, `screen.arrange`, `clipboard.write`, `pc.volume` y
+  `pc.brightness`. Un paso `screen.input` tiene que decir su `window` y
+  señalar por `name`: ni píxeles, ni números de elemento, ni arrastres, ni
+  acciones directas, que pertenecen a una lectura. `task` y `timeout_ms` no
+  van. Todo escrito, 8000 bytes como mucho. Se comprueba al proponer
+  (`checked`) y otra vez al lanzar, sobre lo que la app devuelve.
+- **Lanzar no da permisos** (`WindowsService._routine`). Cada paso vuelve a
+  entrar por `_run_command`, el camino de cualquier comando de Muse: pausa,
+  sesión bloqueada, permiso, pregunta en el PC o en el chat, frenos, apps
+  excluidas, carpetas cerradas, y su línea en Actividad. Al primer paso que
+  no acaba bien, la rutina se para y Muse recibe `completed: false`,
+  `stopped_at`, el error de ese paso y el paso entero (`failed_step`), para
+  seguir a mano desde ahí; lo hecho no se deshace. Una rutina
+  dura 240 s como mucho (cada paso recibe el tiempo que queda) y solo corre
+  una a la vez.
+- **Proponer** (`routine.save`). El motor comprueba los pasos y manda
+  `routine_proposed`; la app (`App.ProposeRoutine`) abre su ventana en
+  Rutinas con un cuadro que enseña cada paso con palabras
+  (`RoutineSteps.Describe`): lo que la frase no sabe contar sale tal cual
+  está escrito, para que nada de un paso quede sin ver. El botón por defecto
+  es «No guardar». Se cierra solo a los 110 s (el motor espera 120). Con la
+  app en pausa, otra propuesta abierta u otro cuadro abierto, se rechaza sin
+  enseñar nada. Si el dueño acepta, `Routines.Keep` la guarda: nueva, o como
+  los pasos de la que ya se llama así (su texto y su hora no cambian). Una
+  extraña con ese nombre no recibe pasos.
+- **El sello cubre los pasos.** Los pasos se guardan escritos de una sola
+  forma (`RoutineSteps.Canon`) y entran en la huella (`Routines.Print`): la
+  de una rutina sin pasos es la de siempre, así que las de antes siguen
+  selladas. Un paso cambiado por fuera, o unos pasos que no valgan, vuelven
+  la rutina extraña: no se ofrece a Muse.
+- **Lo que queda escrito.** En el registro del motor, cuántos pasos y en cuál
+  se paró. En Actividad, el nombre de la rutina y cuántos pasos; lo que
+  escriben los pasos no. Cada paso deja además su línea de siempre.
+- **Lo que no cierra.** Un comando dentro de un paso es tan opaco como
+  cualquier comando: el dueño lee su texto al guardarla, y con «Ejecutar
+  comandos» en «Permitir» corre sin más pregunta, igual que suelto. Las
+  rutinas no esperan «a que algo cambie» más allá de `wait_for` (30 s por
+  espera, 60 por paso de pantalla).
+- **Sin probar:** con un Muse de verdad (proponer, lanzar y seguir a mano
+  tras un fallo). Probado con dobles de Muse, de la app y de la pantalla, y
+  la ventana de la propuesta en una copia de la app con un motor simulado.
 
 ### El portapapeles, los mandos del PC y las ventanas (`clipboard.py`, `pc_controls.py`, `window_arrange.py`)
 

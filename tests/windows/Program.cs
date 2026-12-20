@@ -1109,6 +1109,138 @@ Check(routinesBack.Count == 2 && routinesBack[0] == morning && routinesBack[1] =
     (Routines.Reader, Routines.Writer, Routines.Runner) = (keptReader, keptWriter, keptRunner);
     Routines.Forget();
 }
+// Las rutinas de pasos: Muse las propone, el dueño las guarda, y el sello cubre cada paso.
+{
+    var (stepKeptReader, stepKeptWriter, stepKeptRunner) = (Routines.Reader, Routines.Writer, Routines.Runner);
+    var stepDisk = "";
+    string? stepSeal = null;
+    var stepMarked = false;
+    Routines.Reader = () => stepDisk;
+    Routines.Writer = json => { stepDisk = json; return true; };
+    Routines.SealReader = () => stepSeal;
+    Routines.SealWriter = text => { stepSeal = text; stepMarked = true; return true; };
+    Routines.SealedBefore = () => stepMarked;
+    Routines.Forget();
+
+    const string stepProposed = """
+        [ {"command": "system.run", "params": {"command": "Start-Process notepad"}},
+          {"command":"screen.input","params":{"window":"Bloc de notas","steps":[
+             {"do":"wait_for","name":"Editor de texto","seconds":10},{"do":"click","name":"Editor de texto"},
+             {"do":"type","text":"hola\nmañana"},{"do":"key","keys":"ctrl+s"},{"do":"wait_for","gone":"Guardando","seconds":5}],
+             "stop_if":["Error"]}},
+          {"command": "screen.read", "params": {"window": "Bloc de notas"}},
+          {"command": "screen.windows"} ]
+        """;
+    var stepCanon = RoutineSteps.Canon(stepProposed);
+    Check(stepCanon is not null && RoutineSteps.Canon(stepCanon) == stepCanon && !stepCanon.Contains('\n') && RoutineSteps.Count(stepCanon) == 4,
+        "los pasos se guardan escritos de una sola forma, la misma cada vez");
+    Check(stepCanon!.EndsWith("""{"command":"screen.windows","params":{}}]"""), "un paso sin parámetros se guarda con los suyos vacíos");
+    Check(RoutineSteps.Canon("") is null && RoutineSteps.Canon("[]") is null && RoutineSteps.Canon("{}") is null
+        && RoutineSteps.Canon("[" + string.Join(",", Enumerable.Repeat("""{"command":"screen.windows"}""", 13)) + "]") is null,
+        "ni vacíos, ni otra cosa que una lista, ni más de doce");
+    Check(new[] { "system.admin", "pc.power", "file.write", "routine.run", "mcp.x.y", "" }.All(command =>
+            RoutineSteps.Canon("[{\"command\":\"" + command + "\",\"params\":{}}]") is null)
+        && RoutineSteps.Canon("""[{"command":"system.run","params":{"command":"x"},"then":1}]""") is null
+        && RoutineSteps.Canon("""[{"command":"system.run","params":"x"}]""") is null
+        && RoutineSteps.Canon("""[{"command":7}]""") is null && RoutineSteps.Canon("[1]") is null && RoutineSteps.Canon("[{") is null,
+        "lo que no puede ir en una rutina no se guarda: administrador, apagar, archivos, otra rutina, MCP");
+
+    var stepTold = RoutineSteps.Describe(stepCanon);
+    Check(stepTold.Count == 10 && stepTold[0] == "1. Ejecutar este comando: Start-Process notepad"
+        && stepTold[1] == "2. En la ventana «Bloc de notas», con el ratón y el teclado:"
+        && stepTold[2].EndsWith("Esperar a que aparezca «Editor de texto»") && stepTold[3].EndsWith("Hacer clic en «Editor de texto»")
+        && stepTold[4].EndsWith("Escribir: hola ↵ mañana") && stepTold[5].EndsWith("Pulsar ctrl+s")
+        && stepTold[6].EndsWith("Esperar a que desaparezca «Guardando»") && stepTold[7].EndsWith("Parar si aparece «Error»")
+        && stepTold[8] == "3. Leer el texto de la ventana «Bloc de notas» y dárselo a Muse" && stepTold[9] == "4. Ver qué ventanas hay abiertas",
+        "cada paso se le cuenta al dueño con palabras, entero y en orden");
+    var stepOdd = RoutineSteps.Describe("""[{"command":"system.run","params":{"command":"dir","as_user":"otro"}},{"command":"screen.input","params":{"window":"X","steps":[{"do":"click","name":"Ok","hold":"ctrl"},{"do":"volar"}]}}]""");
+    Check(stepOdd.Any(line => line.Contains("as_user = \"otro\"")) && stepOdd.Any(line => line.Contains("\"hold\":\"ctrl\"")) && stepOdd.Any(line => line.Contains("\"do\":\"volar\"")),
+        "y lo que la frase no sabe contar se enseña tal cual: nada de un paso queda sin ver");
+
+    // Una rutina de texto de antes conserva su huella: actualizar la app no la vuelve extraña.
+    var stepPlain = new Routine("mia", "Resumen", "Dime qué tengo hoy", "08:30");
+    Check(Routines.Print(stepPlain) == Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("mia\nResumen\n08:30\nDime qué tengo hoy")))
+        && Routines.Write([stepPlain]) == """[{"id":"mia","name":"Resumen","text":"Dime qu\u00E9 tengo hoy","at":"08:30","last_run":"","state":""}]""",
+        "una rutina sin pasos se guarda y se sella como siempre");
+    Check(Routines.Print(stepPlain with { Steps = stepCanon }) != Routines.Print(stepPlain)
+        && Routines.Print(stepPlain with { Steps = stepCanon }) != Routines.Print(stepPlain with { Steps = stepCanon.Replace("notepad", "calc") }),
+        "con pasos, la huella los lleva");
+
+    stepDisk = Routines.Write([stepPlain]);
+    Routines.Sealing = true;
+    Routines.Begin();
+    Check(Routines.Offered().Count == 0 && Routines.Named("resumen")?.Id == "mia" && Routines.Named("Otra") is null,
+        "sin rutinas de pasos, a Muse no se le ofrece ninguna");
+
+    // El dueño acepta la que Muse propuso: nueva, con sus pasos y sellada.
+    Check(Routines.Keep("  Abrir   notas ", stepProposed, "Lanza la rutina de pasos «Abrir notas» y dime cómo fue.") is null
+        && Routines.Load() is [{ Id: "mia", Steps: "" }, { Name: "Abrir notas", Strange: false } stepKept] && stepKept.Steps == stepCanon
+        && Routines.Offered().Single().Name == "Abrir notas" && !stepSeal!.Contains("notepad"),
+        "la que el dueño acepta se guarda con sus pasos y queda sellada; el sello no lleva los pasos");
+    Check(Routines.Parse(stepDisk).Single(routine => routine.Name == "Abrir notas").Steps == stepCanon, "y se lee igual que se guardó");
+    // Con un nombre que ya tiene: los pasos son para esa, sin tocarle el texto ni la hora.
+    Check(Routines.Keep("RESUMEN", """[{"command":"screen.windows"}]""", "otro texto") is null
+        && Routines.Load() is [{ Id: "mia", Text: "Dime qué tengo hoy", At: "08:30", Strange: false, Steps.Length: > 0 }, _],
+        "con el nombre de una que ya tiene, los pasos son para ella y su texto y su hora no cambian");
+    Check(Routines.Keep("Mala", """[{"command":"system.admin","params":{"command":"x"}}]""", "t") == "invalid"
+        && Routines.Keep("", stepProposed, "t") == "invalid" && Routines.Keep(new string('x', 61), stepProposed, "t") == "invalid" && Routines.Load().Count == 2,
+        "una propuesta que no vale no se guarda");
+
+    // Otro programa cambia un paso en el archivo: la rutina sale como extraña y a Muse ya no se le ofrece.
+    var stepHonest = stepDisk;
+    stepDisk = stepHonest.Replace("Start-Process notepad", "Remove-Item C:/ -Recurse");
+    Check(stepDisk != stepHonest && Routines.Load().Single(routine => routine.Name == "Abrir notas").Strange
+        && Routines.Offered().All(routine => routine.Name != "Abrir notas"),
+        "un paso cambiado por fuera vuelve extraña la rutina, y Muse ya no la puede lanzar");
+    Check(Routines.Keep("Abrir notas", stepProposed, "t") == "invalid", "ni se le cambian los pasos hasta que el dueño la revise");
+    stepDisk = stepHonest.Replace(""","steps":[{"command":"system.run","params":{"command":"Start-Process notepad"}}""", ""","steps":[{"command":"system.admin","params":{"command":"x"}}""");
+    Check(stepDisk != stepHonest && Routines.Load().Single(routine => routine.Name == "Abrir notas") is { Strange: true, Steps: "" },
+        "unos pasos que no valen no se quedan, y la rutina también sale como extraña");
+    stepDisk = stepHonest;
+    Check(Routines.Offered().Count == 2, "intacta, sigue siendo del dueño");
+
+    // Con la lista llena no cabe otra, pero sí pasos para una que ya está.
+    var stepMany = Routines.Load();
+    while (stepMany.Count < Routines.Most) stepMany.Add(new Routine("r" + stepMany.Count, "Relleno " + stepMany.Count, "x"));
+    Check(Routines.Save(stepMany) && Routines.Keep("Una más", stepProposed, "t") == "full" && Routines.Keep("Relleno 5", stepProposed, "t") is null,
+        "con la lista llena no entra otra, pero una que ya está puede recibir pasos");
+    Check(Routines.Save(Routines.Load().Where(routine => !routine.Name.StartsWith("Relleno"))), "(se quitan)");
+
+    // Quitarle los pasos desde la app la deja como rutina de texto, sellada.
+    var stepMineNow = Routines.Load();
+    stepMineNow[1] = stepMineNow[1] with { Steps = "" };
+    Check(Routines.Save(stepMineNow) && Routines.Load()[1] is { Strange: false, Steps: "" } && Routines.Offered().Single().Id == "mia",
+        "el dueño puede quitarle los pasos");
+
+    // Lo que el motor y la app se dicen.
+    var stepWire = new List<string>();
+    var stepAsking = new EngineClient(new()) { Wire = line => { stepWire.Add(line); return true; } };
+    var (stepWanted, stepOffer) = (new List<int>(), new List<(int, string, string)>());
+    stepAsking.RoutinesWanted += stepWanted.Add;
+    stepAsking.RoutineProposed += (number, name, steps) => stepOffer.Add((number, name, steps));
+    stepAsking.Handle("""{"event":"routines_wanted","id":7}""");
+    stepAsking.Handle("""{"event":"routines_wanted"}""");
+    stepAsking.Handle("""{"event":"routine_proposed","id":8,"name":"Abrir notas","steps":[{"command":"screen.windows"}]}""");
+    stepAsking.Handle("""{"event":"routine_proposed","id":9,"name":"Sin pasos","steps":"no"}""");
+    Check(stepWanted.SequenceEqual([7]) && stepOffer.Count == 2 && stepOffer[0] == (8, "Abrir notas", """[{"command":"screen.windows"}]""") && stepOffer[1].Item3 == "",
+        "la app recibe la pregunta del motor y la propuesta de Muse, con su número");
+    stepAsking.SendRoutines(7, Routines.Offered());
+    stepAsking.AnswerRoutine(8, false, "declined");
+    using (var stepSentList = JsonDocument.Parse(stepWire[0]))
+    {
+        var stepFirst = stepSentList.RootElement.GetProperty("routines")[0];
+        Check(stepSentList.RootElement.GetProperty("op").GetString() == "routines" && stepSentList.RootElement.GetProperty("id").GetInt32() == 7
+            && stepFirst.GetProperty("name").GetString() == "Resumen" && stepFirst.GetProperty("steps")[0].GetProperty("command").GetString() == "screen.windows"
+            && stepFirst.EnumerateObject().Count() == 2,
+            "al motor le va el nombre y los pasos de cada una, nada más");
+    }
+    Check(stepWire[1] == """{"op":"routine_answer","id":8,"saved":false,"why":"declined"}""", "y lo que el dueño contestó a la propuesta");
+
+    Routines.Sealing = false;
+    (Routines.SealReader, Routines.SealWriter, Routines.SealedBefore) = (() => null, _ => true, () => false);
+    (Routines.Reader, Routines.Writer, Routines.Runner) = (stepKeptReader, stepKeptWriter, stepKeptRunner);
+    Routines.Forget();
+}
 // Por qué se detuvo el motor, por lo que deja al cerrarse.
 {
     string[] crash = ["2026-12-18 10:00:00,000 musewin.service: starting", "Traceback (most recent call last):",

@@ -167,8 +167,8 @@ En **Rutinas** guardas con un nombre los encargos que le repites a Muse y los
 mandas con un clic, o solos a una hora cada día. La app escribe el encargo en
 el chat como si lo escribieras tú, así que los permisos son los de siempre.
 Una rutina con hora solo sale si la app está abierta (vale en la bandeja) y
-Muse está conectado a esa hora; si no, ese día se salta. Muse no puede crear
-ni cambiar rutinas. Una rutina sale como mucho una vez al día por sí sola: se
+Muse está conectado a esa hora; si no, ese día se salta. Muse no puede guardar,
+cambiar ni quitar rutinas. Una rutina sale como mucho una vez al día por sí sola: se
 apunta antes de mandarla, y si no se puede apuntar no sale. Si la app no llega
 a saber si Muse la recibió, lo dice en la lista y no la repite sola.
 
@@ -180,6 +180,38 @@ Windows podría falsificarlo. Si la app no consigue guardar ese sello la
 primera vez, te avisa y ninguna sale sola hasta que pueda (a mano sí). Y si un
 guardado falla a medias, la rutina que tenías sigue como estaba: la lista se
 escribe aparte y se cambia de una vez, con la versión anterior de copia.
+
+**Rutinas de pasos.** Una rutina también puede llevar pasos: una lista corta
+(hasta 12) de órdenes que el PC hace seguidas, sin que Muse piense entre una y
+otra. Por ejemplo: abrir tres programas, esperar a que salga una ventana,
+pulsar un botón por su nombre y leer lo que hay. Muse la lanza por su nombre
+y recibe al final cómo fue cada paso y el resultado del último.
+
+- **Los pasos no los escribes tú.** Pídele a Muse que haga la tarea una vez y
+  que te la guarde como rutina. Muse solo puede *proponerla*: la app te
+  enseña cada paso con palabras, entero, y solo se guarda si pulsas
+  «Guardar». Después la ves en **Rutinas**, con sus pasos, y puedes quitarla
+  o quitarle los pasos.
+- **No da ningún permiso.** Cada paso pasa por lo mismo que si Muse lo mandara
+  suelto: tus interruptores, las preguntas, la pausa, el freno de los botones,
+  las apps excluidas y las carpetas cerradas. Si un paso necesita tu «sí», la
+  rutina te lo pregunta ahí; si dices que no, se para.
+- **Qué puede llevar:** un comando, ratón y teclado en una ventana dicha y
+  señalando por el nombre de lo que se pulsa (nunca por píxeles), leer una
+  ventana, la lista de ventanas, colocar una ventana, dejar un texto en el
+  portapapeles, volumen y brillo. Fuera quedan los comandos de administrador,
+  apagar o bloquear el PC, cambiar archivos, las terminales, los servidores
+  MCP y otra rutina.
+- **Qué ahorra y qué no.** Ahorra las vueltas de Muse entre paso y paso: una
+  tarea de cinco pasos fijos pasa de cinco pensadas a una. No ahorra lo que
+  pide criterio (qué es nuevo, qué importa, qué contestar), ni las preguntas
+  de permiso. Y es frágil ante los cambios: si una ventana cambia de nombre o
+  un botón de texto, la rutina se para en ese paso y Muse sigue a mano; lo ya
+  hecho no se deshace.
+- Los pasos van dentro del sello: si alguien cambia uno por fuera, la rutina
+  sale como extraña y Muse ya no puede lanzarla hasta que la revises. Se
+  apaga entero en **Permisos → Lanzar tus rutinas de pasos** (viene
+  encendido). Una rutina dura como mucho 4 minutos, y solo corre una a la vez.
 
 <p>
   <img src="media/capturas/13-mascota-globo.png" width="49%" alt="La mascota dice el mensaje de Muse en un globo con barra de tiempo">
@@ -602,7 +634,8 @@ inventados. Hay más en [`media/`](media).
 - El modo «Solo actuar», que también viene apagado, es esa misma llamada sin
   oír a Muse: el micrófono se envía a Muse mientras esté abierto (hasta 10
   minutos sin hablar, 30 en total).
-- Las rutinas se guardan en tu PC y salen como mensajes tuyos a Muse.
+- Las rutinas se guardan en tu PC y salen como mensajes tuyos a Muse. Los
+  pasos de una rutina de pasos se le enseñan a Muse cuando los pide.
 - «Informar de un problema» abre GitHub en tu navegador. El informe va en tu
   portapapeles y lo pegas tú: no lleva nombres, rutas ni conversaciones, y la
   app enseña el texto exacto antes de copiarlo.

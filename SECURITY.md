@@ -41,6 +41,7 @@ is not a sandbox around Muse, except where "isolated mode" says so below.
 | Hide my keys from commands (off by default) | The app. What it launches starts without the environment variables named or shaped like a key. | The Windows registry, where those variables also live (reading them from there is always asked, unless the command hides it); and, without isolated mode, the environment of your other programs. |
 | Token and pairing keys encrypted | Windows (DPAPI), for your account. | A program running as you can ask Windows to decrypt them. |
 | The seal on settings and routines | The app notices a change made outside it and asks you. | A program running as you can forge the seal. |
+| Step routines (on by default) | The app. Muse can run one you saved and propose a new one; only you save it, after the app shows you every step. Each step goes through the same permission, question, pause and brakes as a command sent on its own. | It grants nothing, but it also checks nothing new: a step you allow without asking runs without asking inside a routine too. What a step's command really does is as visible as any command: its text. |
 | Signed updates | The app checks an ECDSA signature made with the author's key before installing an update. | The first download: the installer has no Windows (Authenticode) signature, so SmartScreen warns. `installer/verify.ps1` checks the same signature by hand. |
 | Secrets hidden in the Activity history | A text filter. | A secret in a shape it does not recognize. |
 | The green border while Muse uses the screen | The app's own screen tools. | A script Muse starts with a command could use the screen without it. |
@@ -198,6 +199,10 @@ simulated engine. Not with a real call.
   through a simulated call. Windows editions without the H.264 decoder (the
   N editions without the Media Feature Pack) are untested: there the call
   should stay with the animation.
+- Step routines with a real Muse: proposing one, running it and Muse going on
+  by hand after a step fails. They were tested with a stand-in for Muse and
+  for the screen, and the proposal window in a copy of the app with a
+  simulated engine.
 - Pairing on a clean PC and with Bluetooth adapters other than the author's.
 - Windows 10 and ARM PCs.
 
@@ -240,6 +245,7 @@ una caja cerrada alrededor de Muse, salvo donde lo dice el «modo aislado».
 | Ocultar mis claves a los comandos (apagado de fábrica) | La app. Lo que lanza nace sin las variables de entorno con nombre o forma de clave. | El registro de Windows, donde esas variables también están (leerlas de ahí se pregunta siempre, salvo que el comando lo esconda); y, sin modo aislado, el entorno de tus otros programas. |
 | Token y claves de vinculación cifrados | Windows (DPAPI), para tu cuenta. | Un programa que corra como tú puede pedirle a Windows que los descifre. |
 | El sello de los ajustes y las rutinas | La app nota un cambio hecho por fuera y te pregunta. | Un programa que corra como tú puede falsificar el sello. |
+| Rutinas de pasos (encendido de fábrica) | La app. Muse puede lanzar una que guardaste y proponer una nueva; solo la guardas tú, después de que la app te enseñe cada paso. Cada paso pasa por el mismo permiso, pregunta, pausa y frenos que un comando suelto. | No da nada, pero tampoco comprueba nada nuevo: un paso que permites sin preguntar corre sin preguntar también dentro de una rutina. Lo que hace de verdad el comando de un paso se ve igual que en cualquier comando: por su texto. |
 | Actualizaciones firmadas | La app comprueba una firma ECDSA hecha con la clave del autor antes de instalar una actualización. | La primera descarga: el instalador no lleva firma de Windows (Authenticode), así que SmartScreen avisa. `installer/verify.ps1` comprueba la misma firma a mano. |
 | Secretos ocultos en el historial de Actividad | Un filtro de texto. | Un secreto con una forma que no reconoce. |
 | El borde verde mientras Muse usa la pantalla | Las herramientas de pantalla de la app. | Un script que Muse lance con un comando podría usar la pantalla sin él. |
@@ -402,6 +408,10 @@ simulado. No con una llamada real.
   reproduciendo ese vídeo guardado con una llamada simulada. Las ediciones
   de Windows sin decodificador H.264 (las N sin el Media Feature Pack) están
   sin probar: ahí la llamada debería quedarse con la animación.
+- Las rutinas de pasos con un Muse de verdad: proponer una, lanzarla y que
+  Muse siga a mano cuando un paso falla. Se probaron con un doble de Muse y
+  de la pantalla, y la ventana de la propuesta en una copia de la app con un
+  motor simulado.
 - La vinculación en un PC limpio y con adaptadores Bluetooth distintos del del
   autor.
 - Windows 10 y los PC con ARM.

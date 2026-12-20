@@ -164,6 +164,9 @@ public sealed class ActivityEntry
         "device.help" => Loc.T("Consultar qué puede hacer en este PC"),
         "device.presence" => Loc.T("Ver si estás en el PC"),
         "pc.notice" => Loc.T("Aviso del PC a Muse"),
+        "routine.list" => Loc.T("Ver tus rutinas de pasos"),
+        "routine.run" => Loc.T("Lanzar una rutina de pasos"),
+        "routine.save" => Loc.T("Proponerte una rutina de pasos"),
         _ when PcTools.Is(Command) => PcTools.Kind(Command),
         "app.tamper" => Loc.T("Cambio en los ajustes hecho fuera de la app"),
         _ when Command.StartsWith("mcp.", StringComparison.Ordinal) => Loc.T("Usar una herramienta de un servidor MCP"),
@@ -210,6 +213,16 @@ public sealed class ActivityEntry
             if (PcTools.Is(Command))
             {
                 return PcTools.FromSummary(Command, Summary);
+            }
+            if (Command == "routine.save" && Summary.LastIndexOf(" · ", StringComparison.Ordinal) is var cut and > 0
+                && Summary.EndsWith(" steps", StringComparison.Ordinal))
+            {
+                // "Mi mañana · 3 steps"
+                return Loc.T("«{0}» · pasos: {1}", Summary[..cut], Summary[(cut + 3)..^6]);
+            }
+            if (Command == "routine.run" && Summary.Length > 0)
+            {
+                return Loc.T("La rutina «{0}»", Summary);
             }
             if (Command == "screen.read")
             {
@@ -983,6 +996,28 @@ public sealed class EngineClient
     /// <summary>Si llegó lo que se mandó con <see cref="Say"/> y, si no, por qué.</summary>
     public event Action<int, bool, string>? SaySent;
 
+    /// <summary>El motor pregunta qué rutinas de pasos tiene el dueño (Muse quiere verlas o lanzar una). Lleva el
+    /// número de la pregunta, para <see cref="SendRoutines"/>.</summary>
+    public event Action<int>? RoutinesWanted;
+
+    /// <summary>Muse propone guardar una rutina de pasos: el número de la pregunta, el nombre y los pasos tal
+    /// como llegaron. Quien decide es el dueño; se contesta con <see cref="AnswerRoutine"/>.</summary>
+    public event Action<int, string, string>? RoutineProposed;
+
+    /// <summary>Las rutinas de pasos del dueño, para el motor: solo el nombre y los pasos.</summary>
+    public void SendRoutines(int id, IEnumerable<Routine> routines) => Send(new
+    {
+        op = "routines", id,
+        routines = routines.Select(routine =>
+        {
+            using var read = JsonDocument.Parse(routine.Steps);
+            return new { name = routine.Name, steps = read.RootElement.Clone() };
+        }).ToList(),
+    });
+
+    /// <summary>Lo que el dueño decidió de la rutina que Muse propuso.</summary>
+    public void AnswerRoutine(int id, bool saved, string why = "") => Send(new { op = "routine_answer", id, saved, why });
+
     private int _said;
 
     /// <summary>Manda esto al chat de Muse, como escrito en este PC. Devuelve su número, para <see cref="SaySent"/>.</summary>
@@ -1359,6 +1394,20 @@ public sealed class EngineClient
                     break;
                 case "ask_closed":
                     AskClosed?.Invoke(ActivityEntry.Text(message, "id"));
+                    break;
+                case "routines_wanted":
+                    if (message.TryGetProperty("id", out var routinesAsk) && routinesAsk.TryGetInt32(out var routinesNumber))
+                    {
+                        RoutinesWanted?.Invoke(routinesNumber);
+                    }
+                    break;
+                case "routine_proposed":
+                    if (message.TryGetProperty("id", out var routineAsk) && routineAsk.TryGetInt32(out var routineNumber))
+                    {
+                        RoutineProposed?.Invoke(routineNumber, ActivityEntry.Text(message, "name"),
+                            message.TryGetProperty("steps", out var routineSteps) && routineSteps.ValueKind == JsonValueKind.Array
+                                ? routineSteps.GetRawText() : "");
+                    }
                     break;
                 case "activity":
                     if (message.TryGetProperty("entry", out var entry) && ActivityEntry.Parse(entry) is { } parsed)

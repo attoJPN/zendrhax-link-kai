@@ -73,6 +73,7 @@ public partial class App : Application
             _talk.Say(routine.Text, null, []);
             return _engine.Say(routine.Text, null, auto: !byHand);
         };
+        WatchStepRoutines();
         // El motor dice después si llegó al chat de Muse: hasta entonces la rutina queda «sin confirmar».
         _engine.SaySent += (which, arrived, _) => _ui.TryEnqueue(() => Routines.Confirm(which, arrived));
         _routineTimer = _ui.CreateTimer();

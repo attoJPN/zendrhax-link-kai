@@ -8,7 +8,7 @@
             <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Rutinas" />
             <TextBlock Margin="0,0,0,12"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="Encargos que le repites a Muse. Guárdalos con un nombre y mándalos con un clic, o a una hora cada día. La app escribe el encargo en el chat, como si lo escribieras tú."
+                       Text="Encargos que le repites a Muse. Guárdalos con un nombre y mándalos con un clic, o a una hora cada día. La app escribe el encargo en el chat, como si lo escribieras tú. Una rutina también puede llevar pasos que el PC hace seguidos: pídele a Muse que te guarde una y aquí la verás, paso a paso, antes de aceptarla."
                        TextWrapping="Wrap" />
             <Button x:Name="AddButton"
                     Click="OnAdd"

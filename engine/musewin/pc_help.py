@@ -190,6 +190,39 @@ The PC's own controls, each one a tool, so you do not need a free command for th
   maximizes, restores or closes it, puts it on a half of its screen, or moves it to another screen.
   Closing is like the X button: a program with unsaved work asks the owner.
 """,
+    "routines": """\
+Step routines: things the owner does often, kept as a short list of commands that this PC runs
+back to back. You send one call and get one answer, instead of thinking between every step.
+
+- `routine.list`: the owner's step routines, each with its steps.
+- `routine.run` with `name`: runs one. You get how each step went and the last step's result.
+  It stops at the first step that fails and tells you which: read the window and go on by hand
+  from there. Steps already done are not undone, so do not just run it again.
+- `routine.save` with `name` and `steps`: proposes one. You cannot save a routine: a window on
+  the PC shows the owner every step, and only they keep it. Propose one when the owner asks you
+  to remember how to do something, after doing it once so you know the steps work.
+
+A step is {"command": ..., "params": {...}}: one of system.run, screen.input, screen.read,
+screen.windows, screen.arrange, clipboard.write, pc.volume, pc.brightness, with the params it
+takes on its own. Up to 12 steps.
+
+How to write steps that still work tomorrow:
+- Start programs and open pages with one `system.run` step (several lines in one command):
+  Start-Process notepad; Start-Process msedge 'https://example.com'; code 'C:\\path'
+- A `screen.input` step must say its `window` and point by `name` only (click, double_click,
+  right_click, move, scroll), plus type, key, wait and wait_for. No x and y, no element numbers:
+  they belong to one reading. Begin it with a wait_for, so it starts when the window is ready.
+- End with a `screen.read` step when the point of the routine is to read something: its result
+  is what you get back.
+
+A routine gives you nothing extra. Each step is allowed, asked or refused as if you had sent it
+alone: the owner's switches, the pause, the question before a button that deletes or sends, the
+apps and folders they closed. If a step needs the owner's yes, the routine stops there.
+
+Use a routine when the owner names it, or asks for exactly what one does. What needs judgement
+(what is new, what matters, what to answer) is still yours: run the routine to get there, then
+read and decide.
+""",
     "status": """\
 The state of the PC.
 
@@ -536,6 +569,9 @@ def _overview(state: State) -> str:
     lines += ["What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
     for name, label in _KINDS:
         lines.append(f"- {label}: {_MODE.get(state.modes.get(name, modes.default_mode(name)), 'unknown')}")
+    lines.append("- The owner's step routines (routine.list, routine.run, routine.save): " + (
+        "turned off by the owner" if state.modes.get("routine.run", modes.ALLOW) == modes.DENY else
+        "on; each step still follows its own permission above. Topic `routines`"))
     if state.modes.get("system.run") == modes.ALLOW:
         lines.append(
             "- What cannot be undone (deleting whole folders, disks, uninstalling...): still asked first, see topic `approvals`"

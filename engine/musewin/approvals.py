@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from musewin import screen_actions
+from musewin import screen_actions, step_routines
 from musewin import brake, clipboard, desktop_input, own_files, permissions as modes, press_brake, project_access, redact, secret_env, text_files, write_view
 from musewin.permissions import Permissions
 
@@ -479,6 +479,8 @@ def summary(name: str, params: dict) -> str:
     if name == "clipboard.write":       # cuánto, nunca qué
         text = params.get("text")
         return f"{len(text)} characters" if isinstance(text, str) else ""
+    if name in step_routines.COMMANDS:     # el nombre y cuántos pasos, nunca lo que escriben
+        return step_routines.summary(name, params)
     if name in PC_TOOLS:
         shown = _pc_tool(name, params)
         return " · ".join(part for part in (shown.get("action", ""), shown["text"], shown.get("where", "")) if part)[:300]

@@ -36,6 +36,16 @@ public sealed partial class RoutinesView : UserControl
             // La que cambió por fuera se enseña entera: el dueño tiene que poder leerla antes de darla por suya.
             text.Children.Add(new TextBlock { Text = routine.Text, Opacity = .8, MaxLines = routine.Strange ? 0 : 2,
                 TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, IsTextSelectionEnabled = routine.Strange });
+            if (routine.Steps.Length > 0)
+            {
+                // Los pasos se ven siempre enteros: es lo que el PC hará cuando Muse la lance.
+                text.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("Pasos que hace el PC cuando Muse la lanza:") + "\n" + string.Join("\n", RoutineSteps.Describe(routine.Steps)),
+                    TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Margin = new Thickness(0, 4, 0, 4),
+                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                });
+            }
             text.Children.Add(new TextBlock
             {
                 Text = routine.Timed ? Loc.T("Cada día a las {0}", routine.At) : Loc.T("Solo cuando la mandes tú"),
@@ -116,8 +126,11 @@ public sealed partial class RoutinesView : UserControl
             HorizontalAlignment = HorizontalAlignment.Left };
         var problem = new TextBlock { Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
             TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        // Los pasos no se escriben a mano: los propone Muse y el dueño los acepta. Aquí solo se pueden quitar.
+        var drop = new CheckBox { Content = Loc.T("Quitar sus pasos (queda como una rutina de texto)"),
+            Visibility = old is { Steps.Length: > 0 } ? Visibility.Visible : Visibility.Collapsed };
         var panel = new StackPanel { Spacing = 12, MinWidth = 380 };
-        foreach (var part in new UIElement[] { name, text, at, problem }) panel.Children.Add(part);
+        foreach (var part in new UIElement[] { name, text, at, drop, problem }) panel.Children.Add(part);
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
@@ -146,7 +159,8 @@ public sealed partial class RoutinesView : UserControl
         var saved = new Routine(old?.Id ?? Guid.NewGuid().ToString("N"), name.Text.Trim(), text.Text.Trim(), Routines.Hour(at.Text) ?? "",
             // Con otra hora, hoy vuelve a contar; con la misma, no se repite.
             old is not null && old.At == (Routines.Hour(at.Text) ?? "") ? old.LastRun : "",
-            old is not null && old.At == (Routines.Hour(at.Text) ?? "") ? old.State : "");
+            old is not null && old.At == (Routines.Hour(at.Text) ?? "") ? old.State : "")
+            { Steps = drop.IsChecked == true ? "" : old?.Steps ?? "" };
         var index = all.FindIndex(other => other.Id == saved.Id);
         if (index >= 0) all[index] = saved; else all.Add(saved);
         if (!Routines.Save(all)) Tell(Loc.T("No se pudo guardar el cambio."));
