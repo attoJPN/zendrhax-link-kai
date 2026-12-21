@@ -166,6 +166,7 @@ _POWER_HINT = "Se cerrará lo que tengas abierto. Lo que no esté guardado se pu
 _SLEEP_HINT = "Muse se desconecta hasta que el PC vuelva a encenderse"
 _CLOSE_HINT = "Si esa ventana tiene algo sin guardar, el programa te preguntará antes de cerrarse"
 _WINDOWS_HINT = "Verá el título y el programa de cada ventana abierta, no lo que hay dentro"
+_VIEW_HINT = "La imagen sale de tu PC hacia Muse, como una captura, y aparecerá en tu chat. De un PDF verá la página que pida"
 MAX_CLIP_SHOWN = 4000
 
 # Lo que piden las herramientas del PC (portapapeles, mandos, ventanas): la app lo cuenta con sus palabras.
@@ -294,6 +295,8 @@ def presentation(name: str, params: dict) -> dict:
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
         return {"text": command, "reason": reason, "where": str(params.get("cwd") or ""),
                 "hints": hints(command)}
+    if name == "file.view":
+        return {"text": str(params.get("path", "")), "action": "", "hints": (_VIEW_HINT,)}
     if name in ("file.read", "file.write", "file.text"):
         path = str(params.get("path", ""))
         action = ("overwrite" if os.path.exists(path) else "create") if name == "file.write" else ""
@@ -396,6 +399,8 @@ def describe(name: str, params: dict) -> tuple[str, str]:
                            ensure_ascii=False, indent=1))
     if name in ("file.read", "file.text"):
         return "Muse quiere leer este archivo de tu PC:", str(params.get("path", ""))
+    if name == "file.view":
+        return "Muse quiere ver esta imagen o este documento de tu PC:", str(params.get("path", ""))
     if name == "file.edit":
         return "Muse quiere cambiar este archivo de tu PC:", text_files.changes_shown(params)
     if name == "file.create":
@@ -433,8 +438,8 @@ def rule_for(name: str, params: dict) -> dict | None:
     """La regla que cubre exactamente esta petición, si se puede recordar."""
     if name == "system.run" and isinstance(params.get("command"), str):
         return {"command": name, "text": params["command"], "cwd": str(params.get("cwd") or "")}
-    if name in ("file.read", "file.text") and isinstance(params.get("path"), str):
-        # Aceptar un archivo para siempre vale para leerlo de las dos formas.
+    if name in ("file.read", "file.text", "file.view") and isinstance(params.get("path"), str):
+        # Aceptar un archivo para siempre vale para leerlo de cualquier forma, también para mirarlo.
         return {"command": "file.read", "text": os.path.normcase(os.path.normpath(params["path"])), "cwd": ""}
     if _MCP_COMMAND.fullmatch(name):
         # «No volver a preguntar» vale para esa herramienta, con cualquier dato, mientras sea la misma: un servidor
@@ -458,6 +463,9 @@ def summary(name: str, params: dict) -> str:
         except (TypeError, ValueError):
             offset = 0
         return f"{params.get('path', '')} @{offset}"
+    if name == "file.view":
+        page = params.get("page")
+        return f"{params.get('path', '')} @{page if isinstance(page, int) and not isinstance(page, bool) else 1}"
     if name in ("file.glob", "file.grep"):
         return f"{str(params.get('pattern', ''))[:200]} · {text_files.where(name, params)}"
     if name in ("file.edit", "file.restore", "file.create"):
@@ -515,8 +523,19 @@ def _file_mark(path: str) -> tuple | None:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
+def _goes_on(name: str, params: dict) -> bool:
+    """Si esto es seguir con un archivo, no empezarlo: otra parte de su texto, u otra página o un trozo de la imagen."""
+    if name == "file.view":
+        page = params.get("page")
+        return (isinstance(page, int) and not isinstance(page, bool) and page > 1) or isinstance(params.get("area"), dict)
+    try:
+        return int(params.get("offset") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def _continuation_key(name: str, params: dict) -> tuple[str, str] | None:
-    if name not in ("file.read", "file.text"):
+    if name not in ("file.read", "file.text", "file.view"):
         return None
     path = params.get("path")
     if not isinstance(path, str) or not path:
@@ -703,15 +722,11 @@ class Approver:
         if mode == modes.ALLOW and not guarded and grave is None and not first_use:
             return Decision.AUTO
         key = _continuation_key(name, params)
-        try:
-            offset = int(params.get("offset") or 0)
-        except (TypeError, ValueError):
-            offset = 0
         # Seguir leyendo un archivo ya aceptado no se vuelve a preguntar mientras sea el mismo y no cambie.
         # Escribir sí: cada parte trae otros bytes, y el dueño los ve en la ventana. Ni lo protegido ni lo que
         # no tiene vuelta atrás.
         changed = False
-        if key is not None and offset > 0 and not guarded and grave is None:
+        if key is not None and _goes_on(name, params) and not guarded and grave is None:
             same = self._continues(key, params["path"])
             if same:
                 self._reading.key = key

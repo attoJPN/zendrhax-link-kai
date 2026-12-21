@@ -1348,3 +1348,9 @@ Check(open.All(a => a.Exe.EndsWith(".exe") && a.Exe != "zendrhaxlink.exe"), "las
 var notepad = MuseWindows.AppCatalog.FromFile(System.IO.Path.Combine(Environment.SystemDirectory, "notepad.exe"));
 Check(notepad.Exe == "notepad.exe" && MuseWindows.AppCatalog.NameOf("notepad.exe") == notepad.Name, "un .exe elegido a mano da su nombre");
 Check(MuseWindows.AppCatalog.NameOf("desconocido.exe") == "desconocido.exe", "uno desconocido se enseña por su .exe");
+
+// Mirar una imagen del disco: en Actividad sale el archivo y, si no es la primera, qué página.
+var looked = new MuseWindows.ActivityEntry { Command = "file.view", Summary = @"C:\docs\informe @b.pdf @3" };
+Check(looked.Detail == @"C:\docs\informe @b.pdf · página 3" && looked.Kind == "Ver una imagen o un documento", "de un documento se dice qué página miró");
+Check(new MuseWindows.ActivityEntry { Command = "file.view", Summary = @"C:\fotos\a.png @1" }.Detail == @"C:\fotos\a.png", "de una imagen, solo el archivo");
+Check(new MuseWindows.ActivityEntry { Command = "file.text", Summary = @"C:\notas.txt @2001" }.Detail == @"C:\notas.txt", "leer texto sigue enseñando solo el archivo");

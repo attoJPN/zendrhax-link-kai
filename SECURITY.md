@@ -211,6 +211,13 @@ simulated engine. Not with a real call.
   tested with a stand-in for Muse and for the screen, and the proposal window
   in a copy of the app with a simulated engine.
 - Pairing on a clean PC and with Bluetooth adapters other than the author's.
+- Muse looking at a picture or a PDF page on disk (`file.view`): tested with
+  made-up pictures and PDFs and a stand-in for Muse, on the author's PC. Not
+  with a real Muse, with HEIC photos, with scanned PDFs of many pages, or on
+  other Windows versions. The file is decoded by Windows' own picture and PDF
+  components, in a helper process that runs with the owner's rights, like a
+  viewer the owner opens: a flaw in those components would not be contained
+  by the app.
 - Windows 10 and ARM PCs.
 
 ## Español
@@ -427,4 +434,11 @@ simulado. No con una llamada real.
   de la propuesta en una copia de la app con un motor simulado.
 - La vinculación en un PC limpio y con adaptadores Bluetooth distintos del del
   autor.
+- Que Muse mire una imagen o una página de PDF del disco (`file.view`):
+  probado con imágenes y PDF inventados y un doble de Muse, en el PC del
+  autor. No con un Muse de verdad, con fotos HEIC, con PDF escaneados de
+  muchas páginas ni en otras versiones de Windows. El archivo lo abren los
+  componentes de imagen y de PDF del propio Windows, en un proceso auxiliar
+  con los permisos del dueño, como un visor que abre el dueño: un fallo de
+  esos componentes no lo contendría la app.
 - Windows 10 y los PC con ARM.

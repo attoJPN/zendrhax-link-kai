@@ -26,6 +26,9 @@ herramientas de tu PC.
 - Leer, buscar, crear y editar archivos como un agente de código, con copia
   de cada archivo antes de cambiarlo. En Actividad ves qué cambió y lo
   deshaces tú con un clic.
+- Mirar una imagen que tengas en el disco, o una página de un PDF: una foto,
+  un escaneo, un diseño, una gráfica. Va con el mismo permiso que leer
+  archivos, y la imagen que recibe Muse la ves tú también en tu chat.
 - Ver la pantalla, como foto o como texto, y usar el ratón y el teclado.
 - Reconocer texto visible con el OCR local de Windows. Muse recibe el texto.
 - Saber qué se mueve en un juego o una página dibujada: hacia dónde y a qué
@@ -491,7 +494,8 @@ Para que sepas qué estás instalando:
   carpetas y apps de prueba, no con las de verdad), «Ocultar mis claves a los
   comandos», las rutinas con hora, el dictado, el recorte de pantalla, los
   mandos del PC (volumen, brillo, suspender, apagar), la llamada de voz, la
-  mascota en directo y el modo «Solo actuar».
+  mascota en directo, el modo «Solo actuar» y que Muse mire imágenes y PDF
+  del disco (probado con archivos de prueba, no con un Muse de verdad).
 - **Lleva dos binarios de terceros descargados aparte**, sin modificar y
   comprobados por su huella al crear el instalador: la biblioteca de sonido
   Opus (para ver a Muse hablar en la llamada) y el ejecutor de contenedores
@@ -643,6 +647,11 @@ inventados. Hay más en [`media/`](media).
   y ella ve tu dirección IP. Si no la pides, no la visita.
 - Una vez al día la app pregunta a GitHub si hay una versión nueva. Se apaga
   en Configuración.
+- Una imagen o una página de PDF que Muse mira sale de tu PC hacia Muse
+  (Meta), igual que una captura, y queda en tu chat. La app la manda reducida
+  y dibujada de nuevo, sin los datos que la foto llevaba dentro (dónde y con
+  qué cámara se hizo); lo que se ve en la imagen sí le llega. La app no la
+  guarda ni apunta en sus registros de qué archivo se trata.
 - Lo que Muse lee de tu portapapeles le llega a Muse, como un archivo que lee.
   La app no guarda ese texto ni lo apunta en sus registros.
 - El dictado es el de Windows: el audio lo reconoce Windows con el servicio de
@@ -671,6 +680,10 @@ inventados. Hay más en [`media/`](media).
   aviso.
 - Desde el PC se pueden mandar imágenes al chat, pero no otros archivos: es un
   límite del SDK.
+- De una imagen del disco, Muse ve una copia de 2000 píxeles de lado como
+  mucho; para la letra pequeña tiene que pedir un trozo. Abre lo que Windows
+  sabe abrir (JPEG, PNG, GIF, BMP, TIFF, WebP; HEIC si tu PC tiene ese
+  códec) y los PDF sin contraseña. Word, Excel y similares no son imágenes.
 - Meta puede suspender el servidor de tu Muse, y entonces el PC sale sin conexión
   hasta que abras Muse.
 - Muse actúa con los permisos de tu usuario de Windows.

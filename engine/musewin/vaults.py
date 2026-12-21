@@ -114,7 +114,7 @@ def on() -> bool:
     return True
 
 
-READS = ("file.read", "file.text", "file.glob", "file.grep")
+READS = ("file.read", "file.text", "file.view", "file.glob", "file.grep")
 WRITES = ("file.write", "file.edit", "file.create", "file.restore")
 COMMANDS = ("system.run", "system.admin")
 

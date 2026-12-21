@@ -63,7 +63,7 @@ _KINDS = (
     ("pc.clipboard", "The owner's clipboard (clipboard.read, clipboard.write)"),
     ("pc.controls", "Volume, brightness and locking the session (pc.volume, pc.brightness, pc.lock)"),
     ("pc.power", "Suspend, shut down or restart the PC (pc.power)"),
-    ("file.read", "Read files (file.text, file.glob, file.grep, file.read)"),
+    ("file.read", "Read files (file.text, file.view, file.glob, file.grep, file.read)"),
     ("file.write", "Change files (file.edit, file.write)"),
     ("device.health", "PC status (device.health)"),
 )
@@ -260,6 +260,16 @@ when a disk fills up, a program crashes or a restart is pending, if the owner tu
 Files on this PC.
 
 - `file.text` reads a text file by lines (`offset`, `limit`, up to 20000 lines a call).
+- `file.view` lets you look at a picture file, or at one page of a PDF: a photo, a scan, a
+  design, a chart, a receipt. Like a screenshot, the picture does not come in the result: it
+  arrives right after as an image message from this PC, and the owner sees it in their chat
+  too. It is redrawn at most 2000 pixels on its long side, so for small print ask for a part
+  with `area` (percentages: `{"top": 0, "bottom": 30}` is the upper third), and for a PDF pass
+  `page`; the result says how many pages there are. It goes with the same permission as
+  reading files, and once the owner accepts a file its other pages and parts are not asked
+  again for 10 minutes. It only looks: a PDF with real text is read faster by extracting the
+  text with `system.run`, and Word or Excel files are not pictures (convert or extract them
+  on the PC first). A PDF with a password cannot be opened.
 - `file.glob` finds files by name pattern; `file.grep` searches inside them.
 - `file.create` writes a new text file from plain text (code, a page, notes): no base64, no hash.
 - `file.edit` replaces part of a file without rewriting it all.

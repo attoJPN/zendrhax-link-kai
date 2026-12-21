@@ -99,6 +99,8 @@ DEFAULTS = {
 SAME_AS = {"screen.read": "screen.capture",
            # Leer texto, listar archivos y buscar en ellos es leer archivos.
            "file.text": "file.read", "file.glob": "file.read", "file.grep": "file.read",
+           # Y mirar una imagen del disco, también.
+           "file.view": "file.read",
            # Cambiar un trozo de un archivo es modificarlo.
            "file.edit": "file.write",
            "file.create": "file.write",

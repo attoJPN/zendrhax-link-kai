@@ -322,6 +322,11 @@ internal static class Strings
         ["Ejecutar un comando como administrador"] = "Run a command as administrator",
         ["Ver la pantalla"] = "See the screen",
         ["Leer un archivo"] = "Read a file",
+        ["Ver una imagen o un documento"] = "Look at a picture or a document",
+        ["{0} · página {1}"] = "{0} · page {1}",
+        ["Muse quiere ver una imagen o un documento tuyo"] = "Muse wants to look at one of your pictures or documents",
+        ["La imagen sale de tu PC hacia Muse, como una captura, y aparecerá en tu chat. De un PDF verá la página que pida"] =
+            "The picture leaves your PC for Muse, like a screenshot, and it will show in your chat. Of a PDF it sees the page it asks for",
         ["Cambiar un archivo"] = "Change a file",
         ["Lo denegaste desde el chat"] = "You declined it from the chat",
         ["Lo permitiste desde el chat"] = "You allowed it from the chat",

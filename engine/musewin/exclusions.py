@@ -29,7 +29,7 @@ _CACHE_S = 60.0
 _lock = threading.Lock()
 _cache: dict[frozenset[str], tuple[float, tuple[Path, ...]]] = {}
 
-READS = ("file.read", "file.text", "file.glob", "file.grep")
+READS = ("file.read", "file.text", "file.view", "file.glob", "file.grep")
 WRITES = ("file.write", "file.edit", "file.create", "file.restore")
 COMMANDS = ("system.run", "system.admin")
 

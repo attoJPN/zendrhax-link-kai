@@ -381,6 +381,34 @@ _SHOT = {
 }
 
 
+_FILE_PICTURE = {
+    SPANISH: {
+        "whole": "Imagen del archivo «{name}» de tu PC", "part": "Una parte de la imagen «{name}» de tu PC",
+        "page": "Página {page} de {pages} del archivo «{name}» de tu PC",
+        "page_part": "Una parte de la página {page} de {pages} del archivo «{name}» de tu PC",
+        "auto": "Para Muse, imagen de un archivo; el dueño no la escribió.", "asked": "La pediste tú con file.view.",
+    },
+    ENGLISH: {
+        "whole": 'Picture of the file "{name}" on your PC', "part": 'A part of the picture "{name}" on your PC',
+        "page": 'Page {page} of {pages} of the file "{name}" on your PC',
+        "page_part": 'A part of page {page} of {pages} of the file "{name}" on your PC',
+        "auto": "For Muse, picture of a file; the owner did not type this.", "asked": "You asked for it with file.view.",
+    },
+}
+
+
+def for_file_picture(lang: str, name: str, page: int = 1, pages: int = 1, part: bool = False, note: str = "") -> str:
+    """El texto que acompaña a la imagen de un archivo: una línea para el dueño y, entre corchetes, lo de Muse."""
+    lang = _lang(lang)
+    text = _FILE_PICTURE[lang]
+    head = text[("page_part" if part else "page") if pages > 1 else ("part" if part else "whole")]
+    guidance = [text["auto"], text["asked"]]
+    note = clean(note or "", 600)
+    if note:
+        guidance.append(_end(_TEXT[lang]["note"].format(note=note)))
+    return _end(head.format(name=clean(name, 120), page=page, pages=pages)) + "\n[" + " ".join(guidance) + "]"
+
+
 def _subject(what: str, lang: str) -> str:
     """Lo que se fotografió («the window 'Bloc de notas'», «screen 2»…), dicho en el idioma del dueño."""
     text = _SHOT[lang]

@@ -1371,6 +1371,7 @@ def run(app: bool = False) -> int:
         if cleaned:
             log.info("activity: %d saved line(s) had something that looked like a secret; hidden", cleaned)
         approver = Approver(chat.ask if chat else ask_with_dialog, rules, permissions, grave=grave, scope=scope)
+        executor.still_accepted = approver.read_still_good
 
         def forget(why: str) -> None:
             """Los permisos de ahora son otros: lo aceptado a medias con los de antes se vuelve a preguntar."""

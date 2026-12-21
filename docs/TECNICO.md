@@ -148,6 +148,7 @@ sustituye lo que depende de Linux:
 | `notices.py` | No sustituye nada: cómo se redacta lo que el PC le escribe a Muse (frase para el dueño, en su idioma, y bloque de instrucciones para Muse) |
 | `senses.py` | No sustituye nada: lo que el PC vigila por su cuenta (discos, programas que fallan, descargas, reinicio pendiente) para contárselo a Muse |
 | `chat_approval.py` | No sustituye nada: si el dueño no está en el PC, Muse le pide el permiso en el chat y el motor lee su respuesta |
+| `picture_files.py` | No sustituye nada: añade `file.view`, mirar una imagen del disco o una página de un PDF; el dibujo lo hace `data/view_picture.ps1` con los componentes de Windows |
 | `text_files.py` | No sustituye nada: añade `file.text`, `file.glob`, `file.grep`, `file.edit` y `file.create`: leer, buscar, cambiar y crear archivos como un agente de código |
 | `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
 | `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
@@ -608,6 +609,50 @@ tres comandos que solo leen:
 - Los 192 KiB por respuesta son lo mismo que ya puede devolver `system.run`
   (96 KiB por flujo). PDF, Word y similares no son texto: Muse los convierte
   con `system.run`.
+
+### Mirar una imagen del disco (`file.view`, `picture_files.py`)
+
+Muse ve fotos de la pantalla, pero un archivo de imagen era para él solo un
+nombre. `file.view` le manda la imagen por el mismo camino que una captura
+(`send_image` del SDK), así que el dueño la ve también en su chat.
+
+| Parámetro | Qué es |
+|---|---|
+| `path` | Ruta absoluta de la imagen o del PDF |
+| `page` | Página de un PDF (o cuadro de un TIFF o GIF), desde 1 |
+| `area` | Un trozo, ampliado: `left`, `top`, `right`, `bottom` en tantos por ciento |
+| `note` | Lo que Muse quiere mirar; vuelve con la imagen |
+| `session_id` | El chat lateral al que debe llegar |
+
+- **Es leer un archivo.** `permissions.SAME_AS` lo rige por `file.read`, y está
+  en las listas `READS` de `own_files`, `vaults`, `exclusions` y `folder_lock`:
+  lo cerrado para leer está cerrado para mirar. Una prueba recorre los cuatro
+  módulos para que no se quede ninguno atrás. Los permisos por proyecto y las
+  rutas de otros equipos valen igual, porque van por `path`.
+- **La pregunta al dueño** dice «Muse quiere ver una imagen o un documento
+  tuyo» y avisa de que la imagen sale hacia Muse y aparecerá en el chat.
+  Aceptado un archivo, sus otras páginas y trozos no se vuelven a preguntar
+  durante 10 minutos mientras siga siendo el mismo (`_goes_on` y
+  `_continuation_key` en `approvals.py`); «no volver a preguntar» vale para
+  leerlo de cualquier forma.
+- **Si el archivo cambia mientras se dibuja, no se manda.** Con el texto basta
+  con no devolver lo leído; una imagen enviada no se puede retirar, así que el
+  ejecutor pregunta antes de mandarla (`still_accepted`, que el servicio ata a
+  `Approver.read_still_good`).
+- **Quién dibuja:** el motor lee el archivo (hasta 200 MB) y se lo pasa por la
+  entrada estándar a `data/view_picture.ps1`, que usa `BitmapDecoder` y
+  `Windows.Data.Pdf` de Windows y GDI+ para el JPEG. El script no recibe la
+  ruta ni escribe en disco. Que sea un PDF lo dice la marca `%PDF-` del
+  principio, no la extensión.
+- **Lo que sale:** un JPEG de `MAX_SIDE` (2000) píxeles de lado como mucho y
+  menos de 1,9 MB (Muse admite 2 MiB): si no cabe, baja la calidad y luego el
+  tamaño. Va sobre blanco, girado como dice la foto, y sin sus metadatos,
+  porque se dibuja de nuevo. Un PDF se dibuja directamente a ese tamaño, y con
+  `area` a más detalle.
+- **Lo que no abre:** PDF con contraseña, Word, Excel y los formatos para los
+  que Windows no tenga códec (HEIC, si falta). El error se lo dice a Muse.
+- **Registros:** medidas y bytes; ni la ruta, ni el nombre, ni la nota. En
+  Actividad queda la ruta y la página, como con cualquier lectura.
 
 ### Cambiar un trozo de un archivo (`file.edit`)
 
@@ -2958,7 +3003,8 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
   ni a terceros, salvo lo que se dice abajo de GitHub y de las vistas previas. Habla con Muse (Meta) por el SDK oficial y muestra la web de
   muse.ai sin modificarla.
 - A Muse le llega lo que tú permites: la salida de los comandos, el contenido
-  de los archivos que lee, las capturas o el texto de las ventanas y los
+  de los archivos que lee, las imágenes del disco que mira (reducidas y sin
+  sus metadatos), las capturas o el texto de las ventanas y los
   avisos del PC que actives. Lo que Meta hace con ello lo rigen sus
   [términos](https://muse.ai/terms) y su [privacidad](https://muse.ai/privacy).
 - Del chat, la app lee los mensajes de Muse para avisarte con una
@@ -3165,6 +3211,7 @@ Dicho tal cual, para la versión que incluye el modo aislado y lo que vino con �
 | El motor que no arranca | Con tres motores de mentira (uno que falla, uno que dice que hay otra copia, uno que se cierra sin decir nada). No con un fallo real en otro PC. |
 | Portapapeles | Con Windows de verdad en una estación de ventanas aparte, no con el portapapeles del usuario. |
 | Volumen, brillo, bloquear, suspender, apagar | Solo simulado. |
+| Mirar imágenes y PDF del disco (`file.view`) | El dibujo, con Windows de verdad e imágenes y PDF inventados (foto girada, fondo transparente, tira larga, PDF de dos páginas, PDF con contraseña). El envío, con un doble de Muse. Con un Muse de verdad, con HEIC o con PDF escaneados largos, no. |
 | Dictado | Sin probar: enciende el micrófono. |
 | Llamada de voz | Una llamada real desde el botón de la app (159 s, con auriculares, sin errores) y dos desde un guion aparte con el mismo código del SDK (en una, Muse usó el PC mientras se hablaba). Con un motor de mentira: estados, silencios, avisos y animaciones de la mascota. El menú de la bandeja para colgar, sin probar. |
 | Mascota en directo | Una videollamada real de 60 s desde un guion aparte (1462 cuadros, ninguno perdido; Muse usó el PC). El decodificador y el recorte, con ese vídeo guardado: los 1462 cuadros. En la app, solo reproduciendo ese vídeo con un motor de mentira: la mascota se mueve, vuelve a la animación si el vídeo se para y al vídeo cuando sigue. Una llamada real con vídeo desde el botón, sin probar. Windows sin decodificador H.264 (ediciones N), sin probar. |

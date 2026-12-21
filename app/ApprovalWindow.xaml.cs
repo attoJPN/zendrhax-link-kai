@@ -114,7 +114,7 @@ public sealed partial class ApprovalWindow : Window
         var isEdit = request.Command == "file.edit";
         var isRestore = request.Command == "file.restore";
         var isCreate = request.Command == "file.create";
-        var isFile = isEdit || isRestore || isCreate || request.Command is "file.read" or "file.write" or "file.text";
+        var isFile = isEdit || isRestore || isCreate || request.Command is "file.read" or "file.write" or "file.text" or "file.view";
         // De un archivo nuevo se enseña cómo empieza: el motor lo manda tras la ruta y una línea en blanco.
         var cut = request.Detail.IndexOf("\n\n", StringComparison.Ordinal);
         var isWrite = request.Command == "file.write";
@@ -136,6 +136,7 @@ public sealed partial class ApprovalWindow : Window
                 (Loc.T("Muse quiere activar un control sin mover el ratón"), "\uE962"),
             "screen.input" => (Loc.T("Muse quiere usar el ratón y el teclado"), "\uE962"),
             "file.read" or "file.text" => (Loc.T("Muse quiere leer un archivo tuyo"), "\uE8E5"),
+            "file.view" => (Loc.T("Muse quiere ver una imagen o un documento tuyo"), "\uEB9F"),
             "file.glob" => (Loc.T("Muse quiere ver qué archivos tienes"), "\uE721"),
             "file.grep" => (Loc.T("Muse quiere buscar un texto en tus archivos"), "\uE721"),
             "file.write" or "file.create" when request.Action == "overwrite" =>

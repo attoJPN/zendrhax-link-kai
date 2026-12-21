@@ -153,6 +153,7 @@ public sealed class ActivityEntry
         "screen.input" => Loc.T("Usar el ratón y el teclado"),
         "screen.point" => Loc.T("Señalarte algo en la pantalla"),
         "file.read" or "file.text" => Loc.T("Leer un archivo"),
+        "file.view" => Loc.T("Ver una imagen o un documento"),
         "file.glob" => Loc.T("Buscar archivos"),
         "file.grep" => Loc.T("Buscar un texto en archivos"),
         "file.write" => Loc.T("Guardar un archivo"),
@@ -194,10 +195,14 @@ public sealed class ActivityEntry
                     ? Loc.T("{0}: cambio hecho con la app cerrada", what)
                     : Loc.T("{0}: cambio hecho desde fuera de la app", what);
             }
-            if (Command is "file.read" or "file.write" or "file.text")
+            if (Command is "file.read" or "file.write" or "file.text" or "file.view")
             {
                 var at = Summary.LastIndexOf(" @", StringComparison.Ordinal);
-                return at > 0 ? Summary[..at] : Summary;
+                var file = at > 0 ? Summary[..at] : Summary;
+                // De un documento, qué página miró: la primera no hace falta decirla.
+                return Command == "file.view" && at > 0 && int.TryParse(Summary[(at + 2)..], out var page) && page > 1
+                    ? Loc.T("{0} · página {1}", file, page)
+                    : file;
             }
             if (Command == "screen.capture")
             {

@@ -26,6 +26,9 @@ tools of your PC.
 - Read, search, create and edit files like a coding agent, with a backup of
   each file before it changes it. In Activity you see what changed and undo
   it yourself with one click.
+- Look at a picture you have on disk, or at one page of a PDF: a photo, a
+  scan, a design, a chart. It goes with the same permission as reading files,
+  and you see the picture Muse receives in your chat too.
 - See the screen, as a picture or as text, and use the mouse and keyboard.
 - Read visible text with local Windows OCR. Muse receives the recognized text.
 - Know what moves in a game or a drawn page: which way and how fast, in words
@@ -494,8 +497,9 @@ So you know what you are installing:
 - **Lightly tested in real use:** isolated mode and its strict level (with
   test folders and test apps, not real ones), "Hide my keys from commands",
   timed routines, dictation, the screen snip, the PC controls (volume,
-  brightness, sleep, shut down), the voice call, the live mascot and "Act
-  only" mode.
+  brightness, sleep, shut down), the voice call, the live mascot, "Act
+  only" mode, and Muse looking at pictures and PDFs on disk (tested with test
+  files, not with a real Muse).
 - **It ships two third-party binaries downloaded separately**, unmodified and
   checked by their hash when the installer is built: the Opus audio library
   (to see Muse talk during a call) and Microsoft's container runner (for the
@@ -647,6 +651,11 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
   and the page sees your IP address. If you do not ask, it is not visited.
 - Once a day the app asks GitHub whether there is a newer version. You can
   turn that off in Settings.
+- A picture or a PDF page that Muse looks at leaves your PC for Muse (Meta),
+  like a screenshot, and stays in your chat. The app sends it made smaller and
+  redrawn, without the data the photo carried inside (where and with which
+  camera it was taken); what can be seen in the picture does reach Muse. The
+  app does not keep it or write to its logs which file it was.
 - What Muse reads from your clipboard reaches Muse, like a file it reads. The
   app does not store that text or write it to its logs.
 - Dictation is the Windows one: the audio is recognized by Windows with
@@ -675,6 +684,10 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
   notice.
 - Pictures can be sent to the chat from the PC, but not other files: that is a
   limit of the SDK.
+- Of a picture on disk, Muse sees a copy of at most 2000 pixels on its long
+  side; for small print it has to ask for a part. It opens what Windows can
+  open (JPEG, PNG, GIF, BMP, TIFF, WebP; HEIC if your PC has that codec) and
+  PDFs without a password. Word, Excel and the like are not pictures.
 - Meta may suspend your Muse's server, and the PC then shows as not connected
   until you open Muse.
 - Muse acts with the permissions of your Windows user.

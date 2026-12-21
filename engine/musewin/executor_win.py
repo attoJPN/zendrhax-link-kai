@@ -42,7 +42,7 @@ from pathlib import Path
 
 from musegadget import __version__, config, fileops
 from musewin import screen_actions
-from musewin import clipboard, container, isolation, pc_controls, secret_env, step_routines, window_arrange
+from musewin import clipboard, container, isolation, pc_controls, picture_files, secret_env, step_routines, window_arrange
 from musewin import desktop_input, elevated, file_backup, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
@@ -384,6 +384,7 @@ COMMAND_SPECS = {
         "description": "PC status: Windows version, uptime, memory, disk, software version.",
     },
     pointing.COMMAND: pointing.SPEC,
+    picture_files.COMMAND: picture_files.SPEC,
     **clipboard.SPECS,
     **pc_controls.SPECS,
     **window_arrange.SPECS,
@@ -437,6 +438,9 @@ class WindowsExecutor(base.Executor):
         # Recibe los bytes, el tipo, el texto que la acompaña y el chat (o None),
         # y devuelve un ``concurrent.futures.Future`` con el acuse de Muse.
         self.send_image = None
+        # Lo pone el servicio: si el archivo que se va a enseñar sigue siendo el que el dueño aceptó. Una imagen
+        # ya enviada no se puede retirar, así que se mira antes de mandarla, no después.
+        self.still_accepted = None
         # Lo pone el servicio: dice si el dueño deja ver la pantalla, para leerla tras cada acción.
         self.may_read_screen = None
         # ¿Puede Muse recibir fotos de la pantalla sin preguntar? Lo pone el servicio.
@@ -568,6 +572,12 @@ class WindowsExecutor(base.Executor):
                 log.exception("%s failed", command)
                 return error(f"{type(exc).__name__}: {exc}")
             return ok(said) if done else error(str(said))
+        if command == picture_files.COMMAND:
+            try:
+                return self.file_view(params)
+            except Exception as exc:
+                log.exception("file.view failed")
+                return error(f"{type(exc).__name__}: {exc}")
         if command in text_files.OPERATIONS:
             # Antes de cambiar un archivo se guarda cómo estaba; si el cambio no se hace, la copia sobra.
             kept = None
@@ -670,6 +680,8 @@ class WindowsExecutor(base.Executor):
                 pointing.parse(params)
             except desktop_input.InputError as exc:
                 return str(exc)
+        if command == picture_files.COMMAND:
+            return picture_files.objection(params)
         if command in text_files.OPERATIONS:
             return text_files.objection(command, params)
         if command == file_backup.RESTORE and self.backups is not None:
@@ -814,6 +826,51 @@ class WindowsExecutor(base.Executor):
                      if sent else
                      "The picture is on its way: it arrives as an image message from this device once this command ends."),
         })
+
+    def file_view(self, params: dict) -> dict:
+        """Una imagen del disco, o una página de un PDF, enviada a Muse como mensaje con imagen."""
+        problem = picture_files.objection(params)
+        if problem:
+            return error(problem)
+        if self.send_image is None:
+            return error("this PC is not connected to Muse right now, so the picture cannot be sent")
+        page, area = picture_files.page_of(params), picture_files.area_of(params)
+        try:
+            data = picture_files.read(params["path"])
+            picture = picture_files.draw(data, page, area, self._draw_child)
+        except picture_files.Problem as exc:
+            return error(str(exc))
+        if self.still_accepted is not None and not self.still_accepted(picture_files.COMMAND, params):
+            log.info("file.view: the file changed while it was drawn; not sent")
+            return error(picture_files.CHANGED)
+        note = picture_files.note_of(params)
+        name = os.path.basename(params["path"])
+        message = notices.for_file_picture(self._spoken(), name, page, picture.pages, area is not None, note)
+        try:
+            sent = self._send_shot(picture, message, params.get("session_id"), SEND_IMAGE_WAIT_S)
+        except Exception as exc:
+            log.warning("file.view: could not send the picture: %s", type(exc).__name__)
+            return error(f"the picture was drawn but Muse did not take it ({type(exc).__name__}: {exc})")
+        log.info("file.view: %s a %s, %dx%d of %dx%d, %d bytes", "sent" if sent else "sending",
+                 "pdf page" if picture.pdf else "picture", picture.width, picture.height,
+                 picture.full_width, picture.full_height, len(picture.image))
+        told = {"sent": sent, "width": picture.width, "height": picture.height,
+                "full_width": picture.full_width, "full_height": picture.full_height,
+                "page": page, "pages": picture.pages}
+        small = max(picture.full_width, picture.full_height) > max(picture.width, picture.height) and not picture.pdf
+        told["note"] = (
+            ("The picture arrives as an image message from this device, not in this result."
+             if sent else
+             "The picture is on its way: it arrives as an image message from this device once this command ends.")
+            + (" It was made smaller than the file: for small print, ask for a part with `area`."
+               if small and area is None else "")
+            + (f" This is page {page} of {picture.pages}." if picture.pages > 1 else ""))
+        return ok(told)
+
+    def _draw_child(self, argv: list, data: bytes, timeout_s: float) -> tuple[bytes, bytes, int, bool]:
+        """El script que dibuja una imagen: recibe el archivo por su entrada y devuelve la foto entera."""
+        return self._run_child(argv, os.environ.get("SystemRoot", r"C:\Windows"), timeout_s, stdin=data,
+                               sinks=(_All(), _Head()))
 
     def _send_shot(self, shot, message: str, chat, wait_s: float) -> bool:
         """Manda una foto a Muse: True si acusó recibo, False si aún va de camino. Lanza si no se pudo."""
