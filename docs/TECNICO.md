@@ -2440,8 +2440,12 @@ sigue sin poder encenderlo.
   - Límites: es una instrucción al modelo; si Muse no escribe la referencia,
     la respuesta no se lee y hay que pedirlo desde el chat principal. Tampoco
     se lee en un chat lateral del que el motor no haya sabido nada desde que
-    arrancó (basta escribir en él). Probado con dobles de Muse; la forma de
-    los eventos es la que se vio con un Muse de verdad el 2026-12-21.
+    arrancó (basta escribir en él). Probado con dobles de Muse y visto una
+    vez con un Muse de verdad (2026-12-21, en el PC del autor): la orden quedó
+    en espera, Muse escribió la referencia a los 2 s, el dueño contestó a los
+    13 s y la orden se ejecutó; el motor escuchó 23 eventos y dejó de escuchar
+    al momento. Sin probar con un Muse de verdad: un «no», dos chats laterales
+    a la vez y la app del móvil.
 - **Cuándo.** Tiene que ser el primer mensaje del dueño después de que Muse
   hablara tras la negativa, según la hora del servidor. Si el dueño escribe
   otra cosa, lo pendiente se olvida y Muse tiene que volver a pedirlo.
