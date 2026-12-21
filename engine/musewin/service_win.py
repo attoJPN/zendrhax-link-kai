@@ -195,6 +195,15 @@ def _writing_in_chat(name: str, params: dict, may_read: bool = False) -> str:
 
 
 
+SIDE_WATCH = 3              # chats laterales que se escuchan a la vez mientras algo espera la respuesta del dueño
+SIDE_WATCH_S = 15 * 60.0    # lo mismo que espera una petición (``chat_approval.QUESTION_S``)
+SIDE_POLL_S = 1.0
+SIDE_RETRY_S = 2.0
+SIDE_TRIES = 6
+_IN_SIDE_CHAT = (" If you are in a side chat (any chat other than the owner's main chat with you), end your "
+                 "question with this reference, exactly as written: {reference}. In a side chat the PC finds your "
+                 "question only by that reference, and takes the owner's next message there as the answer. If you "
+                 "are not sure which chat you are in, include it.")
 _NETWORK_IN_CHAT = ("\n\nWhat needs the yes now is only connecting to another computer, \"{host}\": nothing was "
                     "opened there yet. Tell the owner its name, and that Windows signs in with their account and sends "
                     "it a fingerprint of their password just by connecting, so they should say yes only if they know "
@@ -231,9 +240,11 @@ class WindowsService(Service):
     live: object | None = None
     # Las preguntas de permiso que también se hacen en el chat (``chat_approval``), si la app está.
     chat_approvals: ChatApprovals | None = None
-    # Los chats laterales de los que se ha sabido algo, y si se está escuchando uno (``chat_shapes``): solo su forma.
+    # Los chats laterales que se han movido hace poco (``chat_shapes``) y los que se escuchan ahora, mientras algo
+    # espera la respuesta del dueño: allí también puede darla (``chat_approval.take_side``).
     side_chats: chat_shapes.SideChats = field(default_factory=chat_shapes.SideChats, repr=False)
-    _peeking: object | None = field(default=None, repr=False)
+    _side_watch: dict = field(default_factory=dict, repr=False)
+    _side_lock: object = field(default_factory=threading.Lock, repr=False)
     # Si ya se le dijo a Muse, en este arranque, que sin preguntas el único filtro es él.
     reminded: bool = False
     # Lo que la app cuenta de su versión, para ``device.help`` y el aviso de versión nueva.
@@ -506,9 +517,7 @@ class WindowsService(Service):
                     self._remind(name, params, result)
             else:
                 log.info("%s not run: %s", name, decision.value)
-                if decision is Decision.ASKED_CHAT:
-                    self._peek_side()
-                result = error(_REFUSALS[decision] + self._would_press(name) + self._answer_in_chat(decision) + (
+                result = error(_REFUSALS[decision] + self._in_side_chat(decision) + self._would_press(name) + self._answer_in_chat(decision) + (
                     _ADMIN_IN_CHAT if (name == "system.admin" and decision is Decision.ASKED_CHAT) else "")
                     + (_writing_in_chat(name, params, self._reads_freely(params)) if decision is Decision.ASKED_CHAT else ""))
         except Exception as exc:
@@ -519,21 +528,74 @@ class WindowsService(Service):
                                  int((time.monotonic() - started) * 1000))
         return result
 
-    def _peek_side(self) -> None:
-        """Una petición espera la respuesta del dueño. Si se sabe de un chat lateral, se escucha un rato para apuntar
-        la forma de sus mensajes (``chat_shapes.peek``): hoy solo se lee el chat principal. De uno en uno. Nunca lanza."""
+    def _in_side_chat(self, decision: Decision) -> str:
+        """Lo que espera el «sí» del dueño también puede responderse en un chat lateral: la referencia que Muse tiene
+        que escribir allí, y se empiezan a escuchar los chats laterales que se han movido hace poco."""
+        chat = self.chat_approvals
+        reference = chat.reference() if decision is Decision.ASKED_CHAT and chat is not None else ""
+        if not reference:
+            return ""
+        self._watch_sides()
+        return _IN_SIDE_CHAT.format(reference=reference)
+
+    def _watch_sides(self) -> None:
+        """Escucha los chats laterales recientes mientras algo espera, cada uno una sola vez. Nunca lanza."""
         try:
-            loop, session, known = getattr(self, "_loop", None), self.live, self.side_chats.latest()
-            running = self._peeking
-            if loop is None or session is None or (running is not None and not running.done()):
+            loop, session, chat = getattr(self, "_loop", None), self.live, self.chat_approvals
+            if loop is None or session is None or chat is None:
                 return
-            if known is None:
-                log.info("side chats: none known; nothing to listen to")
-                return
-            self._peeking = asyncio.run_coroutine_threadsafe(
-                chat_shapes.peek(session, known[0], known[1], self.identity.node_id), loop)
+            with self._side_lock:
+                for found in [found for found, running in self._side_watch.items() if running.done()]:
+                    del self._side_watch[found]
+                for found, alias in self.side_chats.recent(SIDE_WATCH):
+                    if found not in self._side_watch:
+                        following = self._follow_side(session, chat, found, alias)
+                        try:
+                            self._side_watch[found] = asyncio.run_coroutine_threadsafe(following, loop)
+                        except Exception:
+                            following.close()
+                            raise
         except Exception as exc:
             log.info("side chats: could not start listening: %s", type(exc).__name__)
+
+    async def _follow_side(self, session, chat: ChatApprovals, found: str, alias: str) -> int:
+        """Pasa a ``chat`` lo que llega de un chat lateral mientras algo espera la respuesta del dueño. En el registro,
+        cuánto duró y cuántos eventos: nada de lo que dicen ni de qué chat es."""
+        started, count, tries = time.monotonic(), 0, 0
+        log.info("side chat %s: listening while a request waits", alias)
+
+        def wanted() -> bool:
+            return chat.waiting() and self.live is session and time.monotonic() - started < SIDE_WATCH_S
+
+        async def listen() -> None:
+            nonlocal count
+            async for event in session.subscribe_chat(found):
+                count += 1
+                chat.take_side(found, event)
+
+        try:
+            while wanted() and tries < SIDE_TRIES:
+                tries += 1
+                task = asyncio.ensure_future(listen())
+                try:
+                    while not task.done() and wanted():
+                        await asyncio.wait([task], timeout=SIDE_POLL_S)
+                finally:
+                    task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        pass
+                    except Exception as exc:
+                        status = getattr(exc, "status", None)
+                        log.info("side chat %s: could not listen: %s%s", alias, type(exc).__name__,
+                                 " %d" % status if isinstance(status, int) else "")
+                if wanted():
+                    await asyncio.sleep(SIDE_RETRY_S)       # Muse corta la suscripción de vez en cuando
+        finally:
+            log.info("side chat %s: stopped listening after %d s and %d events", alias,
+                     time.monotonic() - started, count)
+        return count
 
     def _answer_in_chat(self, decision: Decision) -> str:
         """Si la pregunta caducó y el dueño no tiene encendido contestar desde el chat, que exista ese interruptor."""
@@ -596,7 +658,8 @@ class WindowsService(Service):
                 local_paths.grant(host)
                 continue
             log.info("%s not run: it leads to another computer: %s", name, decision.value)
-            return decision, error(_REFUSALS[decision] + self._answer_in_chat(decision) + (_NETWORK_IN_CHAT.format(host=host)
+            return decision, error(_REFUSALS[decision] + self._in_side_chat(decision) + self._answer_in_chat(decision) + (
+                _NETWORK_IN_CHAT.format(host=host)
                                                           if decision is Decision.ASKED_CHAT else ""))
         return None
 

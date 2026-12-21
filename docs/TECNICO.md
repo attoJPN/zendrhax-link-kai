@@ -148,7 +148,7 @@ sustituye lo que depende de Linux:
 | `notices.py` | No sustituye nada: cómo se redacta lo que el PC le escribe a Muse (frase para el dueño, en su idioma, y bloque de instrucciones para Muse) |
 | `senses.py` | No sustituye nada: lo que el PC vigila por su cuenta (discos, programas que fallan, descargas, reinicio pendiente) para contárselo a Muse |
 | `chat_approval.py` | No sustituye nada: si el dueño no está en el PC, Muse le pide el permiso en el chat y el motor lee su respuesta |
-| `chat_shapes.py` | No sustituye nada: apunta en el registro la forma (nombres de campos, nunca texto ni identificadores) de lo que llega de un chat lateral, para poder leer allí las respuestas |
+| `chat_shapes.py` | No sustituye nada: recuerda qué chats laterales se han movido hace poco, para escucharlos mientras un permiso espera, y apunta la forma de sus avisos (nombres de campos, nunca texto ni identificadores) |
 | `picture_files.py` | No sustituye nada: añade `file.view`, mirar una imagen del disco o una página de un PDF; el dibujo lo hace `data/view_picture.ps1` con los componentes de Windows |
 | `doc_files.py` | No sustituye nada: añade `file.doc`, leer el texto de un Word, Excel, PowerPoint o PDF. Los tres primeros los abre con la biblioteca estándar de Python; el PDF lo lee `data/read_pdf.ps1` con el reconocimiento de texto de Windows |
 | `free_while.py` | No sustituye nada: «Sin preguntar durante un rato». Lleva el reloj de la ventana que el dueño abre desde la app y avisa a la app cuando se acaba |
@@ -2403,23 +2403,45 @@ sigue sin poder encenderlo.
   el «sí» no vale, y tampoco si `file.write` reemplaza un archivo que ya existe: hace
   falta «sí, sin verlo entero», o decir que no y
   aprobarlo en el PC, donde «Ver el archivo entero» lo enseña todo.
-- **Solo en el chat principal.** `chat_approval.read` y `muse_spoke_at`
-  descartan lo que venga de un chat lateral (`is_thread`, o una
-  `transcript_surface` que no sea `main_chat`). Si Muse pregunta en un chat
-  lateral y el dueño contesta allí, el motor no ve ni la pregunta ni el «sí»:
-  la petición sigue esperando y tapa a las demás (incidencia n.º 2,
-  reproducida en el PC del autor el 2026-12-21). Está por arreglar: ni la app
-  ni lo que se le dice a Muse avisan todavía de este límite.
-  Para arreglarlo hace falta saber cómo llegan esos mensajes, y eso solo se ve
-  con un Muse de verdad: `chat_shapes.py` lo apunta. `SideChats` recuerda qué
-  chats laterales se han movido (`sessions.updated` y eventos con
-  `is_thread`), nombrándolos «#1», «#2»; cuando una petición queda en
-  `asked_chat`, `WindowsService._peek_side` escucha el más reciente hasta 150 s
-  con `subscribe_chat(session_id)` (uno a la vez) y `peek` apunta, de cada
-  clase de evento, los nombres de sus campos, si trae hora, y qué harían con
-  él las reglas de siempre (del dueño, de este PC o de nadie). Nunca un texto,
-  un título ni un identificador: los valores solo se escriben si son una
-  palabra clave (`word`). No cambia qué se aprueba.
+- **En un chat lateral, por referencia.** Lo de abajo («el primer mensaje del
+  dueño después de que Muse hablara») vale para el chat principal. Un chat
+  lateral es otra conversación en paralelo, y un «sí» dicho en una no puede
+  aprobar lo que se pidió en otra. Hasta la 0.1.137 el motor no leía los chats
+  laterales: la petición se quedaba esperando y tapaba a las demás (incidencia
+  n.º 2, reproducida en el PC del autor el 2026-12-21). Ahora:
+  - Cada petición en espera lleva una referencia nueva (`new_reference`, como
+    `ZL-47K9M`), que el rechazo `asked_chat` le da a Muse para que la ponga al
+    final de su pregunta si está en un chat lateral (`_IN_SIDE_CHAT` en
+    `service_win.py`, y la ayuda). No es un secreto: distingue esa petición de
+    cualquier otra cosa que se diga en cualquier chat.
+  - Los eventos de un chat lateral no llegan con los del chat principal: hay
+    que suscribirse a él (`subscribe_chat(session_id)`). `chat_shapes.SideChats`
+    recuerda los que se han movido en las últimas 6 horas (por los avisos
+    `sessions.updated` que sí llegan con el chat principal). Mientras algo
+    espera, `WindowsService._follow_side` escucha los 3 más recientes y pasa
+    lo que llega a `ChatApprovals.take_side`; deja de escuchar en cuanto nada
+    espera, a los 15 minutos o al cortarse la conexión.
+  - `take_side` solo lee filas que son de ese chat (`is_thread` cierto y su
+    `session_id`; llegan con `transcript_surface` «main_chat»). Junta el texto
+    de cada mensaje de Muse según llega (`delta.text_append`, los últimos
+    20 000 caracteres, en memoria y solo mientras algo espera) y, si trae la
+    referencia (`mentions`: con guion o sin él, en mayúsculas o no), ese chat
+    queda como el de la pregunta. El primero gana.
+  - La respuesta es el siguiente `message.user` del dueño en ese mismo chat,
+    con las reglas de siempre: escrito en la app de Muse, no por este PC ni
+    por un aparato del SDK, entero «sí» o «no», posterior al comienzo del
+    mensaje de Muse (`metadata.started_at_ms`) y no mientras el PC tecleaba.
+    Si escribe otra cosa, lo pendiente se olvida.
+  - Sin la referencia, un chat lateral no cuenta para nada, y lo que llegue de
+    un chat lateral por la suscripción del chat principal se sigue descartando.
+  - En el registro queda que Muse preguntó en un chat lateral y qué se
+    respondió; nunca un texto, la referencia ni de qué chat se trata (los
+    chats se nombran «#1», «#2»).
+  - Límites: es una instrucción al modelo; si Muse no escribe la referencia,
+    la respuesta no se lee y hay que pedirlo desde el chat principal. Tampoco
+    se lee en un chat lateral del que el motor no haya sabido nada desde que
+    arrancó (basta escribir en él). Probado con dobles de Muse; la forma de
+    los eventos es la que se vio con un Muse de verdad el 2026-12-21.
 - **Cuándo.** Tiene que ser el primer mensaje del dueño después de que Muse
   hablara tras la negativa, según la hora del servidor. Si el dueño escribe
   otra cosa, lo pendiente se olvida y Muse tiene que volver a pedirlo.

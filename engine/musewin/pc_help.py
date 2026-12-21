@@ -133,7 +133,10 @@ How approvals work on this PC.
   what you want to do and why, and ask for just yes or no. If your chat can show reply
   options the owner taps, offer exactly two, labelled only "Sí" and "No" ("Yes" and "No" in
   English) with nothing added, so they answer with one tap. End your turn. Only their very
-  next message counts, and only if it is that one word: the PC reads it, not you. After a yes, call the same command again with exactly the same
+  next message counts, and only if it is that one word: the PC reads it, not you. In a side
+  chat (any chat other than the owner's main chat with you) end your question with the
+  reference the refusal gives you (like ZL-47K9M), exactly as written: there the PC finds your
+  question only by it, and reads the answer in that same chat. After a yes, call the same command again with exactly the same
   parameters; the yes works once. After a no, don't retry. One request at a time: while one
   waits for the owner's answer, anything else that needs permission is refused without being
   held; ask for it afterwards, on its own.

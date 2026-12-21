@@ -10,14 +10,13 @@ verdad. Este módulo lo apunta en el registro con dos reglas:
 - un chat lateral se nombra «#1», «#2»… por orden de aparición, nunca por su
   identificador.
 
-``peek`` escucha un chat lateral un rato cuando una petición se queda esperando
-la respuesta del dueño, que es justo cuando Muse pregunta allí y el dueño
-contesta. No cambia qué se aprueba: lo que lee se cuenta y se tira.
+``SideChats`` recuerda qué chats laterales se han movido hace poco: son los que
+el servicio escucha mientras una petición espera la respuesta del dueño
+(``WindowsService._follow_side``), para leerla allí (``chat_approval.take_side``).
 """
 
 from __future__ import annotations
 
-import asyncio
 import collections
 import logging
 import re
@@ -26,10 +25,7 @@ from typing import Callable
 
 log = logging.getLogger(__name__)
 
-PEEK_S = 150.0          # lo que se escucha un chat lateral: da para la pregunta de Muse y la respuesta del dueño
-PEEK_EVENTS = 600
-REPLAY_S = 3.0          # lo que llega nada más suscribirse es repetido, no nuevo
-KNOWN_S = 30 * 60       # un chat lateral del que no se sabe nada desde hace más no es donde se está hablando
+KNOWN_S = 6 * 3600      # un chat lateral del que no se sabe nada desde hace más no es donde se está hablando
 MAX_CHATS = 12
 MAX_FIELDS = 30
 
@@ -66,11 +62,6 @@ def is_side(event: object) -> bool:
 def chat_id(event: object) -> str:
     value = row_of(event).get("session_id")
     return value if isinstance(value, str) and value else ""
-
-
-def as_main(event: dict) -> dict:
-    """El mismo evento, como si fuera del chat principal: para probar con él las reglas de siempre."""
-    return {**event, "payload": {**row_of(event), "is_thread": False, "transcript_surface": "main_chat"}}
 
 
 def shape(event: object) -> str:
@@ -154,68 +145,13 @@ class SideChats:
             self._seen.popitem(last=False)
         return "#%d" % number
 
+    def recent(self, most: int) -> list[tuple[str, str]]:
+        """Los chats laterales de los que se supo algo hace poco, el último primero: (identificador, nombre para el
+        registro)."""
+        found = [(chat, "#%d" % number) for chat, (number, at) in reversed(self._seen.items())
+                 if self._now() - at <= KNOWN_S]
+        return found[:max(0, most)]
+
     def latest(self) -> tuple[str, str] | None:
-        """El chat lateral del que se supo algo más recientemente: (identificador, nombre para el registro)."""
-        for found in reversed(self._seen):
-            number, at = self._seen[found]
-            if self._now() - at <= KNOWN_S:
-                return found, "#%d" % number
-            break
-        return None
-
-
-async def peek(session, found: str, alias: str, node_id: str, *, seconds: float = PEEK_S, limit: int = PEEK_EVENTS,
-               now: Callable[[], float] = time.monotonic) -> dict:
-    """Escucha un chat lateral un rato y apunta la forma de lo que llega. Devuelve las cuentas, para las pruebas."""
-    from musewin import chat_approval
-
-    counts: collections.Counter[str] = collections.Counter()
-    shapes: set[tuple[str, str]] = set()
-    told = {"events": 0, "replayed": 0, "owner": 0, "pc": 0, "other_user": 0, "muse_timed": 0, "main": 0}
-    started = now()
-    log.info("side chat %s: listening for up to %d s", alias, seconds)
-
-    async def listen() -> None:
-        async for event in session.subscribe_chat(found):
-            lasted = now() - started
-            if told["events"] >= limit:
-                break
-            told["events"] += 1
-            replayed = lasted < REPLAY_S
-            told["replayed"] += replayed
-            name = str(event.get("event"))[:60] if isinstance(event, dict) else "?"
-            counts[name] += 1
-            if not isinstance(event, dict):
-                continue
-            if not is_side(event):
-                told["main"] += 1
-            same = chat_id(event) == found
-            line = shape(event)
-            if (name, line) not in shapes and len(shapes) < 60:
-                shapes.add((name, line))
-                log.info("side chat %s: first %r event%s, same chat=%s: %s", alias, name,
-                         " (replayed)" if replayed else "", same, line)
-            # Lo que las reglas de siempre harían con él si fuera del chat principal: quién lo escribió, y si trae hora.
-            row = row_of(event)
-            if name == "message.user" and row.get("role") == "user":
-                message = chat_approval.read(as_main(event), node_id, quiet=True)
-                who = "other_user" if message is None else message.source
-                told[who] += 1
-                log.info("side chat %s: a user message%s; by the usual rules it is from: %s", alias,
-                         " (replayed)" if replayed else "", {"owner": "the owner", "pc": "this PC"}.get(who, "nobody"))
-            elif chat_approval.muse_spoke_at(as_main(event)) is not None:
-                told["muse_timed"] += 1
-                log.info("side chat %s: a Muse message with its time%s", alias, " (replayed)" if replayed else "")
-
-    try:
-        await asyncio.wait_for(listen(), seconds)       # sin eventos también se acaba
-    except asyncio.TimeoutError:
-        pass
-    except Exception as exc:
-        log.info("side chat %s: could not listen: %s%s", alias, type(exc).__name__,
-                 " %s" % exc.status if isinstance(getattr(exc, "status", None), int) else "")
-    log.info("side chat %s: heard %d events in %d s (%d replayed, %d not of a side chat); user messages: %d the owner's, "
-             "%d this PC's, %d nobody's; Muse messages with time: %d; kinds: %s", alias, told["events"], now() - started,
-             told["replayed"], told["main"], told["owner"], told["pc"], told["other_user"], told["muse_timed"],
-             ", ".join("%s x%d" % (word(name), count) for name, count in sorted(counts.items())[:30]))
-    return {**told, "kinds": dict(counts)}
+        """El chat lateral del que se supo algo más recientemente."""
+        return next(iter(self.recent(1)), None)

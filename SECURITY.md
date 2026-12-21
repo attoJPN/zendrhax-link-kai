@@ -236,6 +236,12 @@ simulated engine. Not with a real call.
   ended up attached in the quick chat and nothing was sent). Dropping a file
   onto the mascot by hand, clicking the real Explorer entry, and Windows 10
   were not tested.
+- Answering a permission from a side chat: tested with stand-ins for Muse,
+  using the shape of the events as seen once with a real Muse on the author's
+  PC (the PC listened to the side chat and recognised the owner's "yes" as
+  theirs). It depends on Muse writing the reference the PC gives it: if Muse
+  leaves it out, the answer in that side chat is not read. A full approval
+  from a side chat with a real Muse had not been seen when this was written.
 - More than one Muse: the list of Muses and their folders were tested with
   test folders. In a copy of the app with a simulated engine, the "add"
   window was opened and cancelled (nothing saved), and the app was started
@@ -484,6 +490,13 @@ simulado. No con una llamada real.
   app (el archivo quedó adjunto en el chat rápido y no se mandó nada). Soltar
   un archivo sobre la mascota a mano, pulsar la entrada de verdad en el
   Explorador y Windows 10, sin probar.
+- Responder a un permiso desde un chat lateral: probado con dobles de Muse,
+  con la forma de los eventos que se vio una vez con un Muse de verdad en el
+  PC del autor (el PC escuchó el chat lateral y reconoció el «sí» del dueño
+  como suyo). Depende de que Muse escriba la referencia que el PC le da: si
+  no la pone, la respuesta de ese chat lateral no se lee. Una aprobación
+  entera desde un chat lateral con un Muse de verdad no se había visto al
+  escribir esto.
 - Más de un Muse: la lista de Muses y sus carpetas se probaron con carpetas
   de prueba. En una copia de la app con un motor simulado se abrió y se
   canceló la ventana de «añadir» (sin guardar nada) y se arrancó la app con

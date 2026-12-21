@@ -1,22 +1,20 @@
-"""La forma de los eventos de un chat lateral, sin lo que dicen.
+"""Qué chats laterales se han movido y la forma de sus eventos, sin lo que dicen.
 
 Lo que más importa aquí: que al registro no llegue ni una palabra de un mensaje, ni un título, ni un identificador.
 """
 
 from __future__ import annotations
 
-import asyncio
 import os
 import sys
 import tempfile
-import threading
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # también lanzadas desde la raíz del repo
 os.environ.setdefault("MUSEGADGET_STATE_DIR", str(Path(tempfile.mkdtemp(prefix="zl-shapes-")) / "state"))
 
-from musewin import chat_shapes, service_win  # noqa: E402
+from musewin import chat_shapes  # noqa: E402
 
 NODE = "este-pc"
 SECRETS = ("la clave es 1234", "Compras del lunes", "chat-lateral-6f1c2d4e", "telefono-del-dueno", "msg-778899")
@@ -55,22 +53,6 @@ class Clock:
 
     def __call__(self) -> float:
         return self.at
-
-
-class FakeSession:
-    """Una conexión con Muse: da los eventos de un chat lateral y luego calla, o falla."""
-
-    def __init__(self, events: list, fails: Exception | None = None, hangs: bool = False) -> None:
-        self.events, self.fails, self.hangs, self.asked = events, fails, hangs, []
-
-    async def subscribe_chat(self, session_id=None, *, opened=None):
-        self.asked.append(session_id)
-        if self.fails is not None:
-            raise self.fails
-        for event in self.events:
-            yield event
-        if self.hangs:
-            await asyncio.sleep(3600)
 
 
 class NothingLeaksTest(unittest.TestCase):
@@ -165,110 +147,6 @@ class SideChatsTest(unittest.TestCase):
     def test_an_event_without_a_chat_id_is_told_without_a_number(self) -> None:
         self.assertIn("#?", self.chats.take(user_row(chat="")))
         self.assertIsNone(self.chats.latest())
-
-
-class PeekTest(unittest.TestCase):
-    def peek(self, session, **options) -> tuple[dict, str]:
-        with self.assertLogs("musewin.chat_shapes", "INFO") as logs:
-            told = asyncio.run(chat_shapes.peek(session, SECRETS[2], "#1", NODE, **options))
-        return told, "\n".join(logs.output)
-
-    def test_it_counts_who_wrote_and_writes_nothing_of_what(self) -> None:
-        events = [user_row(), user_row(device=NODE), user_row(app=None), user_row(app="musegadget"),
-                  muse_row(), muse_row(timed=False), changed(), user_row(side=False)]
-        session = FakeSession(events)
-        told, written = self.peek(session)
-        self.assertEqual(session.asked, [SECRETS[2]])
-        self.assertEqual((told["events"], told["owner"], told["pc"], told["other_user"]), (8, 2, 1, 2))
-        self.assertEqual(told["muse_timed"], 1)
-        self.assertEqual(told["main"], 2)       # la fila del chat principal y el aviso de cambio, que no dice de cuál es
-        self.assertEqual(told["kinds"], {"message.user": 5, "message.assistant": 2, "sessions.updated": 1})
-        for secret in SECRETS:
-            self.assertNotIn(secret, written)
-        self.assertIn("the owner", written)
-        self.assertIn("this PC", written)
-        self.assertIn("nobody", written)
-        self.assertIn("heard 8 events", written)
-
-    def test_a_message_this_pc_sent_is_never_the_owners(self) -> None:
-        told, _ = self.peek(FakeSession([user_row(device=NODE, app="hatch-web")]))
-        self.assertEqual((told["owner"], told["pc"]), (0, 1))
-
-    def test_it_ends_by_itself_when_nothing_comes(self) -> None:
-        told, written = self.peek(FakeSession([user_row()], hangs=True), seconds=0.2)
-        self.assertEqual(told["events"], 1)
-        self.assertIn("heard 1 events", written)
-
-    def test_it_stops_at_its_limit(self) -> None:
-        told, _ = self.peek(FakeSession([user_row() for _ in range(9)]), limit=4)
-        self.assertEqual(told["events"], 4)
-
-    def test_a_refused_subscription_is_only_noted(self) -> None:
-        class Refused(Exception):
-            status = 404
-
-        told, written = self.peek(FakeSession([], fails=Refused(SECRETS[0])))
-        self.assertEqual(told["events"], 0)
-        self.assertIn("could not listen: Refused 404", written)
-        self.assertNotIn(SECRETS[0], written)
-
-    def test_odd_events_are_counted_and_skipped(self) -> None:
-        told, _ = self.peek(FakeSession(["x", 3, {"event": "y"}, user_row()]))
-        self.assertEqual((told["events"], told["owner"]), (4, 1))
-
-
-class ServiceTest(unittest.TestCase):
-    """``WindowsService._peek_side``, con lo mínimo de un servicio."""
-
-    class Stub:
-        def __init__(self, loop, session) -> None:
-            self._loop, self.live, self._peeking = loop, session, None
-            self.side_chats = chat_shapes.SideChats()
-            self.identity = type("Identity", (), {"node_id": NODE})()
-
-    def run_with(self, prepare, session=None):
-        async def main():
-            stub = self.Stub(asyncio.get_running_loop(), session)
-            prepare(stub)
-            await asyncio.to_thread(service_win.WindowsService._peek_side, stub)
-            first = stub._peeking
-            await asyncio.to_thread(service_win.WindowsService._peek_side, stub)       # otra petición en espera
-            second = stub._peeking
-            if first is not None:
-                await asyncio.wrap_future(first)
-            return first, second
-
-        return asyncio.run(main())
-
-    def test_without_a_known_side_chat_nothing_is_listened_to(self) -> None:
-        session = FakeSession([])
-        first, _ = self.run_with(lambda stub: None, session)
-        self.assertIsNone(first)
-        self.assertEqual(session.asked, [])
-
-    def test_without_a_connection_nothing_is_listened_to(self) -> None:
-        first, _ = self.run_with(lambda stub: stub.side_chats.take(changed()), None)
-        self.assertIsNone(first)
-
-    def test_a_held_request_listens_to_the_latest_side_chat_one_at_a_time(self) -> None:
-        session = FakeSession([user_row()], hangs=False)
-        with self.assertLogs("musewin.chat_shapes", "INFO"):
-            first, second = self.run_with(lambda stub: stub.side_chats.take(changed()), session)
-        self.assertIsNotNone(first)
-        self.assertIn(len(session.asked), (1, 2))       # la segunda solo empieza si la primera ya acabó
-        self.assertEqual(session.asked[0], SECRETS[2])
-        self.assertEqual(first.result()["owner"], 1)
-
-    def test_it_never_raises(self) -> None:
-        class Broken:
-            _loop = live = _peeking = None
-
-            @property
-            def side_chats(self):
-                raise RuntimeError("roto")
-
-        with self.assertLogs("musewin.service_win", "INFO"):
-            service_win.WindowsService._peek_side(Broken())
 
 
 if __name__ == "__main__":

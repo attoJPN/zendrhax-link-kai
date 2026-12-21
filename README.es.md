@@ -419,9 +419,11 @@ Pausar a Muse revoca el permiso.
 - Cuando Muse tiene que preguntar, una ventana explica qué quiere hacer y
   para qué, en palabras normales. También puedes responder desde el chat,
   desde el móvil, cuando no estás en el PC: enciende **Permisos → «Responder a
-  los permisos desde el chat»** (viene apagado). Si una pregunta caduca en el PC
-  con ese interruptor apagado, la app le dice a Muse que existe, para que te lo
-  cuente.
+  los permisos desde el chat»** (viene apagado). También vale en un chat
+  lateral: allí Muse añade a su pregunta una referencia corta (como ZL-47K9M)
+  para que el PC sepa que la respuesta de ese chat es para esa petición. Si
+  una pregunta caduca en el PC con ese interruptor apagado, la app le dice a
+  Muse que existe, para que te lo cuente.
 - Actividad guarda qué se hizo, cuándo y con qué resultado, con buscador y
   filtros.
 - De fábrica, ejecutar comandos, leer o cambiar archivos, ver la pantalla, el
