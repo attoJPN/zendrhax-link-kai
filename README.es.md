@@ -495,7 +495,8 @@ Para que sepas qué estás instalando:
   comandos», las rutinas con hora, el dictado, el recorte de pantalla, los
   mandos del PC (volumen, brillo, suspender, apagar), la llamada de voz, la
   mascota en directo, el modo «Solo actuar» y que Muse mire imágenes y PDF
-  del disco (probado con archivos de prueba, no con un Muse de verdad).
+  del disco (visto una vez con un Muse de verdad; lo demás, con archivos de
+  prueba).
 - **Lleva dos binarios de terceros descargados aparte**, sin modificar y
   comprobados por su huella al crear el instalador: la biblioteca de sonido
   Opus (para ver a Muse hablar en la llamada) y el ejecutor de contenedores

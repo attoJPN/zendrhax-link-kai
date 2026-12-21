@@ -498,8 +498,8 @@ So you know what you are installing:
   test folders and test apps, not real ones), "Hide my keys from commands",
   timed routines, dictation, the screen snip, the PC controls (volume,
   brightness, sleep, shut down), the voice call, the live mascot, "Act
-  only" mode, and Muse looking at pictures and PDFs on disk (tested with test
-  files, not with a real Muse).
+  only" mode, and Muse looking at pictures and PDFs on disk (seen once with a
+  real Muse; the rest, with test files).
 - **It ships two third-party binaries downloaded separately**, unmodified and
   checked by their hash when the installer is built: the Opus audio library
   (to see Muse talk during a call) and Microsoft's container runner (for the

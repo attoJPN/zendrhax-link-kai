@@ -211,10 +211,12 @@ simulated engine. Not with a real call.
   tested with a stand-in for Muse and for the screen, and the proposal window
   in a copy of the app with a simulated engine.
 - Pairing on a clean PC and with Bluetooth adapters other than the author's.
-- Muse looking at a picture or a PDF page on disk (`file.view`): tested with
-  made-up pictures and PDFs and a stand-in for Muse, on the author's PC. Not
-  with a real Muse, with HEIC photos, with scanned PDFs of many pages, or on
-  other Windows versions. The file is decoded by Windows' own picture and PDF
+- Muse looking at a picture or a PDF page on disk (`file.view`): seen once
+  with a real Muse on the author's PC (one picture and one PDF page, under a
+  second each, with "Read files" set to not ask); the rest, with made-up
+  pictures and PDFs and a stand-in for Muse. Not tested: the permission
+  window with a real Muse, HEIC photos, scanned PDFs of many pages, or other
+  Windows versions. The file is decoded by Windows' own picture and PDF
   components, in a helper process that runs with the owner's rights, like a
   viewer the owner opens: a flaw in those components would not be contained
   by the app.
@@ -435,9 +437,11 @@ simulado. No con una llamada real.
 - La vinculación en un PC limpio y con adaptadores Bluetooth distintos del del
   autor.
 - Que Muse mire una imagen o una página de PDF del disco (`file.view`):
-  probado con imágenes y PDF inventados y un doble de Muse, en el PC del
-  autor. No con un Muse de verdad, con fotos HEIC, con PDF escaneados de
-  muchas páginas ni en otras versiones de Windows. El archivo lo abren los
+  visto una vez con un Muse de verdad en el PC del autor (una imagen y una
+  página de PDF, menos de un segundo cada una, con «Leer archivos» sin
+  preguntar); lo demás, con imágenes y PDF inventados y un doble de Muse. Sin
+  probar: la ventana de permiso con un Muse de verdad, fotos HEIC, PDF
+  escaneados de muchas páginas y otras versiones de Windows. El archivo lo abren los
   componentes de imagen y de PDF del propio Windows, en un proceso auxiliar
   con los permisos del dueño, como un visor que abre el dueño: un fallo de
   esos componentes no lo contendría la app.
