@@ -1354,3 +1354,161 @@ var looked = new MuseWindows.ActivityEntry { Command = "file.view", Summary = @"
 Check(looked.Detail == @"C:\docs\informe @b.pdf · página 3" && looked.Kind == "Ver una imagen o un documento", "de un documento se dice qué página miró");
 Check(new MuseWindows.ActivityEntry { Command = "file.view", Summary = @"C:\fotos\a.png @1" }.Detail == @"C:\fotos\a.png", "de una imagen, solo el archivo");
 Check(new MuseWindows.ActivityEntry { Command = "file.text", Summary = @"C:\notas.txt @2001" }.Detail == @"C:\notas.txt", "leer texto sigue enseñando solo el archivo");
+
+// «Sin preguntar» durante un rato: abre solo lo que se pregunta, y la app no lo enseña abierto si no está claro que lo está.
+{
+    var freeAsked = new Dictionary<string, string> { ["system.run"] = "ask", ["file.read"] = "allow", ["file.write"] = "deny", ["screen.capture"] = "ask", ["screen.input"] = "deny", ["pc.clipboard"] = "ask", ["pc.controls"] = "ask", ["system.admin"] = "ask" };
+    Check(FreeWhile.WouldOpen(freeAsked).SequenceEqual(["system.run", "screen.capture", "pc.clipboard", "pc.controls"]), "un rato abre solo lo que está en preguntar: ni lo apagado, ni lo ya permitido, ni administrador");
+    Check(FreeWhile.WouldOpen(new Dictionary<string, string>()).SequenceEqual(["system.run", "file.read", "file.write", "screen.capture", "pc.clipboard", "pc.controls"]), "de fábrica el ratón está apagado: un rato no lo enciende");
+    var freeOpened = FreeWhile.Effective(freeAsked, ["system.run", "file.write", "screen.input", "system.admin"]);
+    Check(freeOpened["system.run"] == "allow" && freeOpened["file.write"] == "deny" && freeOpened["screen.input"] == "deny" && freeOpened["system.admin"] == "ask" && freeOpened["screen.capture"] == "ask", "lo que vale durante el rato: solo se abre lo que el motor dice y estaba en preguntar");
+    Check(FreeWhile.Length(15) == "15 minutos" && FreeWhile.Length(60) == "1 hora" && FreeWhile.Length(120) == "2 horas", "los ratos, con sus nombres");
+    var freeNoon = new DateTime(2026, 12, 21, 12, 0, 0);
+    double Unix(DateTime local) => new DateTimeOffset(local).ToUnixTimeMilliseconds() / 1000.0;
+    string Free(string until, string kinds = """["system.run","file.read","otra.cosa",7]""") => $$"""{"event":"free","until":{{until}},"kinds":{{kinds}}}""";
+    (DateTime? Until, IReadOnlyList<string> Kinds) Reading(string json) { using var doc = JsonDocument.Parse(json); return FreeWhile.Read(doc.RootElement, freeNoon); }
+    var freeHalf = Reading(Free(Unix(freeNoon.AddMinutes(30)).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    Check(freeHalf.Until == freeNoon.AddMinutes(30) && freeHalf.Kinds.SequenceEqual(["system.run", "file.read"]), "lo que dice el motor: hasta cuándo y qué; lo que no es un permiso de los suyos no se cree");
+    foreach (var freeBad in new[] { "0", "-5", "\"1800\"", "null", "true", "1e300", Unix(freeNoon.AddMinutes(-1)).ToString(System.Globalization.CultureInfo.InvariantCulture), Unix(freeNoon.AddHours(9)).ToString(System.Globalization.CultureInfo.InvariantCulture) })
+    {
+        Check(Reading(Free(freeBad)).Until is null && Reading(Free(freeBad)).Kinds.Count == 0, $"una hora que no vale ({freeBad}) no enseña nada abierto");
+    }
+    Check(Reading("""{"event":"free"}""").Until is null && Reading("""[1]""").Until is null, "un aviso sin hora tampoco");
+    var freeWarned = FreeWhile.Warning(freeAsked, 30, freeNoon);
+    Check(freeWarned.Contains("12:30") && freeWarned.Contains("•  Ejecutar comandos") && freeWarned.Contains("•  Usar el portapapeles") && !freeWarned.Contains("•  Leer archivos") && !freeWarned.Contains("•  Usar el ratón"), "antes de empezar se dice hasta cuándo y qué se abre, y nada más");
+    Check(freeWarned.Contains("Lo que borra un comando no tiene copia") && freeWarned.Contains("se te sigue preguntando") && freeWarned.Contains("administrador"), "y el riesgo de los comandos, con el freno y lo que se pregunta igual");
+    Check(!FreeWhile.Warning(new Dictionary<string, string> { ["system.run"] = "allow", ["screen.capture"] = "ask" }, 15, freeNoon).Contains("no tiene copia"), "si los comandos no se abren, no se habla de ellos");
+
+    var freeWire = new List<string>();
+    var freeClient = new EngineClient(new()) { Wire = line => { freeWire.Add(line); return true; } };
+    var freeTold = 0;
+    freeClient.FreeChanged += () => freeTold++;
+    Check(!freeClient.FreeNow && freeClient.FreeUntil is null, "al arrancar no hay ningún rato abierto");
+    freeClient.SetFree(30);
+    freeClient.SetFree(0);
+    Check(freeWire.SequenceEqual(["""{"op":"set_free","minutes":30}""", """{"op":"set_free","minutes":0}"""]), "la app pide el rato al motor, y volver a preguntar ya");
+    Check(!freeClient.FreeNow, "pedirlo no lo da por abierto: vale cuando el motor lo confirma");
+    freeClient.Handle(Free(Unix(DateTime.Now.AddMinutes(15)).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    Check(freeClient.FreeNow && freeClient.FreeKinds.SequenceEqual(["system.run", "file.read"]) && freeTold == 1, "el motor lo confirma: abierto, con lo que deja sin preguntar");
+    freeClient.Handle(Free("0", "[]"));
+    Check(!freeClient.FreeNow && freeClient.FreeKinds.Count == 0 && freeTold == 2, "y cuando dice que se acabó, se acabó");
+    freeClient.Handle(Free(Unix(DateTime.Now.AddSeconds(-2)).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    Check(!freeClient.FreeNow, "una hora ya pasada no se enseña abierta");
+}
+
+// El resumen que encabeza Permisos: en qué punto está el PC y qué tocar para dejarle menos.
+{
+    var postureFactory = PermissionProfiles.PostureOf(new Dictionary<string, string>());
+    Check(postureFactory.Level == "asks" && postureFactory.Title == "Muse te pregunta antes de actuar", "de fábrica: se pregunta todo");
+    var postureReads = PermissionProfiles.PostureOf(new Dictionary<string, string> { ["file.read"] = "allow", ["file.write"] = "allow" });
+    Check(postureReads.Level == "some" && postureReads.Message.Contains("Leer archivos, Crear y modificar archivos") && postureReads.Message.Contains("llega a Muse"), "leer y escribir sin preguntar: se dice qué, y que lo leído sale hacia Muse");
+    Check(!PermissionProfiles.PostureOf(new Dictionary<string, string> { ["file.write"] = "allow" }).Message.Contains("llega a Muse"), "solo escribir no manda nada a Muse: no se dice");
+    var postureRuns = PermissionProfiles.PostureOf(new Dictionary<string, string> { ["system.run"] = "allow" });
+    Check(postureRuns.Level == "open" && postureRuns.Title == "Muse ejecuta comandos sin que los veas antes" && postureRuns.Message.Contains("pon «Ejecutar comandos» en preguntar") && postureRuns.Message.Contains("modo aislado"), "comandos sin preguntar: el aviso y cómo bajarlo");
+    var postureIsolated = PermissionProfiles.PostureOf(new Dictionary<string, string> { ["system.run"] = "allow", ["lock.isolated"] = "allow" });
+    Check(postureIsolated.Level == "open" && !postureIsolated.Message.Contains("enciende el modo aislado"), "con el modo aislado ya puesto no se recomienda encenderlo");
+    var postureHands = PermissionProfiles.PostureOf(new Dictionary<string, string> { ["system.run"] = "allow", ["screen.input"] = "allow" });
+    Check(postureHands.Title == "Muse actúa en este PC sin que lo veas antes" && postureHands.Message.Contains("pon «Usar el ratón y el teclado» en preguntar"), "todo abierto: se dice, con las dos cosas que lo bajan");
+    var postureNothing = PermissionProfiles.PostureOf(PermissionProfiles.Commands.ToDictionary(command => command, _ => "deny"));
+    Check(postureNothing.Level == "off" && postureNothing.Title == "Muse no puede hacer nada en este PC", "todo apagado: también se dice");
+    Check(PermissionProfiles.PostureOf(new Dictionary<string, string> { ["chat.approve"] = "allow" }).Message.Contains("desde el chat") && !postureFactory.Message.Contains("desde el chat"), "contestar desde el chat cuenta en el resumen");
+    Check(PermissionProfiles.PostureOf(new Dictionary<string, string> { ["chat.approve"] = "allow", ["chat.approve.admin"] = "allow" }).Message.Contains("incluidas las de administrador"), "y si vale también para administrador");
+    var postureFree = PermissionProfiles.PostureOf(FreeWhile.Effective(new Dictionary<string, string>(), ["system.run", "file.read"]), new DateTime(2026, 12, 21, 12, 30, 0));
+    Check(postureFree.Level == "open" && postureFree.Message.StartsWith("Hasta las 12:30 no se pregunta"), "con un rato abierto el resumen es el de lo que vale ahora, y dice hasta cuándo");
+}
+
+// «Enseñar a Muse»: de una línea de órdenes salen solo rutas enteras, y la entrada del Explorador se pone y se quita limpia.
+{
+    Check(ShowToMuse.Split("""  "C:\Program Files\Zendrhax Link\ZendrhaxLink.exe" --show "C:\Mis cosas\informe final.pdf" D:\a.txt  """)
+        .SequenceEqual([@"C:\Program Files\Zendrhax Link\ZendrhaxLink.exe", "--show", @"C:\Mis cosas\informe final.pdf", @"D:\a.txt"]), "la línea de órdenes se parte por espacios, salvo entre comillas");
+    Check(ShowToMuse.Split(null).Count == 0 && ShowToMuse.Split("   ").Count == 0 && ShowToMuse.Split("\"\"").SequenceEqual([""]), "una línea vacía no da nada");
+    Check(ShowToMuse.Files(["app.exe", "--show", @"C:\a b\c.pdf", @"\\servidor\carpeta\d.docx", "--tray", @"C:\no.txt"]).SequenceEqual([@"C:\a b\c.pdf", @"\\servidor\carpeta\d.docx"]), "lo que va detrás de --show, hasta la siguiente opción");
+    Check(ShowToMuse.Files(["app.exe", "--tray"]).Count == 0 && ShowToMuse.Files([]).Count == 0 && ShowToMuse.Files(["--show"]).Count == 0, "sin --show, o sin nada detrás, no hay archivos");
+    Check(ShowToMuse.Files(["--SHOW", @"C:\a.txt", @"c:\A.TXT"]).SequenceEqual([@"C:\a.txt"]), "el mismo archivo dos veces cuenta una");
+    foreach (var notPath in new[] { "informe.pdf", @"..\secreto.txt", "C:", @"C:\a" + "\n" + "b", @"C:\a|b", "https://ejemplo.invalid/x", @"C:\a*.txt", "", "C:\\\"x\"" })
+    {
+        Check(!ShowToMuse.Usable(notPath) && ShowToMuse.Files(["--show", notPath]).Count == 0, $"«{notPath.Replace("\n", "\\n")}» no es una ruta entera de este PC: no se adjunta");
+    }
+    Check(ShowToMuse.Files(new[] { "--show" }.Concat(Enumerable.Range(0, 40).Select(n => $@"C:\f{n}.txt")).ToList()).Count == ShowToMuse.Most, "y con muchos, un tope");
+    Check(ShowToMuse.Command(@"C:\App\ZendrhaxLink.exe") == "\"C:\\App\\ZendrhaxLink.exe\" --show \"%1\"", "lo que abre el Explorador: la app, con --show y el archivo entre comillas");
+    Check(ShowToMuse.Files(ShowToMuse.Split(ShowToMuse.Command(@"C:\App\ZendrhaxLink.exe").Replace("%1", @"C:\Mis cosas\foto de prueba.png"))).SequenceEqual([@"C:\Mis cosas\foto de prueba.png"]), "y de esa línea la app saca el archivo, con sus espacios");
+
+    const string checkKey = @"Software\Classes\*\shell\ZendrhaxLink.Check";
+    ShowToMuse.Unregister(checkKey);
+    Check(!ShowToMuse.Registered(checkKey, @"C:\App\ZendrhaxLink.exe"), "sin encender, no hay entrada");
+    Check(ShowToMuse.Register(checkKey, @"C:\App\ZendrhaxLink.exe", "Enseñar a Muse") && ShowToMuse.Registered(checkKey, @"C:\App\ZendrhaxLink.exe"), "al encenderla queda escrita para esta app");
+    using (var written = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(checkKey))
+    {
+        Check(written?.GetValue("MUIVerb") as string == "Enseñar a Muse" && (written?.GetValue("Icon") as string)?.Contains("ZendrhaxLink.exe") == true, "con su nombre y su icono");
+    }
+    Check(!ShowToMuse.Registered(checkKey, @"D:\Otra\ZendrhaxLink.exe"), "una entrada que apunta a otra carpeta no cuenta como la de esta app");
+    ShowToMuse.Unregister(checkKey);
+    ShowToMuse.Unregister(checkKey);
+    Check(Microsoft.Win32.Registry.CurrentUser.OpenSubKey(checkKey) is null && !ShowToMuse.Registered(checkKey, @"C:\App\ZendrhaxLink.exe"), "al apagarla no queda nada, y apagarla dos veces no falla");
+    Check(!ShowToMuse.Register(checkKey, "", "x") && Microsoft.Win32.Registry.CurrentUser.OpenSubKey(checkKey) is null, "sin saber dónde está la app no se escribe nada");
+}
+
+// Leer un documento: en Actividad sale el archivo y, si no empezó por el principio, desde qué parte.
+Check(new MuseWindows.ActivityEntry { Command = "file.doc", Summary = @"C:\docs\gastos.xlsx @3" }.Detail == @"C:\docs\gastos.xlsx · desde la parte 3" && new MuseWindows.ActivityEntry { Command = "file.doc" }.Kind == "Leer un documento", "de un documento se dice desde qué parte leyó");
+Check(new MuseWindows.ActivityEntry { Command = "file.doc", Summary = @"C:\docs\contrato.docx @1" }.Detail == @"C:\docs\contrato.docx", "y si fue desde el principio, solo el archivo");
+
+// Varios Muse en un PC: cada uno con su carpeta de vinculación y su inicio de sesión, y nada que lleve a otra carpeta.
+{
+    var museData = Path.Combine(Path.GetTempPath(), "zl-muses-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(museData);
+    try
+    {
+        var museNone = MuseAccounts.Load(museData);
+        Check(museNone.Current == "" && museNone.Others.Count == 0 && museNone.All("Principal").Single() == new MuseAccount("", "Principal"), "sin nada guardado hay un solo Muse: el de siempre");
+        Check(MuseAccounts.StateFolder(museData, "") == Path.Combine(museData, "state") && MuseAccounts.WebFolder(museData, "") == Path.Combine(museData, "WebView2"), "y el de siempre sigue en las carpetas de siempre");
+        Check(MuseAccounts.StateFolder(museData, "ab12cd") == Path.Combine(museData, "state-ab12cd") && MuseAccounts.WebFolder(museData, "ab12cd") == Path.Combine(museData, "WebView2-ab12cd"), "otro Muse tiene las suyas, dentro de la misma carpeta de la app");
+
+        var museId = MuseAccounts.NewId(museNone, new Random(7));
+        Check(MuseAccounts.ValidId(museId), "el id nuevo son seis letras o cifras");
+        foreach (var museBadId in new[] { "", "abc", "ab12cd7", "AB12CD", @"..\..\x", "ab/2cd", "ab 2cd", "ab12c\0", "ab.2cd" })
+        {
+            Check(!MuseAccounts.ValidId(museBadId) && ReferenceEquals(MuseAccounts.Add(museNone, "Trabajo", museBadId), museNone), $"«{museBadId.Replace("\0", "\\0")}» no vale como id: no se añade");
+        }
+        var museTwo = MuseAccounts.Add(museNone, "  Trabajo\n ", museId);
+        Check(museTwo.Others.Single() == new MuseAccount(museId, "Trabajo") && museTwo.Current == "", "añadir otro Muse lo apunta con su nombre limpio, sin cambiar todavía");
+        Check(ReferenceEquals(MuseAccounts.Add(museTwo, "trabajo", "zz99zz"), museTwo) && ReferenceEquals(MuseAccounts.Add(museTwo, "   ", "zz99zz"), museTwo) && ReferenceEquals(MuseAccounts.Add(museTwo, "Otro", museId), museTwo), "ni dos con el mismo nombre, ni uno sin nombre, ni dos con el mismo id");
+        var museFull = museNone;
+        for (var museN = 0; museN < 10; museN++) { museFull = MuseAccounts.Add(museFull, "Muse " + museN, MuseAccounts.NewId(museFull)); }
+        Check(museFull.Others.Count == MuseAccounts.Most, "y con muchos, un tope");
+        Check(MuseAccounts.CleanName(new string('x', 80)).Length == MuseAccounts.LongestName, "un nombre larguísimo se recorta");
+
+        var museUsed = MuseAccounts.Switch(museTwo, museId);
+        Check(museUsed.Current == museId && ReferenceEquals(MuseAccounts.Switch(museTwo, "zz99zz"), museTwo), "se cambia a uno de la lista; a uno que no está, no");
+        Check(MuseAccounts.Save(museData, museUsed) && MuseAccounts.Load(museData) is { } museBack && museBack.Current == museId && museBack.Others.Single().Name == "Trabajo", "guardado y vuelto a leer, es el mismo");
+        Check(!File.Exists(Path.Combine(museData, MuseAccounts.FileName + ".new")), "sin dejar el archivo a medias al lado");
+
+        Check(ReferenceEquals(MuseAccounts.Remove(museUsed, museId), museUsed) && ReferenceEquals(MuseAccounts.Remove(museUsed, ""), museUsed), "el que se está usando y el de siempre no se quitan");
+        Check(MuseAccounts.Remove(museTwo, museId).Others.Count == 0, "otro que no se usa, sí");
+        Check(MuseAccounts.Rename(museTwo, "", "Casa").All("Principal")[0].Name == "Casa" && MuseAccounts.Rename(museTwo, museId, "Oficina").Others.Single().Name == "Oficina" && ReferenceEquals(MuseAccounts.Rename(museTwo, "", "TRABAJO"), museTwo), "los nombres se cambian, sin repetir el de otro");
+
+        // Lo escrito por fuera: nunca lleva a una carpeta que no sea de un Muse de la lista.
+        Check(MuseAccounts.Parse("""{"current":"..\\..\\x","others":[{"id":"..\\..\\x","name":"malo"}]}""") is { Current: "", Others.Count: 0 }, "un id que es una ruta se tira");
+        Check(MuseAccounts.Parse("""{"current":"zz99zz","others":[{"id":"ab12cd","name":"Trabajo"}]}""") is { Current: "", Others.Count: 1 }, "un «actual» que no está en la lista vuelve al de siempre");
+        Check(MuseAccounts.Parse("""{"current":"ab12cd","others":[{"id":"ab12cd","name":"A"},{"id":"ab12cd","name":"B"},{"id":7,"name":"C"},{"id":"cd34ef"},"x"]}""") is { Current: "ab12cd", Others.Count: 1 }, "lo repetido o mal escrito se salta");
+        foreach (var museJunk in new[] { "", "no es json", "[]", "null", "{\"others\":5}", "{\"current\":5}" })
+        {
+            Check(MuseAccounts.Parse(museJunk) is { Current: "", Others.Count: 0 }, $"«{museJunk}»: un solo Muse, sin fallar");
+        }
+        File.WriteAllText(Path.Combine(museData, MuseAccounts.FileName), "{ roto");
+        Check(MuseAccounts.Load(museData).Current == "", "con el archivo roto se abre con el Muse de siempre");
+
+        // Quitar uno borra lo suyo y nada más.
+        foreach (var museFolder in new[] { "state", "WebView2", "state-" + museId, "WebView2-" + museId, "state-zz99zz" })
+        {
+            Directory.CreateDirectory(Path.Combine(museData, museFolder, "dentro"));
+            File.WriteAllText(Path.Combine(museData, museFolder, "dentro", "algo.txt"), "x");
+        }
+        Check(MuseAccounts.Forget(museData, museId) && !Directory.Exists(Path.Combine(museData, "state-" + museId)) && !Directory.Exists(Path.Combine(museData, "WebView2-" + museId)), "al quitar un Muse se borran su vinculación y su inicio de sesión");
+        Check(Directory.Exists(Path.Combine(museData, "state", "dentro")) && Directory.Exists(Path.Combine(museData, "WebView2", "dentro")) && Directory.Exists(Path.Combine(museData, "state-zz99zz")), "y no lo del Muse de siempre ni lo de otro");
+        Check(!MuseAccounts.Forget(museData, "") && !MuseAccounts.Forget(museData, @"..\state") && Directory.Exists(Path.Combine(museData, "state", "dentro")), "el de siempre no se borra por aquí, ni nada con un id que no lo sea");
+    }
+    finally
+    {
+        Directory.Delete(museData, recursive: true);
+    }
+}

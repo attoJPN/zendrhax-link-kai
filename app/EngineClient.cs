@@ -154,6 +154,7 @@ public sealed class ActivityEntry
         "screen.point" => Loc.T("Señalarte algo en la pantalla"),
         "file.read" or "file.text" => Loc.T("Leer un archivo"),
         "file.view" => Loc.T("Ver una imagen o un documento"),
+        "file.doc" => Loc.T("Leer un documento"),
         "file.glob" => Loc.T("Buscar archivos"),
         "file.grep" => Loc.T("Buscar un texto en archivos"),
         "file.write" => Loc.T("Guardar un archivo"),
@@ -195,14 +196,17 @@ public sealed class ActivityEntry
                     ? Loc.T("{0}: cambio hecho con la app cerrada", what)
                     : Loc.T("{0}: cambio hecho desde fuera de la app", what);
             }
-            if (Command is "file.read" or "file.write" or "file.text" or "file.view")
+            if (Command is "file.read" or "file.write" or "file.text" or "file.view" or "file.doc")
             {
                 var at = Summary.LastIndexOf(" @", StringComparison.Ordinal);
                 var file = at > 0 ? Summary[..at] : Summary;
-                // De un documento, qué página miró: la primera no hace falta decirla.
-                return Command == "file.view" && at > 0 && int.TryParse(Summary[(at + 2)..], out var page) && page > 1
-                    ? Loc.T("{0} · página {1}", file, page)
-                    : file;
+                // De un documento, qué página miró o desde qué parte leyó: la primera no hace falta decirla.
+                if (at > 0 && int.TryParse(Summary[(at + 2)..], out var page) && page > 1)
+                {
+                    if (Command == "file.view") return Loc.T("{0} · página {1}", file, page);
+                    if (Command == "file.doc") return Loc.T("{0} · desde la parte {1}", file, page);
+                }
+                return file;
             }
             if (Command == "screen.capture")
             {
@@ -765,6 +769,20 @@ public sealed class EngineClient
     public bool Paused { get; private set; }
     public event Action? PauseChanged;
 
+    /// <summary>Hasta cuándo no se pregunta lo que el dueño normalmente pregunta (<see cref="FreeWhile"/>); null si no hay rato abierto.</summary>
+    public DateTime? FreeUntil { get; private set; }
+
+    /// <summary>Lo que ese rato deja sin preguntar.</summary>
+    public IReadOnlyList<string> FreeKinds { get; private set; } = [];
+
+    /// <summary>El rato sigue abierto: la app no se fía solo de que el motor avise del final.</summary>
+    public bool FreeNow => FreeUntil is { } until && until > DateTime.Now;
+
+    public event Action? FreeChanged;
+
+    /// <summary>Abre un rato «sin preguntar» de los que se ofrecen; 0 vuelve a preguntar ya. Vale cuando el motor lo confirma.</summary>
+    public void SetFree(int minutes) => Send(new { op = "set_free", minutes });
+
     /// <summary>Muse está mirando la pantalla o usando el ratón y el teclado ahora mismo.</summary>
     public bool ScreenInUse { get; private set; }
 
@@ -1145,7 +1163,7 @@ public sealed class EngineClient
         start.Environment.Remove("PYTHONPATH");
         start.Environment.Remove("PYTHONSTARTUP");
         // La carpeta de datos la decide la app, no una variable que otro programa haya puesto con setx.
-        start.Environment["MUSEGADGET_STATE_DIR"] = Path.Combine(Paths.Data, "state");
+        start.Environment["MUSEGADGET_STATE_DIR"] = Paths.State;
         foreach (var name in start.Environment.Keys.Where(key => key.StartsWith("WEBVIEW2_", StringComparison.OrdinalIgnoreCase)).ToList())
         {
             start.Environment.Remove(name);
@@ -1243,6 +1261,9 @@ public sealed class EngineClient
         _permissionRequest = null;
         Permissions.Clear();
         PermissionsChanged?.Invoke();
+        // El rato «sin preguntar» vive en el motor: sin él, se acabó.
+        (FreeUntil, FreeKinds) = (null, []);
+        FreeChanged?.Invoke();
         Profiles.Clear();
         Profile = "";
         ProfilesChanged?.Invoke();
@@ -1514,6 +1535,10 @@ public sealed class EngineClient
                         }
                     }
                     PermissionsChanged?.Invoke();
+                    break;
+                case "free":
+                    (FreeUntil, FreeKinds) = FreeWhile.Read(message, DateTime.Now);
+                    FreeChanged?.Invoke();
                     break;
                 case "profiles":
                     Profiles.Clear();

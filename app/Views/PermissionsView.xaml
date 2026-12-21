@@ -51,7 +51,26 @@
                      Message="Guardado. «Mi perfil» ya está en la lista para volver a estos permisos cuando quieras."
                      Severity="Success" />
 
-            <!-- Mientras Muse actúe sin que nadie lo vea antes, se dice aquí; el texto lo pone el código. -->
+            <!-- Abrir lo que se pregunta, solo un rato: vuelve solo. Los ratos y los textos los pone el código. -->
+            <controls:SettingCard x:Name="FreeCard"
+                                  Margin="0"
+                                  Description=""
+                                  Glyph="&#xE916;"
+                                  Header="Sin preguntar durante un rato">
+                <StackPanel Spacing="6">
+                    <ComboBox x:Name="FreeBox"
+                              MinWidth="170"
+                              VerticalAlignment="Center"
+                              AutomationProperties.Name="Cuánto rato" />
+                    <Button x:Name="FreeButton"
+                            MinWidth="170"
+                            VerticalAlignment="Center"
+                            Click="OnFree"
+                            Content="Empezar" />
+                </StackPanel>
+            </controls:SettingCard>
+
+            <!-- Cómo está el PC ahora para Muse, de un vistazo, y qué tocar para dejarle menos; lo pone el código. -->
             <InfoBar x:Name="RiskBar"
                      Margin="0"
                      IsClosable="False"

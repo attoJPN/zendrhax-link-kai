@@ -26,6 +26,16 @@
                               OnContent="Sí"
                               Toggled="OnStartupToggled" />
             </controls:SettingCard>
+            <controls:SettingCard Description="Añade «Enseñar a Muse» al menú del botón derecho de los archivos. Al elegirlo, el archivo queda adjunto en el chat rápido y tú decides qué decirle; no se manda nada solo. En Windows 11 sale dentro de «Mostrar más opciones». También puedes soltar un archivo sobre la mascota."
+                                  Glyph="&#xE8E5;"
+                                  Header="«Enseñar a Muse» en el Explorador">
+                <ToggleSwitch x:Name="ExplorerSwitch"
+                              MinWidth="0"
+                              AutomationProperties.Name="«Enseñar a Muse» en el Explorador"
+                              OffContent="No"
+                              OnContent="Sí"
+                              Toggled="OnExplorerToggled" />
+            </controls:SettingCard>
             <controls:SettingCard Description="Al cerrar la ventana, tu PC sigue conectado a Muse. Para cerrarlo del todo, usa el icono junto al reloj o el botón de abajo."
                                   Glyph="&#xE8A7;"
                                   Header="Seguir en segundo plano al cerrar la ventana">
@@ -173,6 +183,26 @@
             <controls:SettingCard x:Name="ConnectionCard" Glyph="&#xE774;" Header="Este PC">
                 <Button x:Name="ReconnectButton" Click="OnReconnect" Content="Volver a conectar" />
             </controls:SettingCard>
+            <controls:SettingCard x:Name="MuseCard"
+                                  Description="Si tienes más de un Muse, añade aquí los demás y cambia de uno a otro. Cada uno guarda su vinculación y su inicio de sesión del chat; los permisos, los proyectos, las rutinas y la Actividad son de este PC y valen para todos. Solo se usa uno a la vez, y cambiar reinicia la app."
+                                  Glyph="&#xE716;"
+                                  Header="Muse de este PC">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ComboBox x:Name="MuseBox"
+                              MinWidth="170"
+                              AutomationProperties.Name="Muse de este PC"
+                              SelectionChanged="OnMuseChosen" />
+                    <Button x:Name="MuseMore"
+                            AutomationProperties.Name="Más opciones"
+                            Click="OnMuseMore">
+                        <FontIcon FontSize="14" Glyph="&#xE712;" />
+                    </Button>
+                </StackPanel>
+            </controls:SettingCard>
+            <InfoBar x:Name="MuseBar"
+                     IsClosable="False"
+                     IsOpen="False"
+                     Severity="Informational" />
             <controls:SettingCard Description="Cambiar el token de Muse o ver cómo se vincula este PC."
                                   Glyph="&#xE9D5;"
                                   Header="Token y vinculación">

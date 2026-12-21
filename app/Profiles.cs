@@ -10,6 +10,10 @@ public sealed record ProfileChange(string Command, string From, string To)
     public bool Widens => PermissionProfiles.Rank(To) > PermissionProfiles.Rank(From);
 }
 
+/// <summary>Cómo está este PC para Muse ahora mismo, dicho en una línea, y qué cambiar para dejarle menos.</summary>
+/// <param name="Level">«open» (actúa sin que nadie lo vea antes), «some» (lee o cambia archivos, o mira, sin preguntar), «asks» u «off».</param>
+public sealed record Posture(string Level, string Title, string Message);
+
 /// <summary>Nombres y textos de los perfiles, y la cuenta de qué cambia al aplicar uno.</summary>
 public static class PermissionProfiles
 {
@@ -105,6 +109,63 @@ public static class PermissionProfiles
         }
         parts.Add(Loc.T("Pasa con cualquier IA que actúa sin revisión: mira Actividad de vez en cuando."));
         return (title, string.Join(" ", parts));
+    }
+
+    /// <summary>
+    /// El resumen que encabeza Permisos: en qué punto está el PC entre «todo se pregunta» y «Muse actúa solo»,
+    /// y qué tocar para bajarlo. ``modes`` son los permisos como valen ahora (con un rato «sin preguntar» ya contado);
+    /// ``freeUntil`` dice que parte de eso es de un rato y hasta cuándo.
+    /// </summary>
+    public static Posture PostureOf(IReadOnlyDictionary<string, string> modes, DateTime? freeUntil = null)
+    {
+        string Now(string command, string unset) => modes.TryGetValue(command, out var now) ? now : unset;
+        bool On(string command, string unset = "deny") => Now(command, unset) == "allow";
+        var run = On("system.run", "ask");
+        var input = On("screen.input");
+        var quiet = new[] { "file.read", "file.write", "screen.capture" }.Where(command => On(command, "ask")).ToList();
+        var parts = new List<string>();
+        if (freeUntil is { } until)
+        {
+            parts.Add(Loc.T("Hasta las {0} no se pregunta lo que normalmente preguntas; después vuelve solo.", FreeWhile.Hour(until)));
+        }
+        string level, title;
+        if (run || input)
+        {
+            var risk = Risk(modes)!.Value;
+            (level, title) = ("open", risk.Title);
+            parts.Add(risk.Message);
+            var lower = new List<string>();
+            if (run) lower.Add(Loc.T("pon «Ejecutar comandos» en preguntar"));
+            if (input) lower.Add(Loc.T("pon «Usar el ratón y el teclado» en preguntar"));
+            if (run && !On("lock.isolated")) lower.Add(Loc.T("o enciende el modo aislado, para que sea Windows quien le cierre lo que tú elijas"));
+            parts.Add(Loc.T("Para dejarle menos: {0}.", string.Join(", ", lower)));
+        }
+        else if (quiet.Count > 0)
+        {
+            (level, title) = ("some", Loc.T("Muse lee o cambia cosas sin preguntar, pero no actúa solo"));
+            parts.Add(Loc.T("Sin preguntar: {0}. Los comandos y el ratón no pasan sin que los veas antes.", string.Join(", ", quiet.Select(CommandName))));
+            if (quiet.Contains("file.read") || quiet.Contains("screen.capture"))
+            {
+                parts.Add(Loc.T("Lo que lee y lo que ve llega a Muse sin que lo veas antes: cierra las carpetas y excluye las apps que no deba ver."));
+            }
+        }
+        else if (Commands.All(command => Now(command, command is "system.admin" or "screen.input" ? "deny" : "ask") == "deny"))
+        {
+            (level, title) = ("off", Loc.T("Muse no puede hacer nada en este PC"));
+            parts.Add(Loc.T("Todo está apagado: no ejecuta, no lee, no mira y no pulsa. Enciende lo que quieras dejarle."));
+        }
+        else
+        {
+            (level, title) = ("asks", Loc.T("Muse te pregunta antes de actuar"));
+            parts.Add(Loc.T("Nada de lo que ejecuta, lee, cambia o pulsa pasa sin que lo veas antes."));
+        }
+        if (level != "off" && On("chat.approve"))
+        {
+            parts.Add(On("chat.approve.admin")
+                ? Loc.T("Las preguntas también se pueden contestar desde el chat, incluidas las de administrador: quien tenga tu cuenta de Muse puede decir que sí.")
+                : Loc.T("Las preguntas también se pueden contestar desde el chat: quien tenga tu cuenta de Muse puede decir que sí."));
+        }
+        return new Posture(level, title, string.Join(" ", parts));
     }
 
     /// <summary>Una línea por cambio: «Ejecutar comandos: preguntándote → sin preguntar».</summary>

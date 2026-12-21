@@ -31,6 +31,8 @@ public sealed partial class SettingsView : UserControl
         ShowTheme();
         AppSettings.ThemeChanged += ShowTheme;
         StartupSwitch.IsOn = AppSettings.StartWithWindows;
+        ExplorerSwitch.IsOn = ShowToMuse.InExplorer;
+        ShowMuses();
         TraySwitch.IsOn = AppSettings.KeepInTray;
         NotifySwitch.IsOn = AppSettings.NotifyMessages;
         UpdatesSwitch.IsOn = AppSettings.CheckUpdates;
@@ -287,6 +289,208 @@ public sealed partial class SettingsView : UserControl
         {
             _engine.Unpair();
         }
+    }
+
+    // --- Varios Muse en este PC: solo el dueño, desde aquí, y cambiando se reinicia la app ---
+
+    private MuseBook _muses = MuseBook.Empty;
+    private bool _listingMuses;
+
+    private string MuseName(string id) =>
+        _muses.All(Loc.T("Principal")).FirstOrDefault(account => account.Id == id)?.Name ?? Loc.T("Principal");
+
+    private void ShowMuses(string? note = null)
+    {
+        _muses = MuseAccounts.Load(Paths.Data);
+        _listingMuses = true;
+        MuseBox.Items.Clear();
+        foreach (var account in _muses.All(Loc.T("Principal")))
+        {
+            MuseBox.Items.Add(new ComboBoxItem { Content = account.Name, Tag = account.Id });
+        }
+        MuseBox.SelectedItem = MuseBox.Items.OfType<ComboBoxItem>().FirstOrDefault(item => (string)item.Tag == Paths.Muse);
+        _listingMuses = false;
+        // Lo guardado manda al abrir la app: si no es el que se está usando, falta reiniciarla.
+        note ??= _muses.Current != Paths.Muse
+            ? Loc.T("Al abrir la app otra vez se usará «{0}».", MuseName(_muses.Current))
+            : null;
+        MuseBar.Message = note ?? "";
+        MuseBar.IsOpen = note is not null;
+    }
+
+    private async Task<bool> AskMuse(string title, string text, string yes, UIElement? extra = null)
+    {
+        var body = new StackPanel { Spacing = 12, MaxWidth = 420 };
+        body.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
+        if (extra is not null)
+        {
+            body.Children.Add(extra);
+        }
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = title,
+            Content = body,
+            PrimaryButtonText = yes,
+            CloseButtonText = Loc.T("Cancelar"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        // Con un aviso ya abierto no se abre otro encima: WinUI no lo admite.
+        if (_museAsking)
+        {
+            return false;
+        }
+        _museAsking = true;
+        try
+        {
+            return await dialog.ShowThemed() == ContentDialogResult.Primary;
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            Paths.LogAppError(error);
+            return false;
+        }
+        finally
+        {
+            _museAsking = false;
+        }
+    }
+
+    private bool _museAsking;
+
+    private bool MuseBusy()
+    {
+        if (_engine.InCall)
+        {
+            ShowMuses(Loc.T("Cuelga la llamada antes de cambiar de Muse."));
+            return true;
+        }
+        return false;
+    }
+
+    private void UseMuse(MuseBook book)
+    {
+        if (!MuseAccounts.Save(Paths.Data, book))
+        {
+            ShowMuses(Loc.T("No se ha podido guardar."));
+            return;
+        }
+        ((App)Application.Current).RestartApp();
+        ShowMuses();
+    }
+
+    private async void OnMuseChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (_listingMuses || MuseBox.SelectedItem is not ComboBoxItem { Tag: string id } || id == Paths.Muse)
+        {
+            return;
+        }
+        if (!MuseBusy() && await AskMuse(Loc.T("¿Cambiar a «{0}»?", MuseName(id)), Loc.T(
+                "La app se reinicia y este PC se conecta a ese Muse. Lo que Muse esté haciendo ahora se corta y las " +
+                "terminales que tenga abiertas se cierran.\n\nLos permisos no cambian: lo que tienes abierto para uno lo " +
+                "está para el otro."), Loc.T("Cambiar y reiniciar")))
+        {
+            UseMuse(MuseAccounts.Switch(MuseAccounts.Load(Paths.Data), id));
+            return;
+        }
+        ShowMuses(MuseBar.IsOpen ? MuseBar.Message : null);
+    }
+
+    private void OnMuseMore(object sender, RoutedEventArgs e)
+    {
+        var menu = new MenuFlyout();
+        void Add(string text, Action act, bool enabled = true)
+        {
+            var item = new MenuFlyoutItem { Text = text, IsEnabled = enabled };
+            item.Click += (_, _) => act();
+            menu.Items.Add(item);
+        }
+        Add(Loc.T("Añadir otro Muse…"), AddMuse, _muses.Others.Count < MuseAccounts.Most);
+        Add(Loc.T("Cambiar el nombre de este…"), RenameMuse);
+        Add(Loc.T("Quitar uno de este PC…"), RemoveMuse, _muses.Others.Any(account => account.Id != Paths.Muse));
+        menu.ShowAt(MuseMore);
+    }
+
+    private async void AddMuse()
+    {
+        if (MuseBusy())
+        {
+            return;
+        }
+        var box = new TextBox { PlaceholderText = Loc.T("Por ejemplo: Trabajo"), MaxLength = MuseAccounts.LongestName };
+        if (!await AskMuse(Loc.T("Añadir otro Muse"), Loc.T(
+                "Ponle un nombre para reconocerlo. Al añadirlo la app se reinicia sin vincular, como la primera vez: " +
+                "tendrás que poner el token de ese Muse y vincular este PC desde su app.\n\nTu Muse de ahora no se toca: " +
+                "puedes volver a él cuando quieras."), Loc.T("Añadir y reiniciar"), box))
+        {
+            return;
+        }
+        var book = MuseAccounts.Load(Paths.Data);
+        var id = MuseAccounts.NewId(book);
+        var added = MuseAccounts.Add(book, box.Text, id);
+        if (ReferenceEquals(added, book))
+        {
+            ShowMuses(MuseAccounts.CleanName(box.Text).Length == 0
+                ? Loc.T("Hace falta un nombre.")
+                : Loc.T("Ya hay uno con ese nombre, o no caben más (como mucho {0}).", MuseAccounts.Most + 1));
+            return;
+        }
+        UseMuse(MuseAccounts.Switch(added, id));
+    }
+
+    private async void RenameMuse()
+    {
+        var box = new TextBox { Text = MuseName(Paths.Muse), MaxLength = MuseAccounts.LongestName };
+        if (!await AskMuse(Loc.T("Nombre de este Muse"), Loc.T(
+                "Es solo para reconocerlo en esta lista: no cambia cómo se llama tu Muse."), Loc.T("Guardar"), box))
+        {
+            return;
+        }
+        var book = MuseAccounts.Load(Paths.Data);
+        var renamed = MuseAccounts.Rename(book, Paths.Muse, box.Text);
+        ShowMuses(ReferenceEquals(renamed, book)
+            ? Loc.T("Ese nombre no vale o ya lo tiene otro.")
+            : MuseAccounts.Save(Paths.Data, renamed) ? null : Loc.T("No se ha podido guardar."));
+    }
+
+    private async void RemoveMuse()
+    {
+        var which = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var account in _muses.Others.Where(account => account.Id != Paths.Muse))
+        {
+            which.Items.Add(new ComboBoxItem { Content = account.Name, Tag = account.Id });
+        }
+        which.SelectedIndex = 0;
+        if (!await AskMuse(Loc.T("Quitar un Muse de este PC"), Loc.T(
+                "Se borran de este PC su vinculación y su inicio de sesión del chat. No se puede deshacer.\n\nEn la app " +
+                "de Muse de esa cuenta, este PC seguirá en Dispositivos hasta que lo quites allí."), Loc.T("Quitar"), which)
+            || which.SelectedItem is not ComboBoxItem { Tag: string id })
+        {
+            return;
+        }
+        var book = MuseAccounts.Load(Paths.Data);
+        var left = MuseAccounts.Remove(book, id);
+        if (ReferenceEquals(left, book) || !MuseAccounts.Save(Paths.Data, left))
+        {
+            ShowMuses(Loc.T("No se ha podido guardar."));
+            return;
+        }
+        ShowMuses(MuseAccounts.Forget(Paths.Data, id)
+            ? null
+            : Loc.T("Ya no está en la lista, pero no se han podido borrar todos sus archivos: cierra la app y bórralos desde «Carpeta de registros»."));
+    }
+
+    private void OnExplorerToggled(object sender, RoutedEventArgs e)
+    {
+        if (_showing)
+        {
+            return;
+        }
+        ShowToMuse.InExplorer = ExplorerSwitch.IsOn;
+        // Si Windows no dejó guardarlo, el interruptor vuelve a decir la verdad.
+        _showing = true;
+        ExplorerSwitch.IsOn = ShowToMuse.InExplorer;
+        _showing = false;
     }
 
     private void OnStartupToggled(object sender, RoutedEventArgs e)

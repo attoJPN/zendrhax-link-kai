@@ -297,7 +297,7 @@ def presentation(name: str, params: dict) -> dict:
                 "hints": hints(command)}
     if name == "file.view":
         return {"text": str(params.get("path", "")), "action": "", "hints": (_VIEW_HINT,)}
-    if name in ("file.read", "file.write", "file.text"):
+    if name in ("file.read", "file.write", "file.text", "file.doc"):
         path = str(params.get("path", ""))
         action = ("overwrite" if os.path.exists(path) else "create") if name == "file.write" else ""
         return {"text": path, "action": action}
@@ -397,7 +397,7 @@ def describe(name: str, params: dict) -> tuple[str, str]:
         return ("Muse quiere usar el ratón y el teclado en tu PC:",
                 json.dumps({key: params[key] for key in ("window", "steps", "stop_if", "task") if key in params},
                            ensure_ascii=False, indent=1))
-    if name in ("file.read", "file.text"):
+    if name in ("file.read", "file.text", "file.doc"):
         return "Muse quiere leer este archivo de tu PC:", str(params.get("path", ""))
     if name == "file.view":
         return "Muse quiere ver esta imagen o este documento de tu PC:", str(params.get("path", ""))
@@ -438,7 +438,7 @@ def rule_for(name: str, params: dict) -> dict | None:
     """La regla que cubre exactamente esta petición, si se puede recordar."""
     if name == "system.run" and isinstance(params.get("command"), str):
         return {"command": name, "text": params["command"], "cwd": str(params.get("cwd") or "")}
-    if name in ("file.read", "file.text", "file.view") and isinstance(params.get("path"), str):
+    if name in ("file.read", "file.text", "file.view", "file.doc") and isinstance(params.get("path"), str):
         # Aceptar un archivo para siempre vale para leerlo de cualquier forma, también para mirarlo.
         return {"command": "file.read", "text": os.path.normcase(os.path.normpath(params["path"])), "cwd": ""}
     if _MCP_COMMAND.fullmatch(name):
@@ -466,6 +466,9 @@ def summary(name: str, params: dict) -> str:
     if name == "file.view":
         page = params.get("page")
         return f"{params.get('path', '')} @{page if isinstance(page, int) and not isinstance(page, bool) else 1}"
+    if name == "file.doc":
+        part = params.get("part")
+        return f"{params.get('path', '')} @{part if isinstance(part, int) and not isinstance(part, bool) else 1}"
     if name in ("file.glob", "file.grep"):
         return f"{str(params.get('pattern', ''))[:200]} · {text_files.where(name, params)}"
     if name in ("file.edit", "file.restore", "file.create"):
@@ -528,6 +531,9 @@ def _goes_on(name: str, params: dict) -> bool:
     if name == "file.view":
         page = params.get("page")
         return (isinstance(page, int) and not isinstance(page, bool) and page > 1) or isinstance(params.get("area"), dict)
+    if name == "file.doc":
+        return any(isinstance(params.get(key), int) and not isinstance(params.get(key), bool) and params[key] > 1
+                   for key in ("part", "row"))
     try:
         return int(params.get("offset") or 0) > 0
     except (TypeError, ValueError):
@@ -535,7 +541,7 @@ def _goes_on(name: str, params: dict) -> bool:
 
 
 def _continuation_key(name: str, params: dict) -> tuple[str, str] | None:
-    if name not in ("file.read", "file.text", "file.view"):
+    if name not in ("file.read", "file.text", "file.view", "file.doc"):
         return None
     path = params.get("path")
     if not isinstance(path, str) or not path:
@@ -660,7 +666,11 @@ class Approver:
 
     def modes(self) -> dict:
         """Lo que el dueño permite ahora, por tipo de acción."""
-        return self._permissions.as_dict() if self._permissions is not None else dict(modes.DEFAULTS)
+        return self._permissions.effective() if self._permissions is not None else dict(modes.DEFAULTS)
+
+    def free_until(self) -> float:
+        """Hasta qué hora (de reloj) el dueño no pregunta lo que normalmente pregunta; 0 si no abrió ningún rato."""
+        return self._permissions.free_until() if self._permissions is not None else 0.0
 
     def reads_freely(self, params: dict) -> bool:
         """Si Muse leería ese archivo sin preguntar: solo entonces el chat puede llevar líneas que ya tiene."""

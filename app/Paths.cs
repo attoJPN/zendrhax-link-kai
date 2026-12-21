@@ -22,7 +22,17 @@ public static class Paths
     private static string? Chosen(string name) =>
         !Installed && Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
 
-    public static string WebViewData => Path.Combine(Data, "WebView2");
+    /// <summary>
+    /// Qué Muse se usa en esta sesión de la app (<see cref="MuseAccounts"/>). Se lee una sola vez, al abrirla:
+    /// cambiar de Muse la reinicia, así el motor y el chat nunca van cada uno con uno distinto.
+    /// </summary>
+    public static string Muse { get; } = MuseAccounts.Load(Data).Current;
+
+    /// <summary>La vinculación y el token del Muse que se usa.</summary>
+    public static string State => MuseAccounts.StateFolder(Data, Muse);
+
+    /// <summary>El inicio de sesión del chat del Muse que se usa.</summary>
+    public static string WebViewData => MuseAccounts.WebFolder(Data, Muse);
     public static string ActivityLog => Path.Combine(Data, "activity.jsonl");
 
     /// <summary>Donde el motor guarda cada archivo antes de que Muse lo cambie.</summary>

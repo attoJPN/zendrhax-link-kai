@@ -25,7 +25,9 @@ public static class Program
         }
 
         using var running = Paths.IsSeparateCopy ? null : new Mutex(false, @"Local\ZendrhaxLink.Running");
-        App.StartHidden = args.Contains("--tray");
+        App.StartFiles = ShowToMuse.Files(args);
+        // Desde el Explorador («Enseñar a Muse») con la app cerrada: arranca junto al reloj y abre solo el chat rápido.
+        App.StartHidden = args.Contains("--tray") || App.StartFiles.Count > 0;
         Application.Start(_ =>
         {
             SynchronizationContext.SetSynchronizationContext(

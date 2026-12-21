@@ -39,7 +39,7 @@ from musewin import local_paths
 
 log = logging.getLogger(__name__)
 
-READS = ("file.read", "file.text", "file.view", "file.glob", "file.grep")
+READS = ("file.read", "file.text", "file.view", "file.doc", "file.glob", "file.grep")
 WRITES = ("file.write", "file.edit", "file.create", "file.restore")
 COMMANDS = ("system.run", "system.admin")
 TAMPER = "app.tamper"       # así se anota en Actividad un cambio hecho por fuera

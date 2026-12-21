@@ -23,6 +23,7 @@ namespace MuseWindows
     internal static class Paths
     {
         public static string Data => throw new NotSupportedException();
+        public static string State => throw new NotSupportedException();
         public static string ActivityLog => throw new NotSupportedException();
         public static string EngineLog => throw new NotSupportedException();
         public static string? FindEngine() => throw new NotSupportedException();

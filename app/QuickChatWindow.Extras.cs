@@ -153,6 +153,36 @@ public sealed partial class QuickChatWindow
         InputBox.Focus(FocusState.Programmatic);
     }
 
+    /// <summary>
+    /// Archivos que el dueño quiere enseñarle a Muse (soltados sobre la mascota, o elegidos en el Explorador):
+    /// quedan adjuntos, y no se manda nada hasta que él lo mande.
+    /// </summary>
+    public async void Attach(IReadOnlyList<string> paths)
+    {
+        try
+        {
+            var items = new List<IStorageItem>();
+            foreach (var path in paths.Where(ShowToMuse.Usable).Take(MostFiles + 1))
+            {
+                if (File.Exists(path)) items.Add(await StorageFile.GetFileFromPathAsync(path));
+                else if (Directory.Exists(path)) items.Add(await StorageFolder.GetFolderFromPathAsync(path));
+            }
+            if (items.Count > 0)
+            {
+                await AttachAsync(items);
+            }
+            else
+            {
+                StatusLine.Text = Loc.T("No se ha podido adjuntar.");
+            }
+        }
+        catch (Exception problem)
+        {
+            NotAttached(problem);
+        }
+        InputBox.Focus(FocusState.Programmatic);
+    }
+
     private async void OnPaste(object sender, TextControlPasteEventArgs e)
     {
         DataPackageView held;

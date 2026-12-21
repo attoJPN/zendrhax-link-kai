@@ -38,6 +38,9 @@ internal sealed class DeskMascot : IDisposable
     /// <summary>Dos clics: la app.</summary>
     public event Action? Opened;
 
+    /// <summary>El dueño soltó archivos encima: se los quiere enseñar a Muse.</summary>
+    public event Action<IReadOnlyList<string>>? FilesDropped;
+
     /// <summary>Acabó la animación que se ponía una sola vez.</summary>
     public event Action? Finished;
 
@@ -202,6 +205,7 @@ internal sealed class DeskMascot : IDisposable
             {
                 Overlay.HideFromCaptures(_window);
             }
+            Win32.DragAcceptFiles(_window, true);
             Draw();
             Overlay.Raise(_window);
             Animate();
@@ -277,6 +281,13 @@ internal sealed class DeskMascot : IDisposable
         {
             case MouseActivate:
                 return 3;       // MA_NOACTIVATE: lo que el dueño tenía delante sigue delante
+            case Win32.WM_DROPFILES:
+                var dropped = Win32.DroppedFiles(wParam);
+                if (dropped.Count > 0)
+                {
+                    _ui.TryEnqueue(() => FilesDropped?.Invoke(dropped));
+                }
+                return IntPtr.Zero;
             case ButtonDown:
                 Win32.GetCursorPos(out _grabbed);
                 (_before, _dragging, _moved) = ((_left, _top), true, false);

@@ -161,7 +161,7 @@ class ExecutorTest(unittest.TestCase):
     def test_registers_the_windows_descriptions(self) -> None:
         specs = self.executor.specs(node_id=IDENTITY.node_id, display_name="PC", guide=windows_guide())
         self.assertEqual(sorted(specs), [
-            "clipboard.read", "clipboard.write", "device.health", "device.help", "device.presence", "file.backups", "file.create", "file.edit",
+            "clipboard.read", "clipboard.write", "device.health", "device.help", "device.presence", "file.backups", "file.create", "file.doc", "file.edit",
             "file.glob", "file.grep", "file.read", "file.restore", "file.text", "file.view", "file.write", "pc.brightness", "pc.lock", "pc.power", "pc.volume",
             "routine.list", "routine.run", "routine.save",
             "screen.arrange", "screen.capture", "screen.input", "screen.point", "screen.read", "screen.windows", "system.admin", "system.run"])
@@ -616,7 +616,7 @@ class ServiceTest(unittest.TestCase):
         text = result["payload"]["text"]
         self.assertIn("Run commands (system.run): runs without asking", text)
         self.assertIn("Use the mouse and keyboard (screen.input, screen.arrange): turned off", text)
-        self.assertIn("Read files (file.text, file.view, file.glob, file.grep, file.read): the owner approves each one", text)
+        self.assertIn("Read files (file.text, file.doc, file.view, file.glob, file.grep, file.read): the owner approves each one", text)
         self.assertIn("answers in a window on the PC", text)        # sin app, no hay chat que valga
         self.assertIn("you are the only check", text)
         self.assertEqual(result["payload"]["topics"], list(pc_help.TOPICS))

@@ -100,6 +100,8 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\MuseWindows.App"; Flags: dontcreatekey uninsdeletekey
 ; La marca de que las rutinas ya tuvieron sello (la escribe la app).
 Root: HKCU; Subkey: "Software\ZendrhaxLink"; Flags: dontcreatekey uninsdeletekey
+; La entrada «Enseñar a Muse» del menú del Explorador (la escribe la app si el dueño la enciende en Ajustes).
+Root: HKCU; Subkey: "Software\Classes\*\shell\ZendrhaxLink.Show"; Flags: dontcreatekey uninsdeletekey
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:OpenNow}"; Flags: nowait postinstall skipifsilent

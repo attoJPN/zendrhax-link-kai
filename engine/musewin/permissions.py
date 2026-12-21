@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -101,6 +102,8 @@ SAME_AS = {"screen.read": "screen.capture",
            "file.text": "file.read", "file.glob": "file.read", "file.grep": "file.read",
            # Y mirar una imagen del disco, también.
            "file.view": "file.read",
+           # Y sacar el texto de un documento (Word, Excel, PowerPoint, PDF).
+           "file.doc": "file.read",
            # Cambiar un trozo de un archivo es modificarlo.
            "file.edit": "file.write",
            "file.create": "file.write",
@@ -133,6 +136,11 @@ FOLDER_PREFIX = "folder."
 PROTECTS = frozenset({"lock.personal", "lock.system", "lock.isolated", "lock.container", "system.vaults", "system.brake", "screen.brake",
                       "system.secrets",
                       "pause.terminals"})
+# Lo que el dueño puede dejar «sin preguntar» durante un rato (``Permissions.free_for``): solo lo que tiene en
+# «preguntar», y vuelve solo. Fuera queda lo que se pregunta siempre (administrador, apagar el PC) y los servidores
+# MCP, que tienen cada uno su «sí». Lo apagado sigue apagado.
+FREE_KINDS = ("system.run", "screen.capture", "screen.input", "file.read", "file.write", "pc.clipboard", "pc.controls")
+MIN_FREE_S, MAX_FREE_S = 60, 4 * 3600
 _FOLDER = re.compile(r'folder\.(?:[a-z]:|\\\\[^\\/:*?"<>|\x00-\x1f]+\\[^\\/:*?"<>|\x00-\x1f]+)(?:\\[^\\/:*?"<>|\x00-\x1f]+){1,40}')
 MCP_MODES = (ASK, ALLOW, DENY)
 
@@ -182,6 +190,9 @@ class Permissions:
         self._lock = threading.Lock()
         self._unsaved = False       # una restricción que el disco no dejó guardar
         self._tightened: dict[str, int] = {}        # cuántas veces el dueño apretó cada permiso esta sesión
+        # «Sin preguntar» durante un rato. Solo en memoria: no se guarda, y al cerrar la app se acaba.
+        self._free_until = 0.0      # reloj que no salta (``time.monotonic``); 0 si no hay
+        self._free_wall = 0.0       # la misma hora en el reloj de pared, para enseñarla
         # El archivo no es el que la app guardó: se cambió con la app cerrada. Se vuelve a lo de fábrica.
         state = own_files.seal_state(path)
         self.tampered = state in (own_files.BROKEN, own_files.UNREADABLE)
@@ -250,11 +261,63 @@ class Permissions:
             if command in SHOWS:
                 return DENY if self._modes[SHOWS[command]] == DENY else ALLOW
             kind = kind_of(command)
-            return self._modes.get(kind, DENY if kind.startswith("mcp.") else ASK)
+            saved = self._modes.get(kind, DENY if kind.startswith("mcp.") else ASK)
+            return ALLOW if saved == ASK and kind in FREE_KINDS and self._free_now() else saved
 
     def as_dict(self) -> dict:
+        """Lo que el dueño tiene guardado, sin el «sin preguntar» de un rato: es lo que enseñan los interruptores."""
         with self._lock:
             return dict(self._modes)
+
+    def effective(self) -> dict:
+        """Lo que vale ahora mismo: lo guardado y, si el dueño abrió un rato, lo que eso deja sin preguntar."""
+        with self._lock:
+            free = self._free_now()
+            return {command: ALLOW if free and mode == ASK and command in FREE_KINDS else mode
+                    for command, mode in self._modes.items()}
+
+    def free_for(self, seconds: object) -> float:
+        """El dueño deja «sin preguntar», durante ``seconds``, lo que tiene en «preguntar» (``FREE_KINDS``).
+
+        Devuelve la hora de reloj a la que acaba; 0 si no se abrió. No se guarda en disco: cerrar la app lo acaba.
+        """
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not MIN_FREE_S <= seconds <= MAX_FREE_S:
+            return 0.0
+        with self._lock:
+            self._free_until = time.monotonic() + seconds
+            self._free_wall = time.time() + seconds
+            return self._free_wall
+
+    def free_end(self) -> bool:
+        """Se vuelve a preguntar ya. True si había un rato abierto."""
+        with self._lock:
+            return self._end_free()
+
+    def free_until(self) -> float:
+        """La hora de reloj a la que se vuelve a preguntar; 0 si no hay nada abierto (o ya se acabó)."""
+        with self._lock:
+            return self._free_wall if self._free_now() else 0.0
+
+    def free_kinds(self) -> list[str]:
+        """Lo que ese rato deja sin preguntar ahora: lo que el dueño tiene en «preguntar»."""
+        with self._lock:
+            return [kind for kind in FREE_KINDS if self._modes.get(kind, ASK) == ASK] if self._free_now() else []
+
+    def _free_now(self) -> bool:
+        """Con el cerrojo cogido: si el rato sigue abierto. Si se pasó la hora, lo cierra."""
+        if self._free_until and time.monotonic() >= self._free_until:
+            self._end_free()
+        return bool(self._free_until)
+
+    def _end_free(self) -> bool:
+        if not self._free_until:
+            return False
+        self._free_until = self._free_wall = 0.0
+        # A Muse se le deja menos que hace un momento: lo que empezó con el rato abierto no sigue (``tightened``).
+        for kind in FREE_KINDS:
+            if self._modes.get(kind, ASK) == ASK:
+                self._tightened[kind] = self._tightened.get(kind, 0) + 1
+        return True
 
     def set(self, command: object, mode: object) -> bool:
         """False si no se pudo guardar. No amplía permisos sin persistencia."""
@@ -288,6 +351,7 @@ class Permissions:
         entretanto, aunque después lo haya vuelto a dar (lo ya empezado no resucita).
         """
         with self._lock:
+            self._free_now()        # un rato de «sin preguntar» que se acabó cuenta como retirado
             return self._tightened.get(command, 0)
 
     @staticmethod

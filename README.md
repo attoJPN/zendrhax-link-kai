@@ -29,6 +29,11 @@ tools of your PC.
 - Look at a picture you have on disk, or at one page of a PDF: a photo, a
   scan, a design, a chart. It goes with the same permission as reading files,
   and you see the picture Muse receives in your chat too.
+- Read what a Word, Excel, PowerPoint or PDF file says, without Office
+  installed: the text, the sheets with their cells, the slides with their
+  notes. It goes with the same permission as reading files. For PDFs the text
+  comes from Windows' own recognition looking at each page: it can get a
+  digit or the order of columns wrong.
 - See the screen, as a picture or as text, and use the mouse and keyboard.
 - Read visible text with local Windows OCR. Muse receives the recognized text.
 - Know what moves in a game or a drawn page: which way and how fast, in words
@@ -69,6 +74,10 @@ click opens a **quick chat**, which is also in the tray icon's menu:
   button, by pasting or by dragging. Details such as where a picture was taken
   are removed from it; for other files Muse gets the path, and reads them on
   your PC if it has permission.
+- **Show it a file without typing:** drop it onto the mascot, or turn on in
+  Settings the "Show to Muse" entry of File Explorer's right-click menu (on
+  Windows 11 it appears under "Show more options"). The file is attached in
+  the quick chat; nothing is sent until you send it.
 - Links are not visited by themselves: the preview shows when you ask for it.
 - When Muse writes to you, the mascot says it in a comic-style bubble that goes
   away by itself. Click it to reply.
@@ -247,6 +256,26 @@ what is on screen.
 </p>
 
 ## You stay in control
+
+At the top of **Permissions** one line says how things stand now (whether
+Muse can act on its own, reads or changes things without asking, asks first,
+or can do nothing) and what to change to allow it less.
+
+**No questions for a while** (15 minutes, 30, 1 hour or 2): for one task, what
+you have set to "ask" stops being asked for that long and goes back by
+itself. What is off stays off; acting as administrator, shutting down the PC
+and MCP servers do not change. It is not saved to any file: pausing Muse or
+closing the app ends it. Only you open it, from the app: Muse has no command
+to open or extend it. While it lasts it is the same as "allow": what Muse
+reads on a web page or in a file can steer it without anyone seeing it first.
+It shows on the Permissions page, not on the mascot or next to the clock.
+
+**More than one Muse** (Settings → This PC's Muse): you add another Muse and
+switch between them. Each keeps its own pairing and its own chat sign-in,
+only one is used at a time, and switching restarts the app. Permissions,
+projects, routines and Activity belong to the PC and apply to all of them:
+what you open for one is open for the other, and Activity does not tell
+which of them acted. Only you switch; Muse cannot.
 
 Under **Permissions → Excluded apps**, you pick apps Muse can't read, capture
 or control: from the ones open now, the installed ones, or by choosing their
@@ -500,6 +529,12 @@ So you know what you are installing:
   brightness, sleep, shut down), the voice call, the live mascot, "Act
   only" mode, and Muse looking at pictures and PDFs on disk (seen once with a
   real Muse; the rest, with test files).
+- **New and not tested with a real Muse:** "No questions for a while",
+  reading Word, Excel, PowerPoint and PDF documents, "Show to Muse", and
+  having more than one Muse on the PC. They were tested with stand-ins and
+  test documents. **Pairing a second Muse has never been tested**: the app
+  sets the first one's data aside and starts from scratch, but the Bluetooth
+  step with a second account remains to be seen.
 - **It ships two third-party binaries downloaded separately**, unmodified and
   checked by their hash when the installer is built: the Opus audio library
   (to see Muse talk during a call) and Microsoft's container runner (for the
@@ -656,6 +691,9 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
   redrawn, without the data the photo carried inside (where and with which
   camera it was taken); what can be seen in the picture does reach Muse. The
   app does not keep it or write to its logs which file it was.
+- The text of a document Muse reads (Word, Excel, PowerPoint, PDF) reaches
+  Muse (Meta), like any file it reads. The app does not keep it or write it
+  to its logs.
 - What Muse reads from your clipboard reaches Muse, like a file it reads. The
   app does not store that text or write it to its logs.
 - Dictation is the Windows one: the audio is recognized by Windows with
@@ -687,7 +725,14 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
 - Of a picture on disk, Muse sees a copy of at most 2000 pixels on its long
   side; for small print it has to ask for a part. It opens what Windows can
   open (JPEG, PNG, GIF, BMP, TIFF, WebP; HEIC if your PC has that codec) and
-  PDFs without a password. Word, Excel and the like are not pictures.
+  PDFs without a password. Word, Excel and the like are not pictures: their
+  text is read with another tool.
+- Of a document, Muse gets the text, not the look: no pictures, charts or
+  formatting. Old .doc, .xls and .ppt files, password-protected ones and
+  OpenDocument files are not opened. A PDF's text comes from optical
+  recognition, five pages at a time.
+- With more than one Muse, timed routines and notices go to whichever Muse
+  is connected at that moment.
 - Meta may suspend your Muse's server, and the PC then shows as not connected
   until you open Muse.
 - Muse acts with the permissions of your Windows user.

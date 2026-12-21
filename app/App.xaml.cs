@@ -109,6 +109,7 @@ public partial class App : Application
         _mascot = new DeskMascot(_ui);
         _mascot.Clicked += ToggleQuickChat;
         _mascot.Opened += ShowMain;
+        _mascot.FilesDropped += ShowFiles;
         _mascot.MenuRequested += ShowTrayMenu;
         _mascot.Dropped += (left, top) =>
         {
@@ -186,12 +187,26 @@ public partial class App : Application
         _engine.Asked += ShowApproval;
         _engine.AskClosed += CloseApproval;
         _engine.ApprovalsInvalidated += CloseApprovals;
-        AppInstance.GetCurrent().Activated += (_, _) => _ui.TryEnqueue(ShowMain);
+        // Abrirla otra vez la trae al frente; si venía del Explorador con «Enseñar a Muse», adjunta ese archivo.
+        AppInstance.GetCurrent().Activated += (_, activation) =>
+        {
+            var files = ShowToMuse.Files(ShowToMuse.Split(
+                (activation.Data as Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs)?.Arguments));
+            _ui.TryEnqueue(() => { if (files.Count > 0) ShowFiles(files); else ShowMain(); });
+        };
+        if (!Paths.IsSeparateCopy)
+        {
+            ShowToMuse.Refresh();       // una copia de prueba no toca la entrada de la app instalada
+        }
 
         _engine.Start();
         if (!StartHidden)
         {
             ShowMain();
+        }
+        if (StartFiles.Count > 0)
+        {
+            _ui.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => ShowFiles(StartFiles));
         }
         DressMascot();
         ShowMascot();
@@ -618,6 +633,20 @@ public partial class App : Application
         {
             _quick?.ActOnly();          // no se puede abrir: el chat rápido dice por qué
         }
+    }
+
+    /// <summary>Los archivos con los que se abrió la app desde el Explorador, si fue así.</summary>
+    public static IReadOnlyList<string> StartFiles { get; set; } = [];
+
+    /// <summary>El dueño quiere enseñarle archivos a Muse: quedan adjuntos en el chat rápido, sin mandar nada.</summary>
+    private void ShowFiles(IReadOnlyList<string> files)
+    {
+        if (_quitting || files.Count == 0)
+        {
+            return;
+        }
+        OpenQuickChat(always: true);
+        _quick?.Attach(files);
     }
 
     private void ToggleQuickChat()

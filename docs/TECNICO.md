@@ -149,6 +149,8 @@ sustituye lo que depende de Linux:
 | `senses.py` | No sustituye nada: lo que el PC vigila por su cuenta (discos, programas que fallan, descargas, reinicio pendiente) para contárselo a Muse |
 | `chat_approval.py` | No sustituye nada: si el dueño no está en el PC, Muse le pide el permiso en el chat y el motor lee su respuesta |
 | `picture_files.py` | No sustituye nada: añade `file.view`, mirar una imagen del disco o una página de un PDF; el dibujo lo hace `data/view_picture.ps1` con los componentes de Windows |
+| `doc_files.py` | No sustituye nada: añade `file.doc`, leer el texto de un Word, Excel, PowerPoint o PDF. Los tres primeros los abre con la biblioteca estándar de Python; el PDF lo lee `data/read_pdf.ps1` con el reconocimiento de texto de Windows |
+| `free_while.py` | No sustituye nada: «Sin preguntar durante un rato». Lleva el reloj de la ventana que el dueño abre desde la app y avisa a la app cuando se acaba |
 | `text_files.py` | No sustituye nada: añade `file.text`, `file.glob`, `file.grep`, `file.edit` y `file.create`: leer, buscar, cambiar y crear archivos como un agente de código |
 | `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
 | `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
@@ -607,8 +609,8 @@ tres comandos que solo leen:
   de más de 8 MB. Cuando algo se corta, la respuesta lo dice (`truncated`,
   `note`) para que Muse acote la búsqueda.
 - Los 192 KiB por respuesta son lo mismo que ya puede devolver `system.run`
-  (96 KiB por flujo). PDF, Word y similares no son texto: Muse los convierte
-  con `system.run`.
+  (96 KiB por flujo). PDF, Word y similares no son texto: para esos está
+  `file.doc`.
 
 ### Mirar una imagen del disco (`file.view`, `picture_files.py`)
 
@@ -653,6 +655,45 @@ nombre. `file.view` le manda la imagen por el mismo camino que una captura
   que Windows no tenga códec (HEIC, si falta). El error se lo dice a Muse.
 - **Registros:** medidas y bytes; ni la ruta, ni el nombre, ni la nota. En
   Actividad queda la ruta y la página, como con cualquier lectura.
+
+### Leer un documento (`file.doc`, `doc_files.py`)
+
+`file.text` solo sirve para texto. `file.doc` saca el texto de un .docx,
+.xlsx, .pptx (y sus variantes con macros o de plantilla) o de un PDF.
+
+| Parámetro | Qué es |
+|---|---|
+| `path` | Ruta absoluta del documento |
+| `part` | Desde qué parte: página de PDF, diapositiva, hoja de Excel o trozo de Word, desde 1 |
+| `row` | En Excel, desde qué fila de esa hoja |
+
+- **Es leer un archivo:** mismo permiso (`permissions.SAME_AS`), mismas listas
+  `READS`, misma pregunta al dueño («Muse quiere leer un documento tuyo») y
+  misma continuación de 10 minutos para las partes siguientes del mismo
+  archivo.
+- **Word, Excel y PowerPoint** son un ZIP con XML dentro. Se abren con
+  `zipfile` y `ElementTree`: no hace falta Office y nada de dentro se
+  ejecuta. `_Package` pone topes (número de entradas, tamaño de cada parte) y
+  rechaza los XML con `<!DOCTYPE` o `<!ENTITY`, los que no son UTF-8 y las
+  relaciones que apuntan fuera del paquete o a internet.
+- **Lo que sale:** de Word, los párrafos en orden, los títulos con `#`, las
+  listas con `- `, las tablas con ` | ` y las notas y comentarios al final;
+  de PowerPoint, cada diapositiva con sus tablas y sus notas; de Excel, cada
+  hoja fila a fila con lo que se ve en la celda (las fechas como fecha, con
+  los dos calendarios de Excel) y `next` para seguir en la fila siguiente.
+  Las fórmulas no se recalculan: sale el último valor guardado.
+- **El PDF** se dibuja página a página en memoria y se lee con el
+  reconocimiento de texto de Windows (`data/read_pdf.ps1`, que recibe los
+  bytes por la entrada estándar, nunca la ruta, y no escribe en disco). Cinco
+  páginas por llamada. La respuesta lleva una nota que dice que es lectura
+  óptica: puede fallar en una cifra, en una palabra suelta o en el orden de
+  las columnas. Si hace falta precisión, `file.view` enseña la página.
+- **Lo que no abre:** .doc, .xls y .ppt antiguos, documentos con contraseña,
+  OpenDocument, y PDF en un PC sin idioma de reconocimiento instalado. El
+  error se lo dice a Muse.
+- **Si el archivo cambia mientras se lee, no se devuelve** (`still_accepted`,
+  igual que en `file.view`).
+- **Registros:** tipo, parte y número de caracteres; ni la ruta ni el texto.
 
 ### Cambiar un trozo de un archivo (`file.edit`)
 
@@ -2221,6 +2262,91 @@ toca ningún perfil.
   entero).
 - Como administrador, ningún perfil pasa de «preguntar».
 
+### Cómo estás ahora (`PermissionProfiles.PostureOf`)
+
+La barra de arriba de **Permisos** está siempre a la vista y resume en una
+línea lo que Muse puede hacer con los permisos de ahora, en cuatro niveles:
+actúa solo (comandos o ratón sin preguntar), lee o cambia sin preguntar,
+pregunta antes, o no puede nada. Dice también qué cambiar para dejarle menos.
+Con «Sin preguntar durante un rato» abierto cuenta los permisos que rigen de
+verdad en ese momento, no los guardados.
+
+### Sin preguntar durante un rato (`free_while.py`, `FreeWhile.cs`)
+
+Tener todo en «sin preguntar» es cómodo y se queda así para siempre. Esto lo
+abre para una tarea y lo cierra solo.
+
+- **Qué abre:** solo lo que está en «preguntar», y solo de `FREE_KINDS`
+  (comandos, pantalla, ratón y teclado, leer, escribir, portapapeles, mandos
+  del PC). Lo apagado sigue apagado. `system.admin`, `pc.power`, los
+  servidores MCP y todas las protecciones (frenos, carpetas, apps excluidas,
+  modo aislado) quedan como están.
+- **Dónde vive:** en la memoria del motor (`Permissions._free_until`, con el
+  reloj monótono, para que cambiar la hora del PC no lo alargue). No se
+  escribe en disco: `as_dict()` sigue devolviendo lo guardado y
+  `effective()` lo que rige. Cerrar la app lo acaba.
+- **Cómo acaba:** al pasar el tiempo, cuando el dueño pulsa «Volver a
+  preguntar ya» o al pausar a Muse. Al acabar sube `tightened` de esos
+  permisos, así que lo que se empezó dentro de la ventana no continúa, y se
+  olvidan las aprobaciones pendientes.
+- **Quién lo abre:** solo la app, con la orden `{"op":"set_free","minutes":N}`
+  (15, 30, 60 o 120). No hay ningún comando de Muse que lo abra, lo alargue o
+  lo cierre; una prueba mira que `set_free` solo exista en `on_op`. Con Muse
+  en pausa no se abre.
+- **Lo que sabe Muse:** `device.help` le dice que es temporal, hasta qué hora,
+  y que no pida alargarlo.
+- **Lo que ve el dueño:** la tarjeta de Permisos con la hora a la que acaba y
+  lo que está abierto, y antes de abrirlo un aviso con la lista exacta. No se
+  enseña en la mascota ni en la bandeja.
+
+### Enseñarle un archivo a Muse (`ShowToMuse.cs`)
+
+Dos caminos para lo mismo: dejar un archivo adjunto en el chat rápido sin
+escribir su ruta. En ninguno se manda nada: lo manda el dueño.
+
+- **Soltarlo sobre la mascota.** La ventana de la mascota acepta archivos
+  (`DragAcceptFiles`, `WM_DROPFILES`).
+- **«Enseñar a Muse» en el Explorador.** Un interruptor de Configuración,
+  apagado de fábrica, escribe la entrada en
+  `HKCU\Software\Classes\*\shell\ZendrhaxLink.Show` (solo este usuario, sin
+  permisos de administrador; el desinstalador la quita). La entrada abre la
+  app con `--show "archivo"`. Si la app ya estaba abierta, Windows le pasa la
+  línea de órdenes a la que está en marcha; si no, arranca junto al reloj y
+  abre solo el chat rápido.
+- De la línea de órdenes solo se aceptan rutas enteras de este PC o de la red
+  (`ShowToMuse.Usable`), como mucho 16, y el chat rápido adjunta las que
+  existen. La primera imagen viaja como imagen y lo demás como ruta, igual
+  que con el clip.
+
+### Más de un Muse en el PC (`MuseAccounts.cs`)
+
+- **Qué es de cada Muse:** la carpeta de vinculación (`state`, con el token,
+  la identidad del dispositivo y las claves) y la del inicio de sesión del
+  chat (`WebView2`). El Muse de siempre usa esas dos; otro usa
+  `state-<id>` y `WebView2-<id>`, con un id de seis letras o cifras. Todo
+  dentro de `%LOCALAPPDATA%\MuseWindows`.
+- **Qué es del PC:** permisos, proyectos, rutinas, Actividad, copias,
+  ajustes. El motor los busca en la carpeta de encima de la de estado
+  (`config.state_dir().parent`), que no cambia.
+- **Cómo se cambia:** `muse-accounts.json` guarda la lista y cuál se usa.
+  `Paths.Muse` lo lee una vez al abrir la app; cambiar de Muse guarda el
+  archivo y reinicia la app, así el motor y el chat nunca van cada uno con un
+  Muse distinto. El motor no sabe que hay más de uno: solo recibe otra
+  `MUSEGADGET_STATE_DIR`.
+- **Lo que no puede pasar:** un id que no sean seis letras o cifras se tira
+  al leer el archivo, y un «actual» que no esté en la lista vuelve al Muse
+  de siempre, así que el archivo nunca lleva a una carpeta de fuera.
+- **Cerrado para Muse:** `own_files.data_folder()` es la carpeta entera de la
+  app, así que la vinculación de todos los Muse y `muse-accounts.json` están
+  cerrados a sus herramientas de archivos, se use el que se use
+  (`test_muse_accounts.py`). No hay ninguna orden de Muse para añadir,
+  cambiar o quitar uno.
+- **Añadir otro** reinicia la app con una carpeta de estado vacía: es la
+  primera configuración de siempre (token y vinculación). El dispositivo
+  tiene otra identidad y por tanto otro nombre de Bluetooth.
+- **Quitar uno** borra sus dos carpetas de este PC. En la cuenta de ese Muse
+  el PC sigue en Dispositivos hasta que el dueño lo quite allí.
+
 ### La ventana de permiso
 
 Está pensada para quien no sabe leer un comando:
@@ -3212,6 +3338,10 @@ Dicho tal cual, para la versión que incluye el modo aislado y lo que vino con �
 | Portapapeles | Con Windows de verdad en una estación de ventanas aparte, no con el portapapeles del usuario. |
 | Volumen, brillo, bloquear, suspender, apagar | Solo simulado. |
 | Mirar imágenes y PDF del disco (`file.view`) | El dibujo, con Windows de verdad e imágenes y PDF inventados (foto girada, fondo transparente, tira larga, PDF de dos páginas, PDF con contraseña). El envío, con un doble de Muse y una vez con un Muse de verdad (0.1.135: una imagen y una página de PDF, menos de un segundo cada una, sin pregunta porque el dueño tiene leer archivos sin preguntar). La ventana de permiso con un Muse de verdad, HEIC y PDF escaneados largos, no. |
+| Leer documentos (`file.doc`) | Con Word, Excel y PowerPoint inventados (texto largo en partes, hojas con fechas, hoja larga, hoja ancha, notas de diapositivas, documentos hostiles) y con el reconocimiento de Windows de verdad sobre un PDF generado. Una pasada de solo lectura sobre 129 plantillas que trae Office (86 de Word, 25 de Excel, 16 de PowerPoint): ningún fallo. Con un Muse de verdad, PDF escaneados largos y libros grandes de uso real, no. |
+| «Sin preguntar durante un rato» | Con un doble de Muse, del reloj y del temporizador (motor) y con mensajes simulados (app). La tarjeta, el aviso, la orden al motor y la vuelta a preguntar, en una copia de la app con un motor simulado; esa prueba sacó un cierre de la app al pulsar la tarjeta con el aviso abierto, ya corregido. Con un Muse de verdad, no. |
+| «Enseñar a Muse» | La línea de órdenes y la entrada del Explorador, con una clave de registro de prueba; abrir la app con `--show` estando ya abierta, en una copia de la app (el archivo quedó adjunto y no se mandó nada). Soltar un archivo sobre la mascota a mano, pulsar la entrada de verdad en el Explorador y Windows 10, no. |
+| Más de un Muse | El cuaderno de cuentas y sus carpetas, con carpetas temporales; que el motor cierre la vinculación de todos, con un directorio de prueba. En una copia de la app con un motor simulado: la ventana de «añadir» abierta y cancelada, y la app arrancada con un segundo Muse ya elegido (el motor recibió `state-<id>`). El botón que guarda y reinicia no se pulsó en esa prueba, porque un reinicio de la copia podría acabar en la app instalada. **Vincular un segundo Muse de verdad y el inicio de sesión de una segunda cuenta, nunca.** |
 | Dictado | Sin probar: enciende el micrófono. |
 | Llamada de voz | Una llamada real desde el botón de la app (159 s, con auriculares, sin errores) y dos desde un guion aparte con el mismo código del SDK (en una, Muse usó el PC mientras se hablaba). Con un motor de mentira: estados, silencios, avisos y animaciones de la mascota. El menú de la bandeja para colgar, sin probar. |
 | Mascota en directo | Una videollamada real de 60 s desde un guion aparte (1462 cuadros, ninguno perdido; Muse usó el PC). El decodificador y el recorte, con ese vídeo guardado: los 1462 cuadros. En la app, solo reproduciendo ese vídeo con un motor de mentira: la mascota se mueve, vuelve a la animación si el vídeo se para y al vídeo cuando sigue. Una llamada real con vídeo desde el botón, sin probar. Windows sin decodificador H.264 (ediciones N), sin probar. |

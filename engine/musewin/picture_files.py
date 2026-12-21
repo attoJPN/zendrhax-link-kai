@@ -48,9 +48,8 @@ SPEC = {
         "chart. The picture does not come in this result: it arrives right after as an image message from "
         "this device, with your note, and the owner sees it in their chat too. It is redrawn at most 2000 "
         "pixels on its long side, so for small print look at a part of it with `area`. The result gives its "
-        "size and, for a PDF, how many pages there are. To read a file that holds text (code, notes, a PDF "
-        "with real text) use file.text or extract the text with system.run: this is for what can only be "
-        "looked at."
+        "size and, for a PDF, how many pages there are. To read what a file says use file.text (code, notes) "
+        "or file.doc (Word, Excel, PowerPoint, the text of a PDF): this is for what has to be looked at."
     ),
     "required": {"path": {"type": "string", "description": "Absolute Windows path of the picture or the PDF."}},
     "optional": {

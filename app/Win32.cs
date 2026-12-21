@@ -78,6 +78,41 @@ internal static class Win32
     [DllImport("user32.dll")]
     public static extern IntPtr DefWindowProcW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
 
+    public const uint WM_DROPFILES = 0x0233;
+
+    /// <summary>La ventana acepta archivos arrastrados desde el Explorador (le llegan con WM_DROPFILES).</summary>
+    [DllImport("shell32.dll")]
+    public static extern void DragAcceptFiles(IntPtr hwnd, bool accept);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint DragQueryFileW(IntPtr drop, uint index, char[]? name, uint size);
+
+    [DllImport("shell32.dll")]
+    public static extern void DragFinish(IntPtr drop);
+
+    /// <summary>Los archivos de un WM_DROPFILES, que queda cerrado.</summary>
+    public static List<string> DroppedFiles(IntPtr drop)
+    {
+        var files = new List<string>();
+        try
+        {
+            var count = DragQueryFileW(drop, 0xFFFFFFFF, null, 0);
+            for (uint index = 0; index < count && index < 64; index++)
+            {
+                var length = DragQueryFileW(drop, index, null, 0);
+                if (length is 0 or > 32000) continue;
+                var name = new char[length + 1];
+                var written = DragQueryFileW(drop, index, name, (uint)name.Length);
+                if (written > 0) files.Add(new string(name, 0, (int)written));
+            }
+        }
+        finally
+        {
+            DragFinish(drop);
+        }
+        return files;
+    }
+
     [DllImport("user32.dll")]
     public static extern bool DestroyWindow(IntPtr hwnd);
 

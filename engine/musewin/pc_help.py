@@ -53,6 +53,7 @@ class State:
     paused: bool = False                # el dueño tiene la app en pausa: no se ejecuta nada
     done: object = None                 # el registro de actividad (``approvals.ActivityLog``), para el tema ``done``
     commands: tuple = ()                # los comandos registrados con Muse en este PC, sacados del motor
+    free_until: float = 0.0             # hasta qué hora el dueño no pregunta lo que normalmente pregunta; 0 si no
 
 
 _KINDS = (
@@ -63,7 +64,7 @@ _KINDS = (
     ("pc.clipboard", "The owner's clipboard (clipboard.read, clipboard.write)"),
     ("pc.controls", "Volume, brightness and locking the session (pc.volume, pc.brightness, pc.lock)"),
     ("pc.power", "Suspend, shut down or restart the PC (pc.power)"),
-    ("file.read", "Read files (file.text, file.view, file.glob, file.grep, file.read)"),
+    ("file.read", "Read files (file.text, file.doc, file.view, file.glob, file.grep, file.read)"),
     ("file.write", "Change files (file.edit, file.write)"),
     ("device.health", "PC status (device.health)"),
 )
@@ -267,9 +268,18 @@ Files on this PC.
   with `area` (percentages: `{"top": 0, "bottom": 30}` is the upper third), and for a PDF pass
   `page`; the result says how many pages there are. It goes with the same permission as
   reading files, and once the owner accepts a file its other pages and parts are not asked
-  again for 10 minutes. It only looks: a PDF with real text is read faster by extracting the
-  text with `system.run`, and Word or Excel files are not pictures (convert or extract them
-  on the PC first). A PDF with a password cannot be opened.
+  again for 10 minutes. It only looks: to read what a document says, use `file.doc`.
+- `file.doc` gives you the text of a document: Word (.docx), Excel (.xlsx), PowerPoint (.pptx)
+  or a PDF. Nothing in the document runs (no macros, no links), and Office is not opened. It
+  comes in parts: a Word file in pieces, a workbook one sheet per part (each line starts with
+  its row number, cells separated by tabs, dates written as dates; `row` continues a long
+  sheet), a presentation one slide per part with its notes, a PDF one page per part. Each
+  answer says in `next` what to ask for to go on. A PDF is read with Windows' text recognition
+  from a picture of the page, so it also works on scans, but a digit or an accent can come out
+  wrong and columns can be out of order: for a figure that matters, check that page with
+  `file.view`. Old formats (.doc, .xls, .ppt), password-protected files and OpenDocument are
+  not read. Same permission as reading files; other parts of an accepted document are not
+  asked again for 10 minutes.
 - `file.glob` finds files by name pattern; `file.grep` searches inside them.
 - `file.create` writes a new text file from plain text (code, a page, notes): no base64, no hash.
 - `file.edit` replaces part of a file without rewriting it all.
@@ -602,6 +612,12 @@ def _overview(state: State) -> str:
     lines += ["What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
     for name, label in _KINDS:
         lines.append(f"- {label}: {_MODE.get(state.modes.get(name, modes.default_mode(name)), 'unknown')}")
+    if state.free_until:
+        lines.append(
+            "- For a while the owner is not asking for what they normally ask: until "
+            + time.strftime("%H:%M", time.localtime(state.free_until))
+            + " (this PC's time). After that each of those asks again, and what you have under way stops there: "
+            "do not count on it for later, and do not ask them to extend it")
     lines.append("- The owner's step routines (routine.list, routine.run, routine.save): " + (
         "turned off by the owner" if state.modes.get("routine.run", modes.ALLOW) == modes.DENY else
         "on; each step still follows its own permission above. Topic `routines`"))

@@ -48,6 +48,9 @@ is not a sandbox around Muse, except where "isolated mode" says so below.
 | The green border while Muse uses the screen | The app's own screen tools. | A script Muse starts with a command could use the screen without it. |
 | Voice call (off by default) | The app. Only you start it, from the quick chat; Muse has no command that starts a call, extends it or reopens your microphone. It hangs up by itself after a minute of silence, at 30 minutes, when the app closes and when you unpair. | While it is on, this PC's microphone is sent to Muse, and what is said ends up written in your chat. The app's call bar is only in view with the quick chat; without it, what shows the open microphone is Windows' own indicator, and hanging up is in the tray menu. A spoken "yes" never approves a permission. With "See Muse talk" (on by default once calls are on), the call also brings Muse's video down and the sound and video go encrypted (SRTP) straight to Muse's media server, a network path apart from the usual one; no picture is sent from this PC, and the app does not save the video. |
 | "Act only" mode (off by default, experimental) | The app. It is the voice call without playing Muse's voice; only you open it, from the quick chat or with its shortcut, and Muse has no command that opens it, extends it or reopens your microphone. It closes by itself after 10 minutes with nobody speaking, at 30 minutes, when the app closes and when you unpair. | While it is open, this PC's microphone is sent to Muse the whole time, also while Muse is working, and for longer than in a call: anything said near it reaches Muse and may be taken as a request. Muse still talks; the app only does not play it, and what it says is written in your chat. The open microphone is shown the whole time, in any call: by the quick chat's bar, by a small badge next to the desktop mascot or, when the mascot is not in view, by a pill next to the clock; the tray icon's tooltip and Windows' own indicator say it too. The badge and the pill do not depend on "Do not disturb": they always show. A spoken "yes" never approves a permission. |
+| "No questions for a while" (off until you start it) | The app. For 15 minutes to 2 hours, what you have set to "ask" is not asked; what is off stays off, and administrator, power and MCP servers do not change. It lives only in memory: pausing Muse, closing the app or the time running out ends it, and what was started inside it does not carry on. Only you open it; Muse has no command to open or extend it. | While it lasts it is "allow": a web page or file with hidden instructions can steer Muse with nobody checking each step. It shows only on the Permissions page. |
+| Reading documents (`file.doc`) | The app, with the same permission and the same closed doors as reading files. Word, Excel and PowerPoint files are read as data by the app (nothing in them runs, no Office); a PDF is drawn and read by Windows' own PDF and text-recognition components. | A flaw in Windows' PDF or recognition components would not be contained by the app. What the document says reaches Muse (Meta). |
+| More than one Muse on the PC | The app. Each Muse has its own pairing and chat sign-in folder inside the app's folder, which is closed to Muse's file tools whichever one is in use; only you add, switch or remove one, from Settings, and Muse has no command for it. | Permissions, projects, routines and Activity are shared: what you open for one Muse is open for the other. A program running as you can change which Muse is used on the next start. |
 
 Nothing here defends against a malicious program that already runs under your
 Windows account: it can press "Allow" in the permission window, read the same
@@ -220,6 +223,26 @@ simulated engine. Not with a real call.
   components, in a helper process that runs with the owner's rights, like a
   viewer the owner opens: a flaw in those components would not be contained
   by the app.
+- "No questions for a while": tested with a stand-in for Muse and for the
+  clock, and seen in a copy of the app with a simulated engine. Not with a
+  real Muse.
+- Reading documents (`file.doc`): tested with made-up Word, Excel and
+  PowerPoint files, with the templates Office ships, and with a generated PDF
+  read by Windows' real text recognition. Not tested: a real Muse, large
+  real-world workbooks, scanned PDFs of many pages, documents in right-to-left
+  or vertical scripts.
+- "Show to Muse": the Explorer entry was checked with a test registry key,
+  and opening the app with a file was seen in a copy of the app (the file
+  ended up attached in the quick chat and nothing was sent). Dropping a file
+  onto the mascot by hand, clicking the real Explorer entry, and Windows 10
+  were not tested.
+- More than one Muse: the list of Muses and their folders were tested with
+  test folders. In a copy of the app with a simulated engine, the "add"
+  window was opened and cancelled (nothing saved), and the app was started
+  with a second Muse already chosen (the engine got that Muse's own folder).
+  The button that saves and restarts was not pressed in that trial; renaming
+  and removing were tested only as functions. **Pairing a second real Muse
+  was never tested**, nor the chat sign-in of a second account.
 - Windows 10 and ARM PCs.
 
 ## Español
@@ -268,6 +291,9 @@ una caja cerrada alrededor de Muse, salvo donde lo dice el «modo aislado».
 | El borde verde mientras Muse usa la pantalla | Las herramientas de pantalla de la app. | Un script que Muse lance con un comando podría usar la pantalla sin él. |
 | Llamada de voz (apagada de fábrica) | La app. Solo la empiezas tú, desde el chat rápido; Muse no tiene ningún comando que empiece una llamada, la alargue o vuelva a abrir tu micrófono. Se cuelga sola tras un minuto de silencio, a los 30 minutos, al cerrar la app y al desvincular. | Mientras dura, el micrófono de este PC se envía a Muse, y lo que se dice acaba escrito en tu chat. La barra de la llamada solo se ve con el chat rápido; sin él, lo que enseña el micrófono abierto es el indicador de Windows, y colgar está en el menú del icono junto al reloj. Un «sí» dicho de viva voz nunca aprueba un permiso. Con «Ver a Muse hablar» (encendido de fábrica una vez encendidas las llamadas), la llamada baja además el vídeo de Muse, y el sonido y el vídeo van cifrados (SRTP) directos al servidor de medios de Muse, un camino de red aparte del de siempre; de este PC no sale ninguna imagen, y la app no guarda el vídeo. |
 | Modo «Solo actuar» (apagado de fábrica, de prueba) | La app. Es la llamada de voz sin reproducir la voz de Muse; solo lo abres tú, desde el chat rápido o con su atajo, y Muse no tiene ningún comando que lo abra, lo alargue o vuelva a abrir tu micrófono. Se cierra solo tras 10 minutos sin que nadie hable, a los 30 minutos, al cerrar la app y al desvincular. | Mientras está abierto, el micrófono de este PC se envía a Muse todo el rato, también mientras Muse trabaja, y durante más tiempo que en una llamada: lo que se diga cerca le llega y puede tomarlo como un encargo. Muse sigue hablando; la app solo no lo reproduce, y lo que dice queda escrito en tu chat. El micrófono abierto se enseña todo el rato, en cualquier llamada: en la barra del chat rápido, en una insignia pequeña pegada a la mascota del escritorio o, si la mascota no está a la vista, en una pastilla junto al reloj; también lo dicen el texto del icono junto al reloj y el indicador de Windows. La insignia y la pastilla no dependen de «No molestar»: salen siempre. Un «sí» dicho de viva voz nunca aprueba un permiso. |
+| «Sin preguntar durante un rato» (apagado hasta que lo empiezas) | La app. Durante 15 minutos a 2 horas, lo que tienes en «preguntar» no se pregunta; lo apagado sigue apagado, y administrador, apagar el PC y los servidores MCP no cambian. Vive solo en memoria: pausar a Muse, cerrar la app o que pase el tiempo lo acaba, y lo que empezó dentro no sigue. Solo lo abres tú; Muse no tiene ninguna orden para abrirlo ni alargarlo. | Mientras dura es «permitir»: una web o un archivo con instrucciones escondidas puede torcer a Muse sin que nadie revise cada paso. Solo se ve en la página Permisos. |
+| Leer documentos (`file.doc`) | La app, con el mismo permiso y las mismas puertas cerradas que leer archivos. Word, Excel y PowerPoint los lee la app como datos (nada de dentro se ejecuta, sin Office); un PDF lo dibujan y lo leen los componentes de PDF y de reconocimiento de texto de Windows. | Un fallo de esos componentes de Windows no lo contendría la app. Lo que dice el documento le llega a Muse (Meta). |
+| Más de un Muse en el PC | La app. Cada Muse tiene su carpeta de vinculación y de inicio de sesión del chat dentro de la carpeta de la app, cerrada a las herramientas de archivos de Muse se use el que se use; solo tú añades, cambias o quitas uno, desde Configuración, y Muse no tiene ninguna orden para ello. | Los permisos, los proyectos, las rutinas y la Actividad se comparten: lo que abres para un Muse está abierto para el otro. Un programa que corra como tú puede cambiar qué Muse se usa al abrir la app. |
 
 Nada de esto defiende de un programa malicioso que ya corra con tu cuenta de
 Windows: puede pulsar «Permitir» en la ventana de permiso, leer los mismos
@@ -445,4 +471,25 @@ simulado. No con una llamada real.
   componentes de imagen y de PDF del propio Windows, en un proceso auxiliar
   con los permisos del dueño, como un visor que abre el dueño: un fallo de
   esos componentes no lo contendría la app.
+- «Sin preguntar durante un rato»: probado con un doble de Muse y del
+  reloj, y visto en una copia de la app con un motor simulado. Con un Muse
+  de verdad, no.
+- Leer documentos (`file.doc`): probado con Word, Excel y PowerPoint
+  inventados, con las plantillas que trae Office y con un PDF generado que
+  lee el reconocimiento de texto de Windows de verdad. Sin probar: un Muse de
+  verdad, libros de Excel grandes de uso real, PDF escaneados de muchas
+  páginas y documentos en escrituras de derecha a izquierda o verticales.
+- «Enseñar a Muse»: la entrada del Explorador se comprobó con una clave de
+  registro de prueba, y abrir la app con un archivo se vio en una copia de la
+  app (el archivo quedó adjunto en el chat rápido y no se mandó nada). Soltar
+  un archivo sobre la mascota a mano, pulsar la entrada de verdad en el
+  Explorador y Windows 10, sin probar.
+- Más de un Muse: la lista de Muses y sus carpetas se probaron con carpetas
+  de prueba. En una copia de la app con un motor simulado se abrió y se
+  canceló la ventana de «añadir» (sin guardar nada) y se arrancó la app con
+  un segundo Muse ya elegido (el motor recibió la carpeta de ese Muse). El
+  botón que guarda y reinicia no se pulsó en esa prueba; renombrar y quitar
+  se probaron solo como funciones. **Vincular un segundo Muse de verdad no
+  se ha probado nunca**, ni el inicio de sesión del chat de una segunda
+  cuenta.
 - Windows 10 y los PC con ARM.

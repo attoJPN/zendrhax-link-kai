@@ -29,6 +29,11 @@ herramientas de tu PC.
 - Mirar una imagen que tengas en el disco, o una página de un PDF: una foto,
   un escaneo, un diseño, una gráfica. Va con el mismo permiso que leer
   archivos, y la imagen que recibe Muse la ves tú también en tu chat.
+- Leer lo que dice un Word, un Excel, un PowerPoint o un PDF, sin que Office
+  esté instalado: el texto, las hojas con sus celdas, las diapositivas con
+  sus notas. Va con el mismo permiso que leer archivos. En los PDF el texto
+  lo saca el reconocimiento de Windows mirando cada página: puede equivocarse
+  en una cifra o en el orden de las columnas.
 - Ver la pantalla, como foto o como texto, y usar el ratón y el teclado.
 - Reconocer texto visible con el OCR local de Windows. Muse recibe el texto.
 - Saber qué se mueve en un juego o una página dibujada: hacia dónde y a qué
@@ -69,6 +74,10 @@ icono junto al reloj:
 - Le mandas una imagen por mensaje y hasta cinco archivos, con el clip, pegando
   o arrastrando. A la imagen se le quitan datos como el lugar donde se hizo; de
   los demás archivos Muse recibe la ruta, y los lee en tu PC si tiene permiso.
+- **Enseñarle un archivo sin escribir:** suéltalo sobre la mascota, o enciende
+  en Configuración la entrada «Enseñar a Muse» del botón derecho del
+  Explorador (en Windows 11 sale dentro de «Mostrar más opciones»). El archivo
+  queda adjunto en el chat rápido; no se manda nada hasta que lo mandes tú.
 - Los enlaces no se visitan solos: la vista previa sale si la pides.
 - Si Muse te escribe, la mascota te lo dice en un globo de cómic que se va solo.
   Tócalo para contestar.
@@ -242,6 +251,27 @@ lo que quedó más arriba o más abajo de lo que se ve.
 </p>
 
 ## Tú mandas
+
+Arriba de **Permisos** una línea dice cómo estás ahora (si Muse puede actuar
+solo, si lee o cambia cosas sin preguntar, si pregunta antes, o si no puede
+nada) y qué cambiar para dejarle menos.
+
+**Sin preguntar durante un rato** (15 minutos, 30, 1 hora o 2): para una
+tarea, lo que tienes en «preguntar» deja de preguntarse ese rato y vuelve
+solo. Lo apagado sigue apagado; actuar como administrador, apagar el PC y los
+servidores MCP no cambian. No se guarda en ningún archivo: pausar a Muse o
+cerrar la app lo acaba. Solo lo abres tú, desde la app: Muse no tiene ninguna
+orden para abrirlo ni alargarlo. Mientras dura es lo mismo que tenerlo en «sin
+preguntar»: lo que Muse lea en una web o en un archivo puede torcerle el rumbo
+sin que nadie lo vea antes. Se ve en la página Permisos, no en la mascota ni
+junto al reloj.
+
+**Más de un Muse** (Configuración → Muse de este PC): añades otro Muse y
+cambias de uno a otro. Cada uno guarda su vinculación y su inicio de sesión
+del chat, solo se usa uno a la vez y cambiar reinicia la app. Los permisos,
+los proyectos, las rutinas y la Actividad son del PC y valen para todos: lo
+que abres para uno está abierto para el otro, y en Actividad no se distingue
+cuál de los dos actuó. Solo lo cambias tú; Muse no.
 
 En **Permisos → Apps excluidas** eliges las aplicaciones que Muse no puede leer,
 fotografiar ni controlar: de las abiertas ahora, las instaladas o eligiendo su
@@ -497,6 +527,12 @@ Para que sepas qué estás instalando:
   mascota en directo, el modo «Solo actuar» y que Muse mire imágenes y PDF
   del disco (visto una vez con un Muse de verdad; lo demás, con archivos de
   prueba).
+- **Nuevo y sin probar con un Muse de verdad:** «Sin preguntar durante un
+  rato», leer documentos de Word, Excel, PowerPoint y PDF, «Enseñar a Muse»
+  y tener más de un Muse en el PC. Se probaron con dobles y con documentos
+  de prueba. **Vincular un segundo Muse no se ha probado nunca**: la app
+  aparta lo del primero y empieza de cero, pero el paso por Bluetooth con una
+  segunda cuenta está por ver.
 - **Lleva dos binarios de terceros descargados aparte**, sin modificar y
   comprobados por su huella al crear el instalador: la biblioteca de sonido
   Opus (para ver a Muse hablar en la llamada) y el ejecutor de contenedores
@@ -653,6 +689,9 @@ inventados. Hay más en [`media/`](media).
   y dibujada de nuevo, sin los datos que la foto llevaba dentro (dónde y con
   qué cámara se hizo); lo que se ve en la imagen sí le llega. La app no la
   guarda ni apunta en sus registros de qué archivo se trata.
+- El texto de un documento que Muse lee (Word, Excel, PowerPoint, PDF) le
+  llega a Muse (Meta), como cualquier archivo que lee. La app no lo guarda ni
+  lo apunta en sus registros.
 - Lo que Muse lee de tu portapapeles le llega a Muse, como un archivo que lee.
   La app no guarda ese texto ni lo apunta en sus registros.
 - El dictado es el de Windows: el audio lo reconoce Windows con el servicio de
@@ -684,7 +723,14 @@ inventados. Hay más en [`media/`](media).
 - De una imagen del disco, Muse ve una copia de 2000 píxeles de lado como
   mucho; para la letra pequeña tiene que pedir un trozo. Abre lo que Windows
   sabe abrir (JPEG, PNG, GIF, BMP, TIFF, WebP; HEIC si tu PC tiene ese
-  códec) y los PDF sin contraseña. Word, Excel y similares no son imágenes.
+  códec) y los PDF sin contraseña. Word, Excel y similares no son imágenes:
+  su texto se lee con otra herramienta.
+- De un documento Muse recibe el texto, no el aspecto: sin imágenes, gráficos
+  ni formato. No se abren los .doc, .xls y .ppt antiguos, los protegidos con
+  contraseña ni los de OpenDocument. El texto de un PDF sale por
+  reconocimiento óptico, cinco páginas cada vez.
+- Con más de un Muse, las rutinas con hora y los avisos van al Muse que esté
+  conectado en ese momento.
 - Meta puede suspender el servidor de tu Muse, y entonces el PC sale sin conexión
   hasta que abras Muse.
 - Muse actúa con los permisos de tu usuario de Windows.

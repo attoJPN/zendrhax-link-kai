@@ -34,7 +34,7 @@ from musegadget.muse_turn import Reply, _bare_message_id, _update_reply
 from musegadget.service import Service
 
 from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects, writing_from
-from musewin import approvals, container, exclusions, folder_lock, isolation, local_paths, screen_text, secret_env, vaults, write_view
+from musewin import approvals, container, exclusions, folder_lock, free_while, isolation, local_paths, screen_text, secret_env, vaults, write_view
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -706,6 +706,7 @@ class WindowsService(Service):
             paused=self.pause is not None and self.pause.active,
             done=self.activity,
             commands=self.commands(),
+            free_until=self.approver.free_until() if self.approver is not None else 0.0,
         )
 
     def _remind(self, name: str, params: dict, result: dict) -> None:
@@ -1457,6 +1458,8 @@ def run(app: bool = False) -> int:
 
                 threading.Thread(target=work, name="musewin-secrets", daemon=True).start()
 
+            free = free_while.FreeWhile(permissions, link.send, forget, lambda: brake.active)
+
             def on_op(message: dict) -> None:
                 if message.get("op") == "forget_rule":
                     rules.remove(message.get("rule"))
@@ -1497,6 +1500,9 @@ def run(app: bool = False) -> int:
                     link.send({"event": "permissions", "permissions": permissions.as_dict(),
                                "saved": saved, "request": message.get("request")})
                     link.send(presets.snapshot(permissions.as_dict()))
+                elif message.get("op") == "set_free":
+                    # Solo lo manda la app, por un clic del dueño: Muse no tiene comando para esto.
+                    free.take(message)
                 elif message.get("op") == "save_profile":
                     saved = presets.save_mine(permissions.as_dict())
                     link.send(presets.snapshot(permissions.as_dict(), saved))
@@ -1506,6 +1512,7 @@ def run(app: bool = False) -> int:
                         # La pausa lo para todo: el micrófono no sigue abierto hacia Muse.
                         asyncio.run_coroutine_threadsafe(service.talk.stop(voice_talk.PAUSED), loop)
                     if brake.active:
+                        free.paused()       # ni sigue abierto el «sin preguntar» de un rato
                         if executor.pointer is not None:
                             executor.pointer.clear()    # ni sigue señalando nada
                         cut = executor.interrupt()      # lo que estuviera a medias se corta ya
@@ -1683,6 +1690,7 @@ def run(app: bool = False) -> int:
             link.send(first_setup.state(identity))
             link.send({"event": "permissions", "permissions": permissions.as_dict()})
             link.send(presets.snapshot(permissions.as_dict()))
+            link.send(free.snapshot())
             link.send(brake.snapshot())
             link.send({"event": "rules", "rules": rules.list()})
             link.send({"event": "watches", "watches": watcher.listing()})

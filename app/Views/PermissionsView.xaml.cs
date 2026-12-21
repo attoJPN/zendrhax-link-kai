@@ -34,6 +34,21 @@ public sealed partial class PermissionsView : UserControl
         engine.PermissionsChanged += ShowModes;
         engine.StatusChanged += ShowAvailability;
         engine.PauseChanged += ShowPause;
+        engine.PauseChanged += ShowFree;
+        engine.FreeChanged += ShowFree;
+        engine.PermissionsChanged += ShowFree;
+        engine.StatusChanged += ShowFree;
+        foreach (var minutes in FreeWhile.Minutes)
+        {
+            FreeBox.Items.Add(new ComboBoxItem { Content = FreeWhile.Length(minutes), Tag = minutes });
+        }
+        FreeBox.SelectedIndex = 1;
+        // El final lo dice el motor, pero la app no espera a que avise para dejar de enseñarlo abierto.
+        _freeClock = DispatcherQueue.CreateTimer();
+        _freeClock.Interval = TimeSpan.FromSeconds(5);
+        _freeClock.Tick += (_, _) => { if (_freeShown != _engine.FreeNow) ShowFree(); };
+        _freeClock.Start();
+        ShowFree();
         engine.ProfilesChanged += ShowProfile;
         engine.Projects.CollectionChanged += (_, _) => ShowProjects();
         engine.McpChanged += ShowMcp;
@@ -74,14 +89,94 @@ public sealed partial class PermissionsView : UserControl
         ShowAvailability();
     }
 
-    /// <summary>El riesgo no se dice solo al encenderlo: queda a la vista mientras dure.</summary>
+    /// <summary>
+    /// Cómo está el PC para Muse, de un vistazo: siempre a la vista, con lo que valen los permisos ahora mismo
+    /// (un rato «sin preguntar» incluido) y qué tocar para dejarle menos.
+    /// </summary>
     private void ShowRisk()
     {
-        var risk = PermissionProfiles.Risk(_engine.Permissions);
-        RiskBar.Title = risk?.Title ?? "";
-        RiskBar.Message = risk?.Message ?? "";
-        RiskBar.IsOpen = risk is not null;
+        if (_engine.Permissions.Count == 0)
+        {
+            RiskBar.IsOpen = false;     // el motor aún no ha dicho los permisos: no se inventa un resumen
+            return;
+        }
+        var free = _engine.FreeNow;
+        var posture = PermissionProfiles.PostureOf(
+            free ? FreeWhile.Effective(_engine.Permissions, _engine.FreeKinds) : _engine.Permissions,
+            free ? _engine.FreeUntil : null);
+        RiskBar.Title = posture.Title;
+        RiskBar.Message = posture.Message;
+        RiskBar.Severity = posture.Level switch
+        {
+            "open" => InfoBarSeverity.Warning,
+            "asks" => InfoBarSeverity.Success,
+            _ => InfoBarSeverity.Informational,
+        };
+        RiskBar.IsOpen = true;
     }
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _freeClock;
+    private bool _freeShown;
+
+    /// <summary>La tarjeta del rato «sin preguntar»: abierto, hasta cuándo y cómo cerrarlo; cerrado, qué abriría.</summary>
+    private void ShowFree()
+    {
+        var free = _freeShown = _engine.FreeNow;
+        var opens = FreeWhile.WouldOpen(_engine.Permissions);
+        FreeBox.Visibility = free ? Visibility.Collapsed : Visibility.Visible;
+        FreeButton.Content = free ? Loc.T("Volver a preguntar ya") : Loc.T("Empezar");
+        FreeButton.IsEnabled = _engine.CanChangePermissions && (free || (opens.Count > 0 && !_engine.Paused));
+        FreeBox.IsEnabled = FreeButton.IsEnabled;
+        FreeCard.Description = free
+            ? Loc.T("Abierto hasta las {0}: {1}. Después vuelve a preguntarse solo.", FreeWhile.Hour(_engine.FreeUntil!.Value),
+                    _engine.FreeKinds.Count > 0 ? string.Join(", ", _engine.FreeKinds.Select(FreeWhile.KindName)) : Loc.T("nada"))
+            : _engine.Paused ? Loc.T("Con Muse en pausa no se puede abrir.")
+            : opens.Count == 0 ? Loc.T("No tienes nada en «preguntar»: no hay nada que abrir.")
+            : Loc.T("Para una tarea: lo que tienes en «preguntar» deja de preguntarse el rato que elijas y vuelve solo. Lo apagado sigue apagado.");
+        ShowRisk();
+    }
+
+    private async void OnFree(object sender, RoutedEventArgs e)
+    {
+        if (!_engine.CanChangePermissions) return;
+        if (_engine.FreeNow)
+        {
+            _engine.SetFree(0);
+            return;
+        }
+        if (_freeAsking || (FreeBox.SelectedItem as ComboBoxItem)?.Tag is not int minutes) return;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Dejar de preguntar durante {0}?", FreeWhile.Length(minutes)),
+            Content = new ScrollViewer
+            {
+                Content = new TextBlock { Text = FreeWhile.Warning(_engine.Permissions, minutes, DateTime.Now), TextWrapping = TextWrapping.Wrap },
+            },
+            PrimaryButtonText = Loc.T("Empezar"),
+            CloseButtonText = Loc.T("Cancelar"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        // Con el aviso ya abierto, otra pulsación (teclado, lector de pantalla) no abre un segundo: WinUI no lo admite.
+        _freeAsking = true;
+        try
+        {
+            if (await dialog.ShowThemed() == ContentDialogResult.Primary && _engine.CanChangePermissions && !_engine.Paused)
+            {
+                _engine.SetFree(minutes);
+            }
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            Paths.LogAppError(error);       // había otro aviso de la app abierto: no se abre nada
+        }
+        finally
+        {
+            _freeAsking = false;
+        }
+    }
+
+    private bool _freeAsking;
 
     /// <summary>Quien apaga algo aquí tiene que saber en qué carpetas sigue valiendo otra cosa.</summary>
     private void ShowProjects()
@@ -429,7 +524,7 @@ public sealed partial class PermissionsView : UserControl
     {
         var general = sessions ? Visibility.Collapsed : Visibility.Visible;
         Heading.Text = sessions ? Loc.T("Terminales") : Loc.T("Permisos");
-        Intro.Visibility = ProfileCard.Visibility = PauseCard.Visibility = Sections.Visibility = general;
+        Intro.Visibility = ProfileCard.Visibility = FreeCard.Visibility = PauseCard.Visibility = Sections.Visibility = general;
         ProfileSavedBar.Visibility = RiskBar.Visibility = ProjectsBar.Visibility = general;
         if (sessions || Sections.SelectedItem == SessionsTab)
             Sections.SelectedItem = sessions ? SessionsTab : ActionsTab;

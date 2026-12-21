@@ -42,7 +42,7 @@ from pathlib import Path
 
 from musegadget import __version__, config, fileops
 from musewin import screen_actions
-from musewin import clipboard, container, isolation, pc_controls, picture_files, secret_env, step_routines, window_arrange
+from musewin import clipboard, container, doc_files, isolation, pc_controls, picture_files, secret_env, step_routines, window_arrange
 from musewin import desktop_input, elevated, file_backup, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
@@ -385,6 +385,7 @@ COMMAND_SPECS = {
     },
     pointing.COMMAND: pointing.SPEC,
     picture_files.COMMAND: picture_files.SPEC,
+    doc_files.COMMAND: doc_files.SPEC,
     **clipboard.SPECS,
     **pc_controls.SPECS,
     **window_arrange.SPECS,
@@ -578,6 +579,12 @@ class WindowsExecutor(base.Executor):
             except Exception as exc:
                 log.exception("file.view failed")
                 return error(f"{type(exc).__name__}: {exc}")
+        if command == doc_files.COMMAND:
+            try:
+                return self.file_doc(params)
+            except Exception as exc:
+                log.exception("file.doc failed")
+                return error(f"{type(exc).__name__}: {exc}")
         if command in text_files.OPERATIONS:
             # Antes de cambiar un archivo se guarda cómo estaba; si el cambio no se hace, la copia sobra.
             kept = None
@@ -682,6 +689,8 @@ class WindowsExecutor(base.Executor):
                 return str(exc)
         if command == picture_files.COMMAND:
             return picture_files.objection(params)
+        if command == doc_files.COMMAND:
+            return doc_files.objection(params)
         if command in text_files.OPERATIONS:
             return text_files.objection(command, params)
         if command == file_backup.RESTORE and self.backups is not None:
@@ -826,6 +835,24 @@ class WindowsExecutor(base.Executor):
                      if sent else
                      "The picture is on its way: it arrives as an image message from this device once this command ends."),
         })
+
+    def file_doc(self, params: dict) -> dict:
+        """El texto de un documento (Word, Excel, PowerPoint o PDF), por partes."""
+        problem = doc_files.objection(params)
+        if problem:
+            return error(problem)
+        try:
+            data = doc_files.read(params["path"])
+            found = doc_files.extract(data, doc_files.part_of(params), doc_files.row_of(params), self._draw_child)
+        except doc_files.Problem as exc:
+            return error(str(exc))
+        if self.still_accepted is not None and not self.still_accepted(doc_files.COMMAND, params):
+            log.info("file.doc: the file changed while it was read; nothing returned")
+            return error(doc_files.CHANGED)
+        # Del documento, al registro solo va de qué tipo es y cuánto: ni la ruta ni una letra de lo que dice.
+        log.info("file.doc: %s, part %s of %s, %d characters", found.get("kind"), found.get("part"), found.get("parts"),
+                 len(found.get("text") or ""))
+        return ok(found)
 
     def file_view(self, params: dict) -> dict:
         """Una imagen del disco, o una página de un PDF, enviada a Muse como mensaje con imagen."""

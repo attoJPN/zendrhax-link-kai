@@ -41,7 +41,7 @@ REFUSAL = ("that is inside a folder the owner closed to Muse (a personal folder,
            "excluded). Muse may not reach it in any way: files, searches, commands or MCP. Do not try another way: "
            "tell the owner, who can do it themselves or open that folder to you in the app (Permissions > Excluded)")
 
-READS = ("file.read", "file.text", "file.view", "file.glob", "file.grep")
+READS = ("file.read", "file.text", "file.view", "file.doc", "file.glob", "file.grep")
 WRITES = ("file.write", "file.edit", "file.create", "file.restore", "file.backups")
 COMMANDS = ("system.run", "system.admin")
 
