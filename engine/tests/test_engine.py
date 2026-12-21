@@ -522,6 +522,22 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual([e["decision"] for e in entries], ["deny", "timeout", "deny", "off"])
         self.assertEqual(entries[0]["summary"], "whoami")
 
+    def test_a_question_that_times_out_tells_muse_the_owner_can_answer_from_the_chat(self) -> None:
+        """Quien no está en el PC no sabe que puede contestar desde el móvil: Muse se lo cuenta, y solo
+        cuando ese interruptor está apagado y la pregunta caducó (no cuando el dueño dijo que no)."""
+        log = Path(tempfile.mkdtemp()) / "activity.jsonl"
+        switch = "Answer permission requests from the chat"
+        for decision, on, linked, told in (
+                (Decision.TIMEOUT, False, True, True), (Decision.TIMEOUT, True, True, False),
+                (Decision.TIMEOUT, False, False, False), (Decision.DENY, False, True, False)):
+            service, executor = self.service(Asker(decision), log)
+            service.chat_approvals = ChatApprovals(object(), lambda on=on: on, "pc-1") if linked else None
+            result = service.run_command("system.run", {"command": "whoami"})
+            self.assertFalse(result["ok"])
+            self.assertEqual(switch in result["error"], told, (decision, on, linked))
+            self.assertEqual("only they can turn it on" in result["error"], told)
+            self.assertEqual(executor.ran, [])
+
     def test_an_approved_command_runs_and_is_logged(self) -> None:
         log = Path(tempfile.mkdtemp()) / "activity.jsonl"
         service, executor = self.service(Asker(), log)

@@ -65,6 +65,13 @@ PAIRING_BUSY_S = 5.0        # si la vinculación no se deja leer, cada cuánto s
 TAMPER_CHECK_S = 3.0        # cada cuánto se mira si los ajustes siguen como la app los guardó
 TAMPER_QUIET_S = 600.0      # de un mismo archivo no se avisa más a menudo
 
+# Una pregunta que caducó en el PC con las aprobaciones por chat apagadas: el dueño quizá no estaba
+# delante y no sabe que puede contestar desde el móvil. Muse se lo cuenta; encenderlo es cosa del dueño.
+_ANSWER_IN_CHAT = (" If they were away from the PC, tell them they can answer these requests from the chat, from "
+                   "their phone too: in the app on the PC, Permissions (Permisos), the switch «Answer permission "
+                   "requests from the chat» («Responder a los permisos desde el chat»). It is off now and only "
+                   "they can turn it on, at the PC.")
+
 _REFUSALS = {
     Decision.DENY: "the owner declined this command on the PC; do not retry it, ask them first",
     Decision.DENY_CHAT: "the owner answered no to this command from the chat; do not retry it, ask them first",
@@ -465,7 +472,7 @@ class WindowsService(Service):
                         decision, result = Decision.PAUSED, error(pause.REFUSAL)
                     elif not decision.allowed:
                         log.info("%s not run: %s", name, decision.value)
-                        result = error(_REFUSALS[decision] + self._would_press(name))
+                        result = error(_REFUSALS[decision] + self._would_press(name) + self._answer_in_chat(decision))
                     elif shut := self._shut(name, params, outputs):
                         decision, result = Decision.PROTECTED, error(shut)
                     else:
@@ -496,8 +503,8 @@ class WindowsService(Service):
                     self._remind(name, params, result)
             else:
                 log.info("%s not run: %s", name, decision.value)
-                result = error(_REFUSALS[decision] + self._would_press(name) + (_ADMIN_IN_CHAT if (
-                    name == "system.admin" and decision is Decision.ASKED_CHAT) else "")
+                result = error(_REFUSALS[decision] + self._would_press(name) + self._answer_in_chat(decision) + (
+                    _ADMIN_IN_CHAT if (name == "system.admin" and decision is Decision.ASKED_CHAT) else "")
                     + (_writing_in_chat(name, params, self._reads_freely(params)) if decision is Decision.ASKED_CHAT else ""))
         except Exception as exc:
             log.exception("%s failed", name)
@@ -506,6 +513,11 @@ class WindowsService(Service):
             self.activity.record(name, params, decision, result,
                                  int((time.monotonic() - started) * 1000))
         return result
+
+    def _answer_in_chat(self, decision: Decision) -> str:
+        """Si la pregunta caducó y el dueño no tiene encendido contestar desde el chat, que exista ese interruptor."""
+        chat = self.chat_approvals
+        return _ANSWER_IN_CHAT if decision is Decision.TIMEOUT and chat is not None and not chat.is_on() else ""
 
     def _would_press(self, name: str) -> str:
         """Si se preguntó por un botón que borra, envía o compra, cuál: Muse se lo cuenta al dueño."""
@@ -563,7 +575,7 @@ class WindowsService(Service):
                 local_paths.grant(host)
                 continue
             log.info("%s not run: it leads to another computer: %s", name, decision.value)
-            return decision, error(_REFUSALS[decision] + (_NETWORK_IN_CHAT.format(host=host)
+            return decision, error(_REFUSALS[decision] + self._answer_in_chat(decision) + (_NETWORK_IN_CHAT.format(host=host)
                                                           if decision is Decision.ASKED_CHAT else ""))
         return None
 

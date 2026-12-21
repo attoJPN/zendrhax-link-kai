@@ -642,7 +642,9 @@ def _overview(state: State) -> str:
     else:
         lines.append(
             "When something needs approval, the owner answers in a window on the PC: they must be at "
-            "the PC. Approving from the chat is turned off in the app.")
+            "the PC. Approving from the chat is turned off in the app. If they work away from the PC, tell "
+            "them it exists: Permissions (Permisos), «Answer permission requests from the chat». Only they "
+            "can turn it on.")
     watched = [label for name, label in _SENSES if state.modes.get("sense." + name) == modes.ALLOW]
     if watched:
         lines.append(

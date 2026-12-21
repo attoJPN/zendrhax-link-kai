@@ -387,7 +387,10 @@ chat. Pausing Muse revokes the grant.
   set to without asking: just looking at it makes Windows sign in there with
   your account. The computers where your projects are already count as allowed.
 - When Muse has to ask, a window shows what it wants to do and why, in plain
-  words. You can also answer from the chat when you are away from the PC.
+  words. You can also answer from the chat, from your phone, when you are away
+  from the PC: turn on **Permissions → "Answer permission requests from the
+  chat"** (off by default). If a question times out on the PC with that switch
+  off, the app tells Muse it exists, so Muse can point you to it.
 - Activity keeps what was done, when and with what result, with search and
   filters.
 - Out of the box, running commands, reading or changing files, seeing the

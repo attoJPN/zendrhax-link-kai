@@ -124,6 +124,7 @@ public static class Loc
                 picker.PlaceholderText = T(picker.PlaceholderText);
                 break;
             case ComboBox combo:
+                combo.PlaceholderText = T(combo.PlaceholderText);
                 foreach (var item in combo.Items)
                 {
                     Apply(item);

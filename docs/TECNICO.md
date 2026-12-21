@@ -2200,6 +2200,12 @@ PC. Con el interruptor "Responder a los permisos desde el chat" (Permisos;
 viene apagado), el permiso se lo pide Muse en el chat, con sus palabras, y
 el «sí» o «no» del dueño vale como el botón.
 
+Con el interruptor apagado, si una pregunta caduca en la ventana del PC, la
+negativa que recibe Muse añade que ese interruptor existe y dónde está, para
+que se lo cuente al dueño (`_ANSWER_IN_CHAT` en `service_win.py`). Solo en ese
+caso: no cuando el dueño dijo que no ni cuando ya lo tiene encendido. Muse
+sigue sin poder encenderlo.
+
 1. Con el interruptor encendido no sale la ventana de permiso, esté el dueño
    donde esté: el chat también está en la app del PC. Esperar primero a la
    ventana se probó y hacía lenta cada pregunta.

@@ -208,6 +208,10 @@ class ChatApprovals:
         self.recent: Callable[[], list] | None = None
         self._at_app: float | None = None       # cuándo escribió el dueño en el chat rápido de la app
 
+    def is_on(self) -> bool:
+        """Si el dueño tiene encendido responder a los permisos desde el chat."""
+        return bool(self._enabled())
+
     def owner_at_app(self) -> None:
         """El dueño acaba de escribir en el chat rápido: lo que esperaba su «sí» en el chat se preguntará en la ventana."""
         with self._lock:
