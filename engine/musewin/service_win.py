@@ -39,7 +39,7 @@ from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, elevated, notices, own_files, pair_assistant, pause, profiles, senses
-from musewin import chat_extras, muse_picture, pointing, press_brake, quick_chat, project_access, screen_use, secret_store, sessions, step_routines, text_files, voice_talk, watches, window_watch
+from musewin import chat_extras, chat_shapes, muse_picture, pointing, press_brake, quick_chat, project_access, screen_use, secret_store, sessions, step_routines, text_files, voice_talk, watches, window_watch
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -231,6 +231,9 @@ class WindowsService(Service):
     live: object | None = None
     # Las preguntas de permiso que también se hacen en el chat (``chat_approval``), si la app está.
     chat_approvals: ChatApprovals | None = None
+    # Los chats laterales de los que se ha sabido algo, y si se está escuchando uno (``chat_shapes``): solo su forma.
+    side_chats: chat_shapes.SideChats = field(default_factory=chat_shapes.SideChats, repr=False)
+    _peeking: object | None = field(default=None, repr=False)
     # Si ya se le dijo a Muse, en este arranque, que sin preguntas el único filtro es él.
     reminded: bool = False
     # Lo que la app cuenta de su versión, para ``device.help`` y el aviso de versión nueva.
@@ -503,6 +506,8 @@ class WindowsService(Service):
                     self._remind(name, params, result)
             else:
                 log.info("%s not run: %s", name, decision.value)
+                if decision is Decision.ASKED_CHAT:
+                    self._peek_side()
                 result = error(_REFUSALS[decision] + self._would_press(name) + self._answer_in_chat(decision) + (
                     _ADMIN_IN_CHAT if (name == "system.admin" and decision is Decision.ASKED_CHAT) else "")
                     + (_writing_in_chat(name, params, self._reads_freely(params)) if decision is Decision.ASKED_CHAT else ""))
@@ -513,6 +518,22 @@ class WindowsService(Service):
             self.activity.record(name, params, decision, result,
                                  int((time.monotonic() - started) * 1000))
         return result
+
+    def _peek_side(self) -> None:
+        """Una petición espera la respuesta del dueño. Si se sabe de un chat lateral, se escucha un rato para apuntar
+        la forma de sus mensajes (``chat_shapes.peek``): hoy solo se lee el chat principal. De uno en uno. Nunca lanza."""
+        try:
+            loop, session, known = getattr(self, "_loop", None), self.live, self.side_chats.latest()
+            running = self._peeking
+            if loop is None or session is None or (running is not None and not running.done()):
+                return
+            if known is None:
+                log.info("side chats: none known; nothing to listen to")
+                return
+            self._peeking = asyncio.run_coroutine_threadsafe(
+                chat_shapes.peek(session, known[0], known[1], self.identity.node_id), loop)
+        except Exception as exc:
+            log.info("side chats: could not start listening: %s", type(exc).__name__)
 
     def _answer_in_chat(self, decision: Decision) -> str:
         """Si la pregunta caducó y el dueño no tiene encendido contestar desde el chat, que exista ese interruptor."""
@@ -848,6 +869,9 @@ class WindowsService(Service):
                         payload = event.get("payload")
                         fields = sorted(str(key)[:30] for key in payload)[:24] if isinstance(payload, dict) else []
                         log.info("chat messages: first %r event, fields %s", name, fields)
+                    aside = self.side_chats.take(event)
+                    if aside is not None:
+                        log.info("chat messages: %s", aside)
                     if self.chat_approvals is not None:
                         self.chat_approvals.take(event)
                     if self.writing is not None:
