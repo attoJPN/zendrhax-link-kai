@@ -89,8 +89,10 @@ _REFUSALS = {
                          "with the rest of the task in that same turn, without waiting for them to tell you to "
                          "continue, until it is done or something else needs their permission; then ask for that "
                          "one the same way. After a no, do not retry.",
-    Decision.BUSY_CHAT: "not run, and not held for an answer: another request of yours is already waiting for the "
-                        "owner's yes or no in the chat, and the PC takes one at a time: one answer, one command. "
+    Decision.BUSY_CHAT: "not run, and not held for an answer: another request of yours, maybe from another chat, is "
+                        "already waiting for the owner's yes or no, and the PC takes one at a time: one answer, one "
+                        "command. If you did not ask it in this chat, tell the owner a question is waiting for them "
+                        "in another chat. "
                         "Wait for the owner's next message. Then send this command again; if it needs permission, "
                         "ask for it on its own, after the other one is settled. Never ask for two things in one "
                         "question: a yes covers only one.",
@@ -212,6 +214,8 @@ _IN_SIDE_CHAT = (" If you are in a side chat (any chat other than the owner's ma
                  "question with this reference, exactly as written: {reference}. In a side chat the PC finds your "
                  "question only by that reference, and takes the owner's next message there as the answer. If you "
                  "are not sure which chat you are in, include it.")
+_ASKED_ELSEWHERE = (" The owner was already asked for this exact command in a side chat, and only their answer there "
+                    "counts. If that is not this chat, do not ask again here: tell them to answer there.")
 _NETWORK_IN_CHAT = ("\n\nWhat needs the yes now is only connecting to another computer, \"{host}\": nothing was "
                     "opened there yet. Tell the owner its name, and that Windows signs in with their account and sends "
                     "it a fingerprint of their password just by connecting, so they should say yes only if they know "
@@ -556,7 +560,7 @@ class WindowsService(Service):
         if not reference:
             return ""
         self._watch_sides()
-        return _IN_SIDE_CHAT.format(reference=reference)
+        return _IN_SIDE_CHAT.format(reference=reference) + (_ASKED_ELSEWHERE if chat.tied() else "")
 
     def _to_its_chat(self, name: str, params: dict, decision: Decision) -> dict:
         """Una foto que el dueño permitió en un chat lateral va a ese chat, aunque Muse no diga en cuál está."""

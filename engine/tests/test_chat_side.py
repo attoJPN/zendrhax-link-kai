@@ -212,11 +212,76 @@ class SideChatTest(unittest.TestCase):
 
     def test_the_yes_is_for_what_was_asked_and_nothing_else(self) -> None:
         self.feed(said("¿Me dejas? " + self.hold()))
-        self.assertIs(self.chat.ask(self.other), Decision.BUSY_CHAT)        # ya preguntó aquello: esto, después
-        self.assertEqual(self.chat.reference(), "")
+        self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)       # cabe: aquello ya tiene su chat
         self.feed([owner("sí", 3000)])
         self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)       # el sí no era para esto
         self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
+
+    def test_a_question_in_a_side_chat_does_not_block_the_main_one(self) -> None:
+        # Visto con un Muse de verdad el 2026-12-22: la pregunta de un chat lateral tapaba el volumen en el principal.
+        for main_first in (True, False):
+            with self.subTest(main_first=main_first):
+                self.setUp()
+                self.feed(said("¿Me dejas? " + self.hold(self.other)))
+                self.assertFalse(self.chat.tied())
+                self.hold(self.request)
+                self.chat.take(self.main_said(1_000_500, "¿Me dejas mirar el volumen?"))
+                answers = [lambda: self.chat.take(owner("sí", 1_000_900, chat="")),
+                           lambda: self.feed([owner("no", 1_000_950)])]
+                for answer in answers if main_first else reversed(answers):
+                    answer()
+                self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
+                self.assertEqual(self.chat.answered_in(), "")
+                self.assertIs(self.chat.ask(self.other), Decision.DENY_CHAT)
+                self.assertEqual(self.chat.answered_in(), SIDE)
+
+    def test_two_side_chats_each_answer_their_own(self) -> None:
+        self.feed(said("¿Me dejas? " + self.hold(self.other)))
+        self.feed(said("¿Y el volumen? " + self.hold(self.request), chat=OTHER, message="m2"), chat=OTHER)
+        self.feed([owner("sí", 3000, chat=OTHER)], chat=OTHER)
+        self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)
+        self.assertTrue(self.chat.tied())                                   # se le dice a Muse que solo vale allí
+        self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
+        self.feed([owner("sí", 3100)])
+        self.assertIs(self.chat.ask(self.other), Decision.ALLOW_CHAT)
+
+    def test_without_a_side_chat_of_its_own_a_second_one_still_waits_its_turn(self) -> None:
+        self.feed(said("¿Me dejas? " + self.hold(self.other)))
+        self.hold(self.request)                                             # esta aún no se sabe dónde se pregunta
+        third = Request("file.text", "Muse quiere leer:", "x")
+        self.assertIs(self.chat.ask(third), Decision.BUSY_CHAT)
+
+    def test_two_questions_in_one_side_chat_the_yes_is_for_the_last_one(self) -> None:
+        self.feed(said("¿Me dejas? " + self.hold(self.other)))
+        self.feed(said("Mejor el volumen: " + self.hold(self.request), message="m2", started=2500))
+        self.feed([owner("sí", 3000)])
+        self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
+        self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)       # la primera se olvidó: otra pregunta
+        self.assertFalse(self.chat.tied())
+
+    def test_two_questions_in_one_message_are_answered_by_no_yes(self) -> None:
+        first, second = self.hold(self.other), ""
+        self.feed(said("¿Me dejas? " + first))
+        second = self.hold(self.request)
+        self.feed(said(f"¿Las dos? {first} {second}", message="m2", started=2500))
+        self.feed([owner("sí", 3000)])
+        self.assertFalse(self.chat.waiting())
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+
+    def test_a_second_question_without_its_reference_does_not_approve_the_first(self) -> None:
+        for gone in (False, True):              # también si la segunda ya no espera cuando llega el «sí»
+            with self.subTest(gone=gone):
+                self.setUp()
+                self.feed(said("¿Me dejas? " + self.hold(self.other)))
+                self.hold(self.request)
+                self.feed(said("¿Y el volumen?", message="m2", started=2500))
+                if gone:
+                    self.chat.take(self.main_said(1_000_500))
+                    self.chat.take(owner("otra cosa", 1_000_600, chat=""))
+                self.feed([owner("sí", 1_000_900)])
+                # Olvidada: hay que preguntarla de nuevo, y mientras la segunda siga esperando, ni eso.
+                self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT if gone else Decision.BUSY_CHAT)
+                self.assertFalse(self.chat.tied())
 
     def test_the_first_chat_where_the_reference_shows_is_the_one(self) -> None:
         reference = self.hold()

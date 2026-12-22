@@ -291,7 +291,10 @@ ventana, por una parte de su título) y el motor se la manda.
   próxima vez. Si el dueño dio el «sí» en un chat lateral y Muse no puso
   `session_id`, el motor ya sabe cuál es y la manda allí
   (`WindowsService._to_its_chat`). Con «Ver la pantalla» en «Permitir»
-  depende de que Muse lo ponga. Sin probar con un Muse de verdad.
+  depende de que Muse lo ponga. Visto una vez con un Muse de verdad
+  (2026-12-22, 0.1.141): una captura permitida en un chat lateral llegó a ese
+  chat. Sin probar así: la foto que no necesita permiso, `file.view` y la foto
+  automática de `screen.input`.
 - Con esto Muse solo mira; para actuar está `screen.input`.
 - Cada foto aparece en el chat del dueño y no hay forma de ocultarla: el
   protocolo solo acepta imágenes como mensajes. Por eso lo normal es que Muse
@@ -2408,7 +2411,9 @@ sigue sin poder encenderlo.
    que siga con la tarea en ese mismo turno. Antes no se decía, y un usuario
    avisó de que Muse se paraba tras cada permiso (incidencia n.º 2,
    2026-12-22). Es una instrucción al modelo, no una garantía, y no está
-   comprobado que esa fuera la causa.
+   comprobado que esa fuera la causa. Visto una vez con un Muse de verdad
+   (2026-12-22, 0.1.141, en un chat lateral): tras el «sí» a un comando pidió
+   el siguiente a los 3 s, sin que el dueño le dijera nada.
 
 - **Quién responde.** Cada `message.user` del chat trae de qué aparato salió
   (`chat_context.device_id`) y, si se escribió en la app de Muse,
@@ -2473,13 +2478,28 @@ sigue sin poder encenderlo.
     vez con un Muse de verdad (2026-12-21, en el PC del autor): la orden quedó
     en espera, Muse escribió la referencia a los 2 s, el dueño contestó a los
     13 s y la orden se ejecutó; el motor escuchó 23 eventos y dejó de escuchar
-    al momento. Sin probar con un Muse de verdad: un «no», dos chats laterales
+    al momento. El 2026-12-22 (0.1.141), un «sí» en el principal con una orden
+    esperando en un chat lateral no la aprobó. Ese día, con la 0.1.142, el
+    volumen se permitió desde el principal mientras una orden esperaba en un
+    chat lateral, y la orden siguió esperando. Sin probar con un Muse de
+    verdad: contestar después la del chat lateral, un «no», dos chats laterales
     a la vez y la app del móvil.
 - **Cuándo.** Tiene que ser el primer mensaje del dueño después de que Muse
   hablara tras la negativa, según la hora del servidor. Si el dueño escribe
   otra cosa, lo pendiente se olvida y Muse tiene que volver a pedirlo.
-- **Una respuesta, una petición.** Solo puede esperar una a la vez. Mientras
-  Muse tiene una pregunta hecha al dueño, cualquier otra cosa que necesite
+- **Una respuesta, una petición.** Una pregunta que ya está atada a un chat
+  lateral (el PC vio allí su referencia) no tapa a las demás: solo se contesta
+  allí. Hasta la 0.1.141 las tapaba, y una pregunta sin contestar en un chat
+  lateral dejaba sin permisos al principal (visto el 2026-12-22). Al haber más
+  de una, a las que coincidieron (`crowded`) se les exige más: en un chat
+  lateral, el «sí» solo cuenta si el último mensaje de Muse allí trae su
+  referencia; si no, se olvida la que esperaba en ese chat. Dos en el mismo
+  mensaje no las aprueba ningún «sí». Si Muse repite desde otro chat algo que
+  ya está atado, se le dice que solo vale allí (`tied`).
+  Con las demás solo puede esperar una a la vez, porque el PC no sabe desde qué
+  chat llega una orden: un «sí» en el principal podría ser para la otra. Así
+  que mientras
+  Muse tiene una pregunta hecha en el principal, cualquier otra cosa que necesite
   permiso se rechaza sin guardarla (`busy_chat`) y tendrá que pedirla después,
   con su propia pregunta. Lo mismo durante 60 s si aún no consta que haya
   preguntado: su pregunta puede estar llegando. Hasta la 0.1.47, un «sí» valía para todo lo que

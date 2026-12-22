@@ -44,9 +44,11 @@ En el chat rápido de la app el dueño escribe desde este PC, y eso nunca cuenta
 respuesta. Mientras lo usa (``owner_at_app``) está delante de la app: los permisos salen en
 la ventana de siempre, con el comando exacto, hasta que escriba desde otro sitio.
 
-Una respuesta, una petición. Solo puede esperar una a la vez: mientras Muse
-tiene una pregunta hecha al dueño, cualquier otra cosa que pida se rechaza sin
-guardarla (``BUSY_CHAT``) y tendrá que pedirla después, con su propia pregunta.
+Una respuesta, una petición. Mientras no se sabe en qué chat preguntó Muse por algo (o fue en el principal),
+cualquier otra cosa que pida se rechaza sin guardarla (``BUSY_CHAT``) y tendrá que pedirla después, con su propia
+pregunta. En cuanto la referencia la ata a un chat lateral ya no tapa a las demás: solo se contesta allí. Si llegó a
+esperar junto a otra (``crowded``), un «sí» en ese chat lateral solo cuenta si lo último que Muse dijo allí es esa
+pregunta, con su referencia; si no, pudo responder a la otra, y lo que esperaba en ese chat se olvida.
 Y vale para lo que se pidió, entero: la huella incluye todos los parámetros
 (``approvals.exact_of``), también el contenido de un archivo que en el permiso
 se ve recortado. Lo pendiente y los «sí» sin usar se olvidan en cuanto el dueño
@@ -237,6 +239,8 @@ class _Question:
         self.side = ""                          # el chat lateral donde la escribió; vacío: en ninguno
         self.side_ms: int | None = None         # cuándo empezó ese mensaje de Muse, si se supo
         self.in_main = False                    # la contestó un mensaje del chat principal
+        self.side_message = ""                  # el mensaje de Muse que trae la referencia, el último
+        self.crowded = False                    # ha esperado a la vez que otra: «sí» a cuál hay que saberlo seguro
 
 
 class _Side:
@@ -245,6 +249,7 @@ class _Side:
     def __init__(self) -> None:
         self.texts: collections.OrderedDict[str, str] = collections.OrderedDict()
         self.started: collections.OrderedDict[str, int] = collections.OrderedDict()
+        self.last = ""                          # el último mensaje de Muse con texto
 
 
 class ChatApprovals:
@@ -396,6 +401,17 @@ class ChatApprovals:
         """El chat lateral donde el dueño contestó lo que ``ask`` acaba de devolver en este hilo; vacío si no fue en uno."""
         return getattr(self._told, "side", "")
 
+    def tied(self) -> bool:
+        """Si lo que ``ask`` acaba de dejar esperando en este hilo ya se preguntó en un chat lateral: solo vale allí."""
+        return bool(getattr(self._told, "tied", False))
+
+    def _crowd(self) -> None:
+        """Con más de una esperando, cada «sí» tiene que decir a cuál responde. Con el cerrojo."""
+        waiting = [question for question in self._questions.values() if question.decision is None]
+        if len(waiting) > 1:
+            for question in waiting:
+                question.crowded = True
+
     def take_side(self, chat: str, event: object) -> None:
         """Un evento de un chat lateral que el servicio escucha mientras algo espera. Nunca lanza.
 
@@ -439,17 +455,22 @@ class ChatApprovals:
             if isinstance(piece, str) and piece:
                 side.texts[message_id] = (side.texts.get(message_id, "") + piece)[-SIDE_TEXT_CHARS:]
                 side.texts.move_to_end(message_id)
+                side.last = message_id
             for kept in (side.texts, side.started):
                 while len(kept) > SIDE_MESSAGES:
                     kept.popitem(last=False)
             text = side.texts.get(message_id, "")
             for question in waiting:
-                if not question.side and mentions(text, question.reference):
+                if question.side not in ("", chat) or not mentions(text, question.reference):
+                    continue
+                question.side_message = message_id
+                if not question.side:
                     question.side, question.side_ms = chat, side.started.get(message_id)
                     if question.in_main:
                         question.decision, question.in_main = None, False
                         log.info("chat approval: the answer for %s came from the main chat; not counted", question.command)
                     found.append(question)
+            self._crowd()
             if name == "delta.message_done":
                 side.texts.pop(message_id, None)
         for question in found:
@@ -467,11 +488,21 @@ class ChatApprovals:
                      and (question.side_ms is None or message.at_ms > question.side_ms)]
             if not asked:
                 return
-            decision, typed, answered = self._settle(asked, message)
-        self._tell(decision, typed, len(asked), answered, "a side chat")
+            count = len(asked)
+            if any(question.crowded for _, question in asked):
+                side = self._sides.get(chat)
+                last = side.last if side is not None else ""
+                named = [(key, question) for key, question in asked if last and question.side_message == last]
+                for key, question in asked:
+                    if (key, question) not in named:    # Muse habló de otra cosa después: el «sí» no es para esta
+                        del self._questions[key]
+                asked = named
+            decision, typed, answered = self._settle(asked, message) if asked else (None, False, [])
+        self._tell(decision, typed, count, answered, "a side chat")
 
     def ask(self, request: Request) -> Decision:
         self._told.reference = self._told.side = ""
+        self._told.tied = False
         key = key_of(request)
         if request.local or not self._still_allowed() or (request.command in ADMIN and not self._admin()):
             with self._lock:
@@ -479,15 +510,16 @@ class ChatApprovals:
             return self._link.ask(request)
         with self._lock:
             self._forget_old()
-            # La que espera: esta misma si Muse la repite, u otra que tapa el paso a esta.
-            waiting = next((question for question in self._questions.values() if question.decision is None), None)
+            # La que espera: esta misma si Muse la repite, u otra que tapa el paso a esta (sin chat lateral conocido).
+            waiting = self._questions.get(key) or next(
+                (question for question in self._questions.values() if question.decision is None and not question.side), None)
         if waiting is not None:
             self._catch_up(waiting)
         with self._lock:
             question = self._questions.get(key)
             if question is not None:
                 if question.decision is None:
-                    self._told.reference = question.reference
+                    self._told.reference, self._told.tied = question.reference, bool(question.side)
                     return Decision.ASKED_CHAT          # sigue esperando al dueño
                 del self._questions[key]                # la respuesta vale una vez
                 self._told.side = question.side
@@ -501,9 +533,9 @@ class ChatApprovals:
     def _hold(self, key: str, request: Request) -> Decision:
         with self._lock:
             for other, question in list(self._questions.items()):
-                if question.decision is not None:
-                    continue
-                if question.asked_ms is not None or question.side:
+                if question.decision is not None or question.side:
+                    continue                            # contestada, o atada a un chat lateral: solo se contesta allí
+                if question.asked_ms is not None:
                     # Muse ya preguntó aquello al dueño: su respuesta es para aquello y para nada más.
                     log.info("chat approval: %s not held; %s is already waiting for the owner's answer",
                              request.command, question.command)
@@ -518,6 +550,7 @@ class ChatApprovals:
             mark_ms = self._last_ms if self._last_ms is not None else self._wall_ms() - UNSEEN_MS
             self._questions[key] = _Question(request.command, self._now(), mark_ms, request.unseen)
             self._told.reference = self._questions[key].reference
+            self._crowd()
         log.info("chat approval: %s held; Muse has been told to ask the owner in the chat", request.command)
         return Decision.ASKED_CHAT
 

@@ -188,7 +188,9 @@ two more. Both are fixed, each with its test:
    running. Now the step under way finishes and no other runs, even if you
    turn it back on, whether Muse or the PC started it.
 
-Tested with stand-ins, not with a real Muse.
+Both tested with stand-ins. The first was also seen once with a real Muse, on
+the author's PC (2026-12-22, version 0.1.141): a "yes" in the main chat, while
+a command waited in a side chat, did not approve that command.
 
 ### What has not been tested
 
@@ -254,10 +256,19 @@ Tested with stand-ins, not with a real Muse.
 - Answering a permission from a side chat: tested with stand-ins for Muse,
   and seen working once with a real Muse on the author's PC (2026-12-21):
   Muse wrote the reference 2 seconds after the command was held, the owner
-  answered yes in that side chat and the command ran. It depends on Muse
-  writing the reference the PC gives it: if Muse leaves it out, the answer in
-  that side chat is not read. Not tested with a real Muse: a "no", two side
-  chats talking at once, and a side chat on the phone app.
+  answered yes in that side chat and the command ran. Again on 2026-12-22 with
+  version 0.1.141: a screenshot allowed in a side chat arrived in that chat,
+  and after the "yes" to one command Muse asked for the next by itself, 3
+  seconds later. It depends on Muse writing the reference the PC gives it: if
+  Muse leaves it out, the answer in that side chat is not read. Once the PC
+  knows a question belongs to a side chat, another one can wait in a different
+  chat; then a "yes" there only counts if that question is the last thing Muse
+  said in that chat. Seen once with a real Muse on 2026-12-22, with version
+  0.1.142: a command waited in a side chat, the volume was allowed from the
+  main chat, and the command kept waiting. Not tested with a real Muse:
+  answering the side chat's question after that, a picture that needs no
+  permission asked from a side chat, a "no", two side chats talking at once,
+  and a side chat on the phone app.
 - More than one Muse: the list of Muses and their folders were tested with
   test folders. In a copy of the app with a simulated engine, the "add"
   window was opened and cancelled (nothing saved), and the app was started
@@ -459,7 +470,9 @@ encontró otros dos. Están arreglados, cada uno con su prueba:
    marcha. Ahora acaba el paso en curso y no se hace ninguno más, aunque la
    vuelvas a encender, la lanzara Muse o el PC.
 
-Probados con dobles, no con un Muse de verdad.
+Los dos, probados con dobles. El primero se vio además una vez con un Muse de
+verdad, en el PC del autor (2026-12-22, versión 0.1.141): un «sí» en el
+principal, con una orden esperando en un chat lateral, no aprobó esa orden.
 
 ### Lo que no está probado
 
@@ -526,10 +539,18 @@ Probados con dobles, no con un Muse de verdad.
   y visto funcionar una vez con un Muse de verdad en el PC del autor
   (2026-12-21): Muse escribió la referencia 2 segundos después de quedar la
   orden en espera, el dueño contestó que sí en ese chat lateral y la orden se
-  ejecutó. Depende de que Muse escriba la referencia que el PC le da: si no
-  la pone, la respuesta de ese chat lateral no se lee. Sin probar con un Muse
-  de verdad: un «no», dos chats laterales hablando a la vez y un chat lateral
-  desde la app del móvil.
+  ejecutó. Otra vez el 2026-12-22, con la 0.1.141: una captura permitida en un
+  chat lateral llegó a ese chat, y tras el «sí» a un comando Muse pidió el
+  siguiente él solo, a los 3 segundos. Depende de que Muse escriba la
+  referencia que el PC le da: si no la pone, la respuesta de ese chat lateral
+  no se lee. Cuando el PC ya sabe que una pregunta es de un chat lateral, otra
+  puede esperar en un chat distinto; entonces un «sí» allí solo cuenta si esa
+  pregunta es lo último que Muse dijo en ese chat. Visto una vez con un Muse de
+  verdad el 2026-12-22, con la 0.1.142: una orden esperaba en un chat lateral,
+  el volumen se permitió desde el principal y la orden siguió esperando. Sin
+  probar con un Muse de verdad: contestar después la del chat lateral, una foto
+  sin permiso pedida desde un chat lateral, un «no», dos chats laterales
+  hablando a la vez y un chat lateral desde la app del móvil.
 - Más de un Muse: la lista de Muses y sus carpetas se probaron con carpetas
   de prueba. En una copia de la app con un motor simulado se abrió y se
   canceló la ventana de «añadir» (sin guardar nada) y se arrancó la app con

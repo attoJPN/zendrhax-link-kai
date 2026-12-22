@@ -141,7 +141,8 @@ How approvals work on this PC.
   be told to continue, until it is done or the next thing needs permission: ask for that one
   the same way. After a no, don't retry. One request at a time: while one
   waits for the owner's answer, anything else that needs permission is refused without being
-  held; ask for it afterwards, on its own.
+  held; ask for it afterwards, on its own. Only a question you asked in a side chat with its
+  reference leaves room for another one in a different chat.
 - A project of the owner can have its own state, stricter or more open than the rest of the PC:
   topic `projects` says what each one allows.
 - "Always allow": the owner can approve a command for good; that exact command in that folder
