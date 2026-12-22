@@ -36,6 +36,9 @@ negativa, nueva cada vez: el servicio escucha los chats laterales con movimiento
 (``take_side``), y solo en el que Muse escribe esa referencia cuenta la respuesta, que es el siguiente mensaje del
 dueño en ese mismo chat, con las mismas reglas (escrito en la app de Muse, entero «sí» o «no»). Sin la referencia,
 un chat lateral no cuenta para nada. La forma de esos eventos se vio con un Muse de verdad el 2026-12-21.
+Y al revés: en cuanto la referencia aparece en un chat lateral, lo que se diga en el principal ya no la decide ni la
+borra, llegue en directo o del historial. Si el principal la había contestado antes y ese «sí» sigue sin usar, se
+deshace: respondía a otra cosa.
 
 En el chat rápido de la app el dueño escribe desde este PC, y eso nunca cuenta como
 respuesta. Mientras lo usa (``owner_at_app``) está delante de la app: los permisos salen en
@@ -233,6 +236,7 @@ class _Question:
         self.reference = new_reference()        # lo que Muse escribe en su pregunta si está en un chat lateral
         self.side = ""                          # el chat lateral donde la escribió; vacío: en ninguno
         self.side_ms: int | None = None         # cuándo empezó ese mensaje de Muse, si se supo
+        self.in_main = False                    # la contestó un mensaje del chat principal
 
 
 class _Side:
@@ -330,7 +334,9 @@ class ChatApprovals:
                 if isinstance(at_ms, int) and not isinstance(at_ms, bool):
                     self._last_ms = at_ms if self._last_ms is None else max(self._last_ms, at_ms)
                 self._forget_old()
-                waiting = [(key, question) for key, question in self._questions.items() if question.decision is None]
+                # Lo que Muse preguntó en un chat lateral se contesta allí: el principal ni lo decide ni lo borra.
+                waiting = [(key, question) for key, question in self._questions.items()
+                           if question.decision is None and not question.side]
                 if spoke is not None:
                     for _, question in waiting:
                         if spoke > question.mark_ms and (question.asked_ms is None or spoke < question.asked_ms):
@@ -346,6 +352,8 @@ class ChatApprovals:
                 if not asked:
                     return
                 decision, typed, answered = self._settle(asked, message)
+                for question in answered:
+                    question.in_main = True
             self._tell(decision, typed, len(asked), answered, "the chat")
         except Exception:
             log.exception("chat approval: could not read a chat event")
@@ -384,6 +392,10 @@ class ChatApprovals:
         """La referencia de lo que ``ask`` acaba de dejar esperando en este hilo; vacía si no dejó nada."""
         return getattr(self._told, "reference", "")
 
+    def answered_in(self) -> str:
+        """El chat lateral donde el dueño contestó lo que ``ask`` acaba de devolver en este hilo; vacío si no fue en uno."""
+        return getattr(self._told, "side", "")
+
     def take_side(self, chat: str, event: object) -> None:
         """Un evento de un chat lateral que el servicio escucha mientras algo espera. Nunca lanza.
 
@@ -413,7 +425,8 @@ class ChatApprovals:
         found: list[_Question] = []
         with self._lock:
             self._forget_old()
-            waiting = [question for question in self._questions.values() if question.decision is None]
+            # También lo que el chat principal contestó y Muse no ha usado aún: si la pregunta era de aquí, no valía.
+            waiting = [question for question in self._questions.values() if question.decision is None or question.in_main]
             if not waiting:
                 self._sides.clear()             # nada espera: de los chats laterales no se guarda nada
                 return
@@ -433,6 +446,9 @@ class ChatApprovals:
             for question in waiting:
                 if not question.side and mentions(text, question.reference):
                     question.side, question.side_ms = chat, side.started.get(message_id)
+                    if question.in_main:
+                        question.decision, question.in_main = None, False
+                        log.info("chat approval: the answer for %s came from the main chat; not counted", question.command)
                     found.append(question)
             if name == "delta.message_done":
                 side.texts.pop(message_id, None)
@@ -455,7 +471,7 @@ class ChatApprovals:
         self._tell(decision, typed, len(asked), answered, "a side chat")
 
     def ask(self, request: Request) -> Decision:
-        self._told.reference = ""
+        self._told.reference = self._told.side = ""
         key = key_of(request)
         if request.local or not self._still_allowed() or (request.command in ADMIN and not self._admin()):
             with self._lock:
@@ -474,6 +490,7 @@ class ChatApprovals:
                     self._told.reference = question.reference
                     return Decision.ASKED_CHAT          # sigue esperando al dueño
                 del self._questions[key]                # la respuesta vale una vez
+                self._told.side = question.side
                 return question.decision
         if self.recent is None or self._in_front():
             return self._link.ask(request)              # sin conexión no se puede leer el chat

@@ -664,6 +664,10 @@ class Approver:
         mode = self._permissions.mode(name) if self._permissions is not None else modes.default_mode(name)
         return Decision.OFF if mode == modes.DENY else None
 
+    def tightened(self, command: str) -> int:
+        """Cuántas veces el dueño le quitó a Muse algo de ese permiso (``Permissions.tightened``)."""
+        return self._permissions.tightened(command) if self._permissions is not None else 0
+
     def modes(self) -> dict:
         """Lo que el dueño permite ahora, por tipo de acción."""
         return self._permissions.effective() if self._permissions is not None else dict(modes.DEFAULTS)

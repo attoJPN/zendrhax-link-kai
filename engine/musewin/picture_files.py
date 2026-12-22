@@ -42,6 +42,11 @@ _SIDES = ("left", "top", "right", "bottom")
 CHANGED = ("nothing sent: the file changed while it was being drawn, so it is no longer the one the owner accepted. "
            "Call it again to ask them")
 
+# En qué chat aparece una foto: el PC no sabe desde cuál se le pide, solo Muse.
+CHAT = {"type": "string", "description": (
+    "The id of the side chat you are in, so the picture arrives there and only there. Always pass it when you are "
+    "in a side chat: without it the picture goes to the owner's main chat. Omit it only in the main chat.")}
+
 SPEC = {
     "description": (
         "Look at a picture file on the owner's PC, or at one page of a PDF: a photo, a scan, a design, a "
@@ -58,7 +63,7 @@ SPEC = {
             "Only that part, enlarged: left, top, right and bottom as percentages of the page, each 0 to 100. "
             "For example {\"top\": 0, \"bottom\": 30} is the upper third. Sides left out mean the whole side.")},
         "note": {"type": "string", "description": "What you want to look for in the picture. It comes back with it, so you can continue from there."},
-        "session_id": {"type": "string", "description": "The side chat you are in, if any, so the picture arrives there. Omit it for the main chat."},
+        "session_id": CHAT,
     },
 }
 

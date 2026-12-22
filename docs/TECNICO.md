@@ -284,6 +284,14 @@ ventana, por una parte de su título) y el motor se la manda.
   foto es distinta: no hay "no volver a preguntarme" por petición, solo el
   interruptor general.
 - El aviso de Windows (UAC) y la pantalla de bloqueo no salen en la foto.
+- **A qué chat va.** La orden que llega de Muse no dice desde qué chat la
+  pide; solo Muse lo sabe. `session_id` (también en `file.view` y, por la foto
+  automática, en `screen.input`) la manda a ese chat lateral; sin él va al
+  principal. El resultado le dice a Muse a cuál fue, para que lo ponga la
+  próxima vez. Si el dueño dio el «sí» en un chat lateral y Muse no puso
+  `session_id`, el motor ya sabe cuál es y la manda allí
+  (`WindowsService._to_its_chat`). Con «Ver la pantalla» en «Permitir»
+  depende de que Muse lo ponga. Sin probar con un Muse de verdad.
 - Con esto Muse solo mira; para actuar está `screen.input`.
 - Cada foto aparece en el chat del dueño y no hay forma de ocultarla: el
   protocolo solo acepta imágenes como mensajes. Por eso lo normal es que Muse
@@ -1333,6 +1341,13 @@ encendido).
   repetir lo que leyó cada paso, que ya tiene su línea. Una rutina
   dura 240 s como mucho (cada paso recibe el tiempo que queda) y solo corre
   una a la vez.
+- **Apagar `routine.run` corta la que está en marcha**, la lance Muse o el PC.
+  Al empezar se apunta cuántas veces se ha retirado ese permiso
+  (`Permissions.tightened`), y se compara antes de cada paso y tras esperar el
+  «sí» de un paso (`withdrawn`): si cambió, no se hace ninguno más, aunque el
+  dueño las haya vuelto a encender. El paso que ya se estaba ejecutando acaba.
+  Muse recibe `steps_done` y que no siga a mano sin preguntar; en Actividad
+  queda cuántos se hicieron. Hasta la 0.1.140 los pasos restantes corrían.
 - **Proponer** (`routine.save`). El motor comprueba los pasos y manda
   `routine_proposed`; la app (`App.ProposeRoutine`) abre su ventana en
   Rutinas con un cuadro que enseña cada paso con palabras
@@ -2389,6 +2404,11 @@ sigue sin poder encenderlo.
    opciones que se tocan, ofrezca dos, solo "Sí" y "No", para responder con un
    toque. Es una instrucción al modelo, no una garantía.
 4. Muse repite el comando, exactamente el mismo, y pasa una vez, o se niega.
+   Tras un «sí», el rechazo, la ayuda y el propio resultado (`go_on`) le dicen
+   que siga con la tarea en ese mismo turno. Antes no se decía, y un usuario
+   avisó de que Muse se paraba tras cada permiso (incidencia n.º 2,
+   2026-12-22). Es una instrucción al modelo, no una garantía, y no está
+   comprobado que esa fuera la causa.
 
 - **Quién responde.** Cada `message.user` del chat trae de qué aparato salió
   (`chat_context.device_id`) y, si se escribió en la app de Muse,
@@ -2432,6 +2452,15 @@ sigue sin poder encenderlo.
     por un aparato del SDK, entero «sí» o «no», posterior al comienzo del
     mensaje de Muse (`metadata.started_at_ms`) y no mientras el PC tecleaba.
     Si escribe otra cosa, lo pendiente se olvida.
+  - En cuanto la referencia aparece en un chat lateral, el principal ya no
+    decide esa petición ni la borra, ni en directo ni al leer el historial
+    (`take` salta lo que tiene `side`). Si el principal la había contestado
+    antes y ese «sí» sigue sin usar, se deshace. Hasta la 0.1.140, un «sí» o
+    un «no» a otra cosa en el principal la decidía.
+  - Lo que sigue abierto: mientras el motor no ha visto la referencia en
+    ningún chat, vale la regla del principal. Si Muse preguntó en un chat
+    lateral que el motor no escucha (o sin la referencia) y además habló en el
+    principal, un «sí» del dueño allí cuenta para lo que esperaba.
   - Sin la referencia, un chat lateral no cuenta para nada, y lo que llegue de
     un chat lateral por la suscripción del chat principal se sigue descartando.
   - En el registro queda que Muse preguntó en un chat lateral y qué se

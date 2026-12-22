@@ -157,7 +157,7 @@ COMMAND_SPECS = {
             "monitor": {"type": "integer", "description": "Which screen, from 1. Default 1, the main one. 0: all screens in one picture."},
             "window": {"type": "string", "description": "Part of a window's title: capture only that window."},
             "note": {"type": "string", "description": "What you want to look for in the picture. It comes back with it, so you can continue from there."},
-            "session_id": {"type": "string", "description": "The side chat you are in, if any, so the picture arrives there. Omit it for the main chat."},
+            "session_id": picture_files.CHAT,
             "reason": _REASON,
         },
     },
@@ -251,6 +251,7 @@ COMMAND_SPECS = {
             "window": {"type": "string", "description": "Title fragment. Physical input brings it forward. "
                        "A direct action only checks that it matches. Text and keys go only to this window (or the "
                        "window you last read, or the one you click first) and stop if another one comes to the front."},
+            "session_id": picture_files.CHAT,
             "reason": _REASON,
         },
         # Muse corta a los 30 s si no se dice otra cosa, y los pasos que esperan pueden tardar más.
@@ -423,6 +424,15 @@ def _words(text: str) -> bytes:
 def _looks(reading) -> bytes:
     """La huella de una lectura: para saber si dos dicen lo mismo, sin guardar lo que dicen."""
     return hashlib.sha256(repr((reading.handle, reading.title, reading.elements)).encode("utf-8", "replace")).digest()
+
+
+def _which_chat(params: dict) -> str:
+    """A qué chat fue una foto, para que Muse lo corrija la próxima vez si no era ese."""
+    chat = params.get("session_id")
+    if isinstance(chat, str) and chat:
+        return " It goes to the side chat, not to the main one."
+    return (" It goes to the owner's main chat: if you are in a side chat, pass its id as `session_id` from now on, "
+            "so pictures arrive there instead.")
 
 
 def _log_late_image(sending) -> None:
@@ -833,7 +843,8 @@ class WindowsExecutor(base.Executor):
             "note": ("To read text you do not need pictures: `screen.read` with `full_text` gives all of it. " if wanted else "") + (
                      "The picture arrives as an image message from this device, not in this result."
                      if sent else
-                     "The picture is on its way: it arrives as an image message from this device once this command ends."),
+                     "The picture is on its way: it arrives as an image message from this device once this command ends.")
+                     + _which_chat(params),
         })
 
     def file_doc(self, params: dict) -> dict:
@@ -891,7 +902,8 @@ class WindowsExecutor(base.Executor):
              "The picture is on its way: it arrives as an image message from this device once this command ends.")
             + (" It was made smaller than the file: for small print, ask for a part with `area`."
                if small and area is None else "")
-            + (f" This is page {page} of {picture.pages}." if picture.pages > 1 else ""))
+            + (f" This is page {page} of {picture.pages}." if picture.pages > 1 else "")
+            + _which_chat(params))
         return ok(told)
 
     def _draw_child(self, argv: list, data: bytes, timeout_s: float) -> tuple[bytes, bytes, int, bool]:
@@ -941,7 +953,7 @@ class WindowsExecutor(base.Executor):
                 "note": "That window does not describe itself as text, so a picture of it after your steps "
                         + ("was sent" if sent else "is on its way")
                         + " to you as an image message from this device. Do not call screen.capture for it. "
-                          "x and y in your next steps are pixels of that picture."}
+                          "x and y in your next steps are pixels of that picture." + _which_chat(params)}
 
     def screen_point(self, params: dict) -> dict:
         """Un recuadro alrededor de algo, en la pantalla del dueño, con un texto corto de Muse."""

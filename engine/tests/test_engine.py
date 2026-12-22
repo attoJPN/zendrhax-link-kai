@@ -1069,8 +1069,14 @@ class ScreenTest(unittest.TestCase):
         self.assertIn("You asked for it with screen.capture. Your note: is the build done?]", block)
 
     def test_the_picture_goes_to_the_side_chat_that_asked(self) -> None:
-        self.executor.run("screen.capture", {"session_id": "side-1"})
+        told = self.executor.run("screen.capture", {"session_id": "side-1"})["payload"]["note"]
         self.assertEqual(self.sent[0][3], "side-1")
+        self.assertIn("goes to the side chat", told)
+        # Sin decirlo va al principal, y Muse se entera de adónde fue.
+        self.assertIn("goes to the owner's main chat", self.executor.run("screen.capture", {})["payload"]["note"])
+        self.assertIsNone(self.sent[1][3])
+        for name in ("screen.capture", "screen.input", "file.view"):    # todo lo que puede mandar una foto lo admite
+            self.assertIn("session_id", self.executor.specs(node_id="n", display_name="PC")[name]["optional"])
 
     def test_a_slow_acknowledgement_does_not_hold_the_command(self) -> None:
         pending = concurrent.futures.Future()

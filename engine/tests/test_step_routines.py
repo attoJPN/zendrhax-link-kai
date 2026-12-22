@@ -381,6 +381,60 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(result["payload"]["stopped_at"], 2)
         self.assertEqual(result["payload"]["error"], pause.REFUSAL)
 
+    def launched(self) -> tuple[dict, dict]:
+        """La lanza Muse y la lanza el PC solo: hasta dónde llegó cada vez, y lo que ``self.ran`` acumula."""
+        result = self.service.run_command("routine.run", {"name": "Mañana"})
+        self.app.routines[0]["alone"] = True
+        self.assertTrue(self.perms.set("routine.run", "allow"))
+        return result, self.service.run_alone("Mañana")
+
+    def test_turning_routines_off_stops_the_one_that_is_running(self) -> None:
+        for back_on in (False, True):               # volver a encenderlas no resucita la que ya se cortó
+            with self.subTest(back_on=back_on):
+                self.setUp()
+                self.assertTrue(self.perms.set("system.run", "allow"))
+
+                def first_then_off(params, timeout_ms):
+                    self.ran.append(params["command"])
+                    self.perms.set("routine.run", "deny")
+                    if back_on:
+                        self.perms.set("routine.run", "allow")
+                    return ok({})
+                self.executor.system_run = first_then_off
+                result, how = self.launched()
+                self.assertEqual(self.ran, ["Start-Process notepad"] * 2)       # solo el primer paso, las dos veces
+                payload = result["payload"]
+                self.assertEqual((payload["completed"], payload["stopped_at"], payload["steps_done"], payload["of"]),
+                                 (False, 2, 1, 2))
+                self.assertEqual(payload["error"], step_routines.WITHDRAWN)
+                self.assertIn("do not do the remaining steps by hand", payload["next"])
+                self.assertEqual((how["completed"], how["at"], how["error"]), (False, 2, step_routines.WITHDRAWN))
+                noted = [line for line in self.lines() if line["command"] == "routine.run"]
+                self.assertEqual([line["ok"] for line in noted], [False, False])
+                self.assertTrue(all("(1 done)" in line["error"] for line in noted), noted)
+
+    def test_a_step_allowed_after_routines_were_turned_off_does_not_run(self) -> None:
+        def ask(request):
+            self.perms.set("routine.run", "deny")       # las apaga con la pregunta del paso en pantalla
+            return Decision.ALLOW
+        self.service.approver = Approver(ask, None, self.perms)
+        result, how = self.launched()
+        self.assertEqual(self.ran, [])
+        self.assertEqual((result["payload"]["stopped_at"], result["payload"]["steps_done"]), (1, 0))
+        self.assertEqual((result["payload"]["error"], how["error"]), (step_routines.WITHDRAWN,) * 2)
+        self.assertIn("do not do the remaining steps by hand", result["payload"]["next"])
+
+    def test_turning_routines_off_after_the_last_step_changes_nothing(self) -> None:
+        self.assertTrue(self.perms.set("system.run", "allow"))
+
+        def last_then_off(params, timeout_ms):
+            self.ran.append(params["command"])
+            if len(self.ran) == 2:
+                self.perms.set("routine.run", "deny")
+            return ok({})
+        self.executor.system_run = last_then_off
+        self.assertTrue(self.service.run_command("routine.run", {"name": "Mañana"})["payload"]["completed"])
+
     def test_one_routine_at_a_time(self) -> None:
         self.assertTrue(self.perms.set("system.run", "allow"))
         inner: list = []

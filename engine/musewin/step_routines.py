@@ -53,6 +53,7 @@ STEP_COMMANDS = ("system.run", "screen.input", "screen.read", "screen.windows", 
                  "clipboard.write", "pc.volume", "pc.brightness")
 OFF = ("not run: the owner has turned step routines off on this PC (Permissions). Do the steps one by one, "
        "or ask them to turn it on.")
+WITHDRAWN = "the owner turned step routines off on this PC (Permissions) while this one was running"
 NO_APP = "not run: the Zendrhax Link app is not answering, and the owner's routines live there. Try again in a moment."
 
 _STEPS_HELP = (
@@ -243,12 +244,15 @@ def listing(desk: Desk | None) -> dict:
         "with routine.save.")})
 
 
-def run(params: object, desk: Desk | None, run_step, clock=time.monotonic, alone: bool = False) -> tuple[dict, dict]:
+def run(params: object, desk: Desk | None, run_step, clock=time.monotonic, alone: bool = False,
+        withdrawn=lambda: False) -> tuple[dict, dict]:
     """Lanza una rutina. Devuelve lo que recibe Muse y lo que se anota (``ok`` es si llegó al final).
 
     ``run_step(command, params, timeout_ms)`` es el camino de siempre de un comando de Muse: pregunta, anota y
     nunca lanza. ``alone``: la lanza el PC por un aviso, sin Muse delante; solo corre si el dueño la marcó
     para eso en la app (``alone`` en lo que la app contesta), y si no, el error empieza por ``NOT_ALONE``.
+    ``withdrawn()``: si el dueño apagó las rutinas desde que esta empezó, aunque las haya vuelto a encender. Se mira
+    antes de cada paso; el servicio lo mira otra vez tras esperar el «sí» de un paso (``_checked_command``).
     """
     try:
         name = name_of(params)
@@ -277,7 +281,9 @@ def run(params: object, desk: Desk | None, run_step, clock=time.monotonic, alone
     for index, step in enumerate(steps, 1):
         left = MAX_RUN_S - (clock() - started)
         failure = None
-        if left <= 0:
+        if withdrawn():
+            failure = WITHDRAWN
+        elif left <= 0:
             failure = f"the routine has been running for over {MAX_RUN_S:g} seconds"
         else:
             last = run_step(step["command"], dict(step["params"]), int(left * 1000))
@@ -286,16 +292,19 @@ def run(params: object, desk: Desk | None, run_step, clock=time.monotonic, alone
         if failure is not None:
             log.info("routine stopped at step %d of %d (%s)", index, len(steps), step["command"])
             done.append({"step": index, "command": step["command"], "ok": False})
+            off = withdrawn()       # también si se apagó durante el paso que falló: entonces no se sigue a mano
             payload = {
                 "routine": found[0]["name"], "completed": False, "stopped_at": index, "of": len(steps),
-                "steps": fitted(done, results, steps), "error": failure,
+                "steps_done": index - 1, "steps": fitted(done, results, steps), "error": failure,
                 # El paso en el que se paró, entero: para seguir a mano desde ahí sin volver a lanzarlo todo.
                 "failed_step": {"command": step["command"], "params": step["params"]},
                 "next": (f"Steps 1 to {index - 1} were done and are not undone. " if index > 1 else "Nothing was done. ")
-                        + "Do not run the routine again blindly: read the window and go on by hand from this step, "
-                          "or tell the owner what stopped it.",
+                        + ("Stop here: do not do the remaining steps by hand. Tell the owner how far it got and ask "
+                           "them before going on." if off else
+                           "Do not run the routine again blindly: read the window and go on by hand from this step, "
+                           "or tell the owner what stopped it."),
             }
-            return ok(payload), error(f"stopped at step {index} of {len(steps)}: {failure}")
+            return ok(payload), error(f"stopped at step {index} of {len(steps)} ({index - 1} done): {failure}")
         done.append({"step": index, "command": step["command"], "ok": True})
         if last.get("payload") is not None:
             results[index] = last["payload"]

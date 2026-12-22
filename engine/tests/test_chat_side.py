@@ -234,6 +234,60 @@ class SideChatTest(unittest.TestCase):
         self.chat.take(owner("sí", 1_000_900, chat=""))
         self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
 
+    @staticmethod
+    def main_said(at_ms: int, text: str = "¿Quieres que el resumen sea más largo?") -> dict:
+        return {"event": "message.assistant", "payload": {
+            "role": "assistant", "event_name": "message.assistant", "is_thread": False,
+            "transcript_surface": "main_chat", "display_text": text, "occurred_at_ms": at_ms}}
+
+    def test_once_tied_to_a_side_chat_only_that_chat_decides_it(self) -> None:
+        # Las cinco filas de la revisión del 2026-12-21, en directo y del historial recuperado.
+        at = 1_000_000
+        rows = (("sí", SIDE, False, Decision.ALLOW_CHAT), ("sí", OTHER, False, Decision.ASKED_CHAT),
+                ("sí", "", False, Decision.ASKED_CHAT), ("sí", "", True, Decision.ASKED_CHAT),
+                ("no", "", True, Decision.ASKED_CHAT), ("hazlo corto", "", True, Decision.ASKED_CHAT))
+        for from_history in (False, True):
+            for text, where, muse_spoke, expected in rows:
+                with self.subTest(text=text, where=where, muse_spoke=muse_spoke, from_history=from_history):
+                    self.setUp()
+                    reference = self.hold()
+                    self.feed(said("¿Me dejas? " + reference, started=at + 100))
+                    answer = owner(text, at + 900, chat=where)
+                    if where:
+                        self.feed([answer], chat=where)
+                    else:
+                        events = ([self.main_said(at + 500)] if muse_spoke else []) + [answer]
+                        if from_history:
+                            self.chat.recent = lambda events=events: events
+                        else:
+                            for event in events:
+                                self.chat.take(event)
+                    self.assertIs(self.chat.ask(self.request), expected)
+                    if expected is Decision.ASKED_CHAT:         # sigue esperando, la misma, y allí sí se contesta
+                        self.assertEqual(self.chat.reference(), reference)
+                        self.feed([owner("sí", at + 2000)])
+                        self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
+                    self.assertEqual(self.chat.answered_in(), SIDE)
+                    self.chat.recent = lambda: []
+                    self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # vale una sola vez
+                    self.assertEqual(self.chat.answered_in(), "")
+
+    def test_a_question_in_main_from_before_the_reference_does_not_decide_it_either(self) -> None:
+        reference = self.hold()
+        self.chat.take(self.main_said(1_000_100))
+        self.feed(said("¿Me dejas? " + reference, started=1_000_200))
+        self.chat.take(owner("sí", 1_000_900, chat=""))
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+
+    def test_an_unused_yes_from_main_is_undone_when_the_reference_shows_up_in_a_side_chat(self) -> None:
+        reference = self.hold()
+        self.chat.take(self.main_said(1_000_100))
+        self.chat.take(owner("sí", 1_000_200, chat=""))                 # era para lo del resumen
+        self.feed(said("¿Me dejas? " + reference, started=1_000_300))
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        self.feed([owner("sí", 1_000_900)])
+        self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
+
     def test_a_side_chat_event_on_the_main_subscription_is_still_ignored(self) -> None:
         reference = self.hold()
         for event in said("¿Me dejas? " + reference) + [owner("sí", 3000)]:
@@ -355,6 +409,37 @@ class ServiceTest(unittest.TestCase):
         self.assertRegex(reference, r"^ZL-\w{5}$")
         self.assertIn(reference, told)
         self.assertIn(reference, self.held())               # insiste: la misma
+
+    def allowed_in(self, chat: str, name: str, params: dict) -> tuple[dict, dict]:
+        """Muse pide algo, el dueño dice que sí en ``chat`` y Muse lo repite: lo que recibe y lo que se ejecutó."""
+        ran: list[dict] = []
+        self.service.executor.run = lambda name, params, *more: ran.append(params) or {"ok": True, "payload": {}}
+        self.service.executor.objection = lambda *_: None
+        self.assertFalse(self.service.run_command(name, dict(params))["ok"])
+        if chat:
+            for event in said("¿Me dejas? " + self.chat.reference(), chat=chat) + [owner("sí", 3000, chat=chat)]:
+                self.chat.take_side(chat, event)
+        else:
+            self.chat.take(SideChatTest.main_said(1_000_100))
+            self.chat.take(owner("sí", 1_000_900, chat=""))
+        result = self.service.run_command(name, dict(params))
+        self.assertTrue(result["ok"], result)
+        return result, ran[-1]
+
+    def test_a_picture_allowed_in_a_side_chat_goes_to_that_chat(self) -> None:
+        self.assertEqual(self.allowed_in(SIDE, "screen.capture", {})[1].get("session_id"), SIDE)
+        self.assertNotIn("session_id", self.allowed_in("", "screen.capture", {"monitor": 1})[1])
+        # Lo que Muse dice manda, y a lo que no es una foto no se le añade nada.
+        self.assertEqual(self.allowed_in(SIDE, "screen.capture", {"session_id": OTHER})[1]["session_id"], OTHER)
+        self.assertEqual(self.allowed_in(SIDE, "pc.volume", {"level": 40})[1], {"level": 40})
+
+    def test_after_a_yes_muse_is_told_to_go_on_with_the_task(self) -> None:
+        self.assertIn("go on with the rest of the task", self.held())
+        self.chat.forget("prueba")
+        for chat in (SIDE, ""):
+            self.assertIn("go on with it now", self.allowed_in(chat, "pc.volume", {"level": 40})[0]["payload"]["go_on"])
+        self.assertTrue(self.perms.set("pc.controls", "allow"))
+        self.assertNotIn("go_on", self.service.run_command("pc.volume", {"level": 40})["payload"])
 
     def test_no_reference_when_it_is_not_waiting_for_a_chat_answer(self) -> None:
         for decision in (Decision.DENY, Decision.TIMEOUT, Decision.OFF, Decision.BUSY_CHAT, Decision.ALLOW_CHAT):

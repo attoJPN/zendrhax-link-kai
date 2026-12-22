@@ -175,6 +175,21 @@ open, both in those same fixes. Both are fixed, each with its test:
 Tested with stand-ins and, for the microphone, in a copy of the app with a
 simulated engine. Not with a real call.
 
+A fourth check, of version 0.1.140, no longer reproduced those two and found
+two more. Both are fixed, each with its test:
+
+1. With approvals from the chat on, a "yes" or "no" to something else in the
+   main chat could decide a request Muse had asked about in a side chat. Now,
+   once the PC has seen the request's reference in a side chat, only that
+   chat can answer it. Until it has seen it, the main chat's rule applies: if
+   Muse asks in a side chat without the reference and also writes in the main
+   chat, a "yes" there still counts for what was waiting.
+2. Turning off "Run your step routines" did not stop a routine already
+   running. Now the step under way finishes and no other runs, even if you
+   turn it back on, whether Muse or the PC started it.
+
+Tested with stand-ins, not with a real Muse.
+
 ### What has not been tested
 
 - Isolated mode and "Hide my keys" with real personal folders, real excluded
@@ -429,6 +444,22 @@ uno con su prueba:
 
 Probados con dobles y, el del micrófono, en una copia de la app con un motor
 simulado. No con una llamada real.
+
+Una cuarta comprobación, de la versión 0.1.140, ya no reprodujo esos dos y
+encontró otros dos. Están arreglados, cada uno con su prueba:
+
+1. Con los permisos por chat encendidos, un «sí» o un «no» a otra cosa en el
+   chat principal podía decidir algo que Muse había preguntado en un chat
+   lateral. Ahora, en cuanto el PC ha visto la referencia de la petición en un
+   chat lateral, solo ese chat puede contestarla. Mientras no la ha visto vale
+   la regla del principal: si Muse pregunta en un chat lateral sin la
+   referencia y además escribe en el principal, un «sí» allí sigue contando
+   para lo que esperaba.
+2. Apagar «Lanzar tus rutinas de pasos» no paraba una rutina que ya estaba en
+   marcha. Ahora acaba el paso en curso y no se hace ninguno más, aunque la
+   vuelvas a encender, la lanzara Muse o el PC.
+
+Probados con dobles, no con un Muse de verdad.
 
 ### Lo que no está probado
 

@@ -238,7 +238,8 @@ lo que quedó más arriba o más abajo de lo que se ve.
   pero no se lanza nada. Tenlo claro antes de marcar una: el PC moverá el
   ratón y el teclado sin nadie delante de la conversación, quizá mientras
   trabajas. Cada paso sigue pasando por tus permisos y tus preguntas; mover
-  el ratón, pausar a Muse o apagar «Lanzar tus rutinas de pasos» la paran;
+  el ratón, pausar a Muse o apagar «Lanzar tus rutinas de pasos» la paran
+  (apagarlo deja acabar el paso en marcha y corta los demás);
   y como mucho se lanzan 6 solas en una hora. En **Vigilancia** ves qué encargo
   de Muse lanzaría una rutina y puedes quitarlo. Si Muse te propone pasos
   nuevos para una rutina marcada, la marca se quita.

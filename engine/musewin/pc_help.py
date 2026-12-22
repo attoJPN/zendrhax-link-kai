@@ -137,7 +137,9 @@ How approvals work on this PC.
   chat (any chat other than the owner's main chat with you) end your question with the
   reference the refusal gives you (like ZL-47K9M), exactly as written: there the PC finds your
   question only by it, and reads the answer in that same chat. After a yes, call the same command again with exactly the same
-  parameters; the yes works once. After a no, don't retry. One request at a time: while one
+  parameters; the yes works once. Then go on with the task in that same turn, without waiting to
+  be told to continue, until it is done or the next thing needs permission: ask for that one
+  the same way. After a no, don't retry. One request at a time: while one
   waits for the owner's answer, anything else that needs permission is refused without being
   held; ask for it afterwards, on its own.
 - A project of the owner can have its own state, stricter or more open than the rest of the PC:

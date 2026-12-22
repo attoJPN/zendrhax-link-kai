@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import ctypes
+import functools
 import hashlib
 import json
 import logging
@@ -84,8 +85,10 @@ _REFUSALS = {
                          "end your turn. The PC reads their answer in the chat itself, and only their very next "
                          "message counts, and only if it is that one word. After a yes, call this same command again with exactly the same "
                          "parameters, without reading the screen in between (for screen.input the yes is for the "
-                         "screen you had read): the yes works once and only for what you were refused. After a no, "
-                         "do not retry.",
+                         "screen you had read): the yes works once and only for what you were refused. Then go on "
+                         "with the rest of the task in that same turn, without waiting for them to tell you to "
+                         "continue, until it is done or something else needs their permission; then ask for that "
+                         "one the same way. After a no, do not retry.",
     Decision.BUSY_CHAT: "not run, and not held for an answer: another request of yours is already waiting for the "
                         "owner's yes or no in the chat, and the PC takes one at a time: one answer, one command. "
                         "Wait for the owner's next message. Then send this command again; if it needs permission, "
@@ -195,7 +198,12 @@ def _writing_in_chat(name: str, params: dict, may_read: bool = False) -> str:
 
 
 
+# Con lo que el dueño acaba de permitir desde el chat: su «sí» era para esto, y la tarea no acaba aquí.
+_GO_ON = ("The owner's yes was for this command and is now used. If the task is not finished, go on with it now, in "
+          "this same turn: do not stop to report or wait for them to tell you to continue. If the next step needs "
+          "their permission, send it and ask for it as before.")
 SIDE_WATCH = 3              # chats laterales que se escuchan a la vez mientras algo espera la respuesta del dueño
+PICTURES = ("screen.capture", "file.view", "screen.input")     # lo que manda una foto al chat (la última, a veces)
 SIDE_WATCH_S = 15 * 60.0    # lo mismo que espera una petición (``chat_approval.QUESTION_S``)
 SIDE_POLL_S = 1.0
 SIDE_RETRY_S = 2.0
@@ -359,17 +367,20 @@ class WindowsService(Service):
     _alone_runs: collections.deque = field(default_factory=collections.deque, repr=False)
     _alone_kept: dict = field(default_factory=dict, repr=False)
 
-    def _run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
+    def _run_command(self, name: str, params: dict, timeout_ms: int | None = None,
+                     withdrawn: Callable[[], bool] | None = None) -> dict:
+        """``withdrawn``: en un paso de una rutina, si el dueño las apagó desde que esta empezó."""
         if not name.startswith("screen."):
-            return self._checked_command(name, params, timeout_ms)
+            return self._checked_command(name, params, timeout_ms, withdrawn)
         if not self._screen_lock.acquire(blocking=False):
             return error("Another screen request is pending. Wait for its result.")
         try:
-            return self._checked_command(name, params, timeout_ms)
+            return self._checked_command(name, params, timeout_ms, withdrawn)
         finally:
             self._screen_lock.release()
 
-    def _checked_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
+    def _checked_command(self, name: str, params: dict, timeout_ms: int | None = None,
+                         withdrawn: Callable[[], bool] | None = None) -> dict:
         """Se pregunta primero y se anota siempre. Nunca lanza."""
         started = time.monotonic()
         if name == pc_help.COMMAND:     # solo lee los ajustes de la app: no hay nada que preguntar
@@ -471,6 +482,10 @@ class WindowsService(Service):
             if self._paused(name):      # la pausa llegó mientras se preguntaba
                 decision, result = Decision.PAUSED, error(pause.REFUSAL)
                 log.info("%s not run: paused", name)
+            elif decision.allowed and withdrawn is not None and withdrawn():
+                # Era un paso de una rutina y, mientras se esperaba el «sí», el dueño apagó las rutinas.
+                decision, result = Decision.OFF, error(step_routines.WITHDRAWN)
+                log.info("%s not run: routines were turned off meanwhile", name)
             elif decision.allowed and (shut := self._shut(name, params, outputs)):
                 # Mientras se esperaba el «sí», el dueño excluyó esa app o encendió el bloqueo de contraseñas.
                 decision, result = Decision.PROTECTED, error(shut)
@@ -478,7 +493,7 @@ class WindowsService(Service):
             elif decision.allowed:
                 began_ms = int(time.time() * 1000)
                 with self.screen_use.during(name):
-                    result = self.executor.run(name, params, timeout_ms)
+                    result = self.executor.run(name, self._to_its_chat(name, params, decision), timeout_ms)
                 if name == "screen.input" and self.approver is not None and self.executor.asks_first():
                     # Vio qué iba a pulsar y no lo pulsó: se pregunta ahora, y solo con un sí se hace.
                     decision = self.approver.check(name, params)
@@ -486,12 +501,15 @@ class WindowsService(Service):
                         decision, result = Decision.PAUSED, error(pause.REFUSAL)
                     elif not decision.allowed:
                         log.info("%s not run: %s", name, decision.value)
-                        result = error(_REFUSALS[decision] + self._would_press(name) + self._answer_in_chat(decision))
+                        result = error(_REFUSALS[decision] + self._in_side_chat(decision) + self._would_press(name)
+                                       + self._answer_in_chat(decision))
+                    elif withdrawn is not None and withdrawn():
+                        decision, result = Decision.OFF, error(step_routines.WITHDRAWN)
                     elif shut := self._shut(name, params, outputs):
                         decision, result = Decision.PROTECTED, error(shut)
                     else:
                         with self.screen_use.during(name):
-                            result = self.executor.run(name, params, timeout_ms)
+                            result = self.executor.run(name, self._to_its_chat(name, params, decision), timeout_ms)
                 if name == "screen.input" and self.chat_approvals is not None:
                     self.chat_approvals.pc_typed(began_ms, int(time.time() * 1000))
                 if self.approver is not None and not self.approver.read_still_good(name, params):
@@ -515,6 +533,8 @@ class WindowsService(Service):
                     log.info("%s cut off: paused", name)
                 elif decision in (Decision.AUTO, Decision.RULE):
                     self._remind(name, params, result)
+                elif decision is Decision.ALLOW_CHAT and isinstance(result.get("payload"), dict):
+                    result["payload"]["go_on"] = _GO_ON
             else:
                 log.info("%s not run: %s", name, decision.value)
                 result = error(_REFUSALS[decision] + self._in_side_chat(decision) + self._would_press(name) + self._answer_in_chat(decision) + (
@@ -537,6 +557,13 @@ class WindowsService(Service):
             return ""
         self._watch_sides()
         return _IN_SIDE_CHAT.format(reference=reference)
+
+    def _to_its_chat(self, name: str, params: dict, decision: Decision) -> dict:
+        """Una foto que el dueño permitió en un chat lateral va a ese chat, aunque Muse no diga en cuál está."""
+        if decision is not Decision.ALLOW_CHAT or name not in PICTURES or params.get("session_id"):
+            return params
+        chat = self.chat_approvals.answered_in() if self.chat_approvals is not None else ""
+        return {**params, "session_id": chat} if chat else params
 
     def _watch_sides(self) -> None:
         """Escucha los chats laterales recientes mientras algo espera, cada uno una sola vez. Nunca lanza."""
@@ -689,6 +716,7 @@ class WindowsService(Service):
     def _routine(self, name: str, params: dict, started: float) -> dict:
         """Las rutinas de pasos del dueño. Lanzar una no da ningún permiso: cada paso vuelve a pasar por aquí
         (``_run_command``) como si Muse lo mandara suelto, con su pausa, su permiso y su pregunta."""
+        withdrawn = self._routines_withdrawn()      # antes de mirar el permiso: nada se cuela entre lo uno y lo otro
         current = self.approver.modes() if self.approver is not None else dict(modes.DEFAULTS)
         decision, told = Decision.AUTO, None
         if current.get(step_routines.KIND, modes.ALLOW) == modes.DENY:
@@ -705,13 +733,21 @@ class WindowsService(Service):
             noted = error("Another routine is running. Wait for its result.")
         else:
             try:
-                told, noted = step_routines.run(params, self.routines, self._run_command)
+                told, noted = step_routines.run(params, self.routines, functools.partial(
+                    self._run_command, withdrawn=withdrawn), withdrawn=withdrawn)
             finally:
                 self._routine_lock.release()
         if self.activity is not None:
             self.activity.record(name, params if isinstance(params, dict) else {}, decision, noted,
                                  int((time.monotonic() - started) * 1000))
         return noted if told is None else told
+
+    def _routines_withdrawn(self) -> Callable[[], bool]:
+        """Algo que dice si, desde ahora, el dueño ha apagado las rutinas; también si las volvió a encender."""
+        if self.approver is None:
+            return lambda: False
+        before = self.approver.tightened(step_routines.KIND)
+        return lambda: self.approver.tightened(step_routines.KIND) != before
 
     def _kept_alone(self, params: dict) -> dict:
         name = params.get("name")
@@ -732,6 +768,7 @@ class WindowsService(Service):
         """
         started = time.monotonic()
         params = {"name": name, "alone": True}
+        withdrawn = self._routines_withdrawn()
         current = self.approver.modes() if self.approver is not None else dict(modes.DEFAULTS)
         while self._alone_runs and started - self._alone_runs[0] > 3600:
             self._alone_runs.popleft()
@@ -746,7 +783,8 @@ class WindowsService(Service):
             told, why = error("Another routine was running."), "busy"
         else:
             try:
-                told, noted = step_routines.run(params, self.routines, self._run_command, alone=True)
+                told, noted = step_routines.run(params, self.routines, functools.partial(
+                    self._run_command, withdrawn=withdrawn), alone=True, withdrawn=withdrawn)
             finally:
                 self._routine_lock.release()
             if told.get("ok"):
