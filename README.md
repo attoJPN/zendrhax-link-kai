@@ -422,11 +422,12 @@ chat. Pausing Muse revokes the grant.
 - When Muse has to ask, a window shows what it wants to do and why, in plain
   words. You can also answer from the chat, from your phone, when you are away
   from the PC: turn on **Permissions → "Answer permission requests from the
-  chat"** (off by default). It also works in a side chat: there Muse adds a
-  short reference (like ZL-47K9M) to its question, so the PC knows the answer
-  in that chat is for that request. If a question times out on the PC with
-  that switch
-  off, the app tells Muse it exists, so Muse can point you to it.
+  chat"** (off by default). It works in the main chat and in side chats: Muse
+  adds a short reference (like ZL-47K9M) to its question, and your "yes" only
+  counts if that question is the last thing Muse said in that chat. If Muse
+  asks two things in one message, do not answer just "yes": the PC cannot tell
+  which one you mean. If a question times out on the PC with that switch off,
+  the app tells Muse it exists, so Muse can point you to it.
 - Activity keeps what was done, when and with what result, with search and
   filters.
 - Out of the box, running commands, reading or changing files, seeing the

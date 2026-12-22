@@ -15,12 +15,13 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # también lanzadas desde la raíz del repo
 os.environ.setdefault("MUSEGADGET_STATE_DIR", str(Path(tempfile.mkdtemp(prefix="zl-side-")) / "state"))
 
 import musewin  # noqa: E402,F401
-from musewin import chat_approval, chat_shapes, service_win  # noqa: E402
+from musewin import chat_approval, chat_shapes, quick_chat, service_win  # noqa: E402
 from musewin.approvals import Approver, Decision, Request  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.executor_win import WindowsExecutor  # noqa: E402
@@ -32,12 +33,19 @@ SIDE, OTHER = "chat-lateral-a", "chat-lateral-b"
 SECRET = "no lo cuentes: 1234"
 
 
+def tap(message: str, option: int = 0) -> dict:
+    """Lo que añade Muse al mensaje del dueño cuando pulsa un botón, con la forma vista en un Muse de verdad."""
+    return {"interaction_id": "i", "kind": "options_widget", "message_id": message, "option_index": option, "widget_id": "w"}
+
+
 def owner(text: str, at_ms: int, chat: str = SIDE, device: str = "telefono", app: str | None = "hatch-web",
-          **extra) -> dict:
+          origin: object = None, **extra) -> dict:
     context = {"chat_id": "c", "device_id": device, "event_kind": "message"}
     metadata = {"client_device_id": device}
     if app:
         metadata["client_app_id"] = app
+    if origin is not None:
+        metadata["message_origin"] = origin
     row = {"role": "user", "event_name": "message.user", "is_thread": bool(chat), "transcript_surface": "main_chat",
            "display_text": text, "occurred_at_ms": at_ms, "message_id": f"u{at_ms}", "chat_context": context,
            "payload": {"content": text, "role": "user", "metadata": metadata, "chat_context": context}}
@@ -225,7 +233,7 @@ class SideChatTest(unittest.TestCase):
                 self.feed(said("¿Me dejas? " + self.hold(self.other)))
                 self.assertFalse(self.chat.tied())
                 self.hold(self.request)
-                self.chat.take(self.main_said(1_000_500, "¿Me dejas mirar el volumen?"))
+                self.chat.take(self.main_said(1_000_500, "¿Me dejas mirar el volumen? " + self.chat.reference()))
                 answers = [lambda: self.chat.take(owner("sí", 1_000_900, chat="")),
                            lambda: self.feed([owner("no", 1_000_950)])]
                 for answer in answers if main_first else reversed(answers):
@@ -240,7 +248,7 @@ class SideChatTest(unittest.TestCase):
         self.feed(said("¿Y el volumen? " + self.hold(self.request), chat=OTHER, message="m2"), chat=OTHER)
         self.feed([owner("sí", 3000, chat=OTHER)], chat=OTHER)
         self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)
-        self.assertTrue(self.chat.tied())                                   # se le dice a Muse que solo vale allí
+        self.assertEqual(self.chat.tied(), "side")                          # se le dice a Muse que solo vale allí
         self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
         self.feed([owner("sí", 3100)])
         self.assertIs(self.chat.ask(self.other), Decision.ALLOW_CHAT)
@@ -273,10 +281,10 @@ class SideChatTest(unittest.TestCase):
             with self.subTest(gone=gone):
                 self.setUp()
                 self.feed(said("¿Me dejas? " + self.hold(self.other)))
-                self.hold(self.request)
+                second = self.hold(self.request)
                 self.feed(said("¿Y el volumen?", message="m2", started=2500))
                 if gone:
-                    self.chat.take(self.main_said(1_000_500))
+                    self.chat.take(self.main_said(1_000_500, "¿Me dejas? " + second))
                     self.chat.take(owner("otra cosa", 1_000_600, chat=""))
                 self.feed([owner("sí", 1_000_900)])
                 # Olvidada: hay que preguntarla de nuevo, y mientras la segunda siga esperando, ni eso.
@@ -290,12 +298,8 @@ class SideChatTest(unittest.TestCase):
         self.feed([owner("sí", 3000, chat=OTHER)], chat=OTHER)
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
 
-    def test_the_main_chat_still_works_as_before(self) -> None:
-        self.hold()
-        main = {"event": "message.assistant", "payload": {
-            "role": "assistant", "event_name": "message.assistant", "is_thread": False,
-            "transcript_surface": "main_chat", "display_text": "¿Me das permiso?", "occurred_at_ms": 1_000_500}}
-        self.chat.take(main)
+    def test_the_main_chat_works_with_the_same_reference(self) -> None:
+        self.chat.take(self.main_said(1_000_500, "¿Me das permiso? " + self.hold()))
         self.chat.take(owner("sí", 1_000_900, chat=""))
         self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
 
@@ -303,7 +307,7 @@ class SideChatTest(unittest.TestCase):
     def main_said(at_ms: int, text: str = "¿Quieres que el resumen sea más largo?") -> dict:
         return {"event": "message.assistant", "payload": {
             "role": "assistant", "event_name": "message.assistant", "is_thread": False,
-            "transcript_surface": "main_chat", "display_text": text, "occurred_at_ms": at_ms}}
+            "transcript_surface": "main_chat", "display_text": text, "occurred_at_ms": at_ms, "message_id": f"a{at_ms}"}}
 
     def test_once_tied_to_a_side_chat_only_that_chat_decides_it(self) -> None:
         # Las cinco filas de la revisión del 2026-12-21, en directo y del historial recuperado.
@@ -344,10 +348,11 @@ class SideChatTest(unittest.TestCase):
         self.chat.take(owner("sí", 1_000_900, chat=""))
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
 
-    def test_an_unused_yes_from_main_is_undone_when_the_reference_shows_up_in_a_side_chat(self) -> None:
+    def test_a_yes_in_main_to_something_else_never_counts_even_before_the_reference_shows_up(self) -> None:
         reference = self.hold()
         self.chat.take(self.main_said(1_000_100))
         self.chat.take(owner("sí", 1_000_200, chat=""))                 # era para lo del resumen
+        self.assertTrue(self.chat.waiting())
         self.feed(said("¿Me dejas? " + reference, started=1_000_300))
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
         self.feed([owner("sí", 1_000_900)])
@@ -374,24 +379,24 @@ class SideChatTest(unittest.TestCase):
 
     def test_nothing_is_kept_of_a_side_chat_when_nothing_waits(self) -> None:
         self.feed(said("hola " + SECRET))
-        self.assertEqual(len(self.chat._sides), 0)
+        self.assertEqual(len(self.chat._places), 0)
         self.hold()
         self.feed(said("a medias " + SECRET)[:-1])
-        self.assertEqual(len(self.chat._sides), 1)
+        self.assertEqual(len(self.chat._places), 1)
         self.feed(said("a medias " + SECRET)[-1:])
-        self.assertEqual(sum(len(side.texts) for side in self.chat._sides.values()), 0)    # acabado: fuera
+        self.assertEqual([said.text for said in self.chat._places[SIDE].said.values()], [""])     # acabado: fuera
         self.chat.forget("prueba")
         self.feed(said("otra"))
-        self.assertEqual(len(self.chat._sides), 0)
+        self.assertEqual(len(self.chat._places), 0)
 
     def test_it_keeps_only_a_few_messages_and_chats(self) -> None:
         self.hold()
         for number in range(30):
             self.feed(said("a medias", message=f"m{number}")[:-1])
-        self.assertLessEqual(len(self.chat._sides[SIDE].texts), chat_approval.SIDE_MESSAGES)
+        self.assertLessEqual(len(self.chat._places[SIDE].said), chat_approval.SIDE_MESSAGES)
         for number in range(12):
             self.feed(said("a medias", chat=f"chat-{number}")[:-1], chat=f"chat-{number}")
-        self.assertLessEqual(len(self.chat._sides), chat_approval.SIDE_CHATS)
+        self.assertLessEqual(len(self.chat._places), chat_approval.SIDE_CHATS)
 
     def test_odd_events_do_not_break_it_and_nothing_said_reaches_the_log(self) -> None:
         reference = self.hold()
@@ -469,11 +474,25 @@ class ServiceTest(unittest.TestCase):
 
     def test_muse_is_given_the_reference_with_the_refusal(self) -> None:
         told = self.held()
-        self.assertIn("If you are in a side chat", told)
+        self.assertIn("In whatever chat you are", told)
         reference = self.chat.reference()
         self.assertRegex(reference, r"^ZL-\w{5}$")
         self.assertIn(reference, told)
         self.assertIn(reference, self.held())               # insiste: la misma
+
+    def test_after_something_else_the_old_reference_is_dead_and_muse_is_told_so(self) -> None:
+        # Visto con un Muse de verdad (2026-12-22): preguntó otra vez con la referencia vieja, sin repetir la orden.
+        self.service.executor.run = lambda *_, **__: self.fail("se ejecutó")
+        for number, chat in enumerate(("", SIDE)):
+            told, old, at = self.held(), self.chat.reference(), 1_000_000 + 1000 * number
+            self.assertIn("call this same command again before asking", told)
+            for event in (said("¿Pongo el volumen? " + old, chat=chat, message=f"a{number}", started=at + 100)
+                          + [owner("consulta la hora", at + 200, chat=chat)]
+                          + said("Antes, ¿lo confirmas? " + old, chat=chat, message=f"b{number}", started=at + 300)
+                          + [owner("sí", at + 400, chat=chat)]):
+                self.chat.take_side(chat, event) if chat else self.chat.take(event)
+            self.assertNotIn(old, self.held())
+            self.chat.forget("prueba")
 
     def allowed_in(self, chat: str, name: str, params: dict) -> tuple[dict, dict]:
         """Muse pide algo, el dueño dice que sí en ``chat`` y Muse lo repite: lo que recibe y lo que se ejecutó."""
@@ -482,10 +501,11 @@ class ServiceTest(unittest.TestCase):
         self.service.executor.objection = lambda *_: None
         self.assertFalse(self.service.run_command(name, dict(params))["ok"])
         if chat:
-            for event in said("¿Me dejas? " + self.chat.reference(), chat=chat) + [owner("sí", 3000, chat=chat)]:
+            for event in said("¿Me dejas? " + self.chat.reference(), chat=chat, message=self.chat.reference()) + [
+                    owner("sí", 3000, chat=chat)]:
                 self.chat.take_side(chat, event)
         else:
-            self.chat.take(SideChatTest.main_said(1_000_100))
+            self.chat.take(SideChatTest.main_said(1_000_100, "¿Me dejas? " + self.chat.reference()))
             self.chat.take(owner("sí", 1_000_900, chat=""))
         result = self.service.run_command(name, dict(params))
         self.assertTrue(result["ok"], result)
@@ -506,11 +526,74 @@ class ServiceTest(unittest.TestCase):
         self.assertTrue(self.perms.set("pc.controls", "allow"))
         self.assertNotIn("go_on", self.service.run_command("pc.volume", {"level": 40})["payload"])
 
+    def test_a_yes_to_another_question_runs_nothing(self) -> None:
+        # La revisión de la 0.1.142: con una sola petición esperando, el «sí» al resumen subía el volumen.
+        ran: list[str] = []
+        self.service.executor.run = lambda name, *more, **named: ran.append(name) or {"ok": True, "payload": {}}
+        for chat in ("", SIDE):
+            self.chat.forget("prueba")
+            self.held()
+            asked = "¿Me dejas? " + self.chat.reference()
+            for event in (said(asked, chat=chat, started=1_000_100) + said("¿Más largo?", chat=chat, message="m2", started=1_000_200)
+                          + [owner("sí", 1_000_300, chat=chat)]):
+                self.chat.take_side(chat, event) if chat else self.chat.take(event)
+            self.assertNotIn(asked[-8:], self.held())           # hay que preguntarlo otra vez, con otra referencia
+            self.assertEqual(ran, [])
+            # Ni un «sí» que cita algo de antes de la petición, que aquí no se conoce.
+            for event in (said("¿Me dejas? " + self.chat.reference(), chat=chat, message="m2b", started=1_000_320)
+                          + [owner("sí", 1_000_340, chat=chat, reply_to_message_id="el-resumen")]):
+                self.chat.take_side(chat, event) if chat else self.chat.take(event)
+            self.held()
+            self.assertEqual(ran, [])
+            # Ni el botón «Sí» de una pregunta vieja: con un Muse de verdad aprobó la nueva (2026-12-22).
+            for event in (said("¿Me dejas? " + self.chat.reference(), chat=chat, message="m2c", started=1_000_350)
+                          + [owner("Sí", 1_000_360, chat=chat, origin=tap("assistant-msg-m2b"))]):
+                self.chat.take_side(chat, event) if chat else self.chat.take(event)
+            self.held()
+            self.assertEqual(ran, [])
+            # Y preguntado bien, vale: una vez.
+            for event in (said("¿Me dejas? " + self.chat.reference(), chat=chat, message="m3", started=1_000_400)
+                          + [owner("Sí", 1_000_500, chat=chat, origin=tap("assistant-msg-m3"))]):
+                self.chat.take_side(chat, event) if chat else self.chat.take(event)
+            self.assertTrue(self.service.run_command("pc.volume", {"level": 40})["ok"])
+            self.held()
+            self.assertEqual(ran, ["pc.volume"])
+            ran.clear()
+
+    def test_each_time_it_listens_again_what_was_last_said_is_unknown(self) -> None:
+        told: list[str] = []
+        self.chat.listening_again = lambda chat="": told.append(chat)
+        session = FakeSession({SIDE: []}, ends=True)
+        with self.assertLogs("musewin", "INFO"):
+            self.follow(session, lambda: self.service.side_chats.take(self.changed),
+                        wait=lambda: len(session.asked) >= service_win.SIDE_TRIES)
+        self.assertEqual(told, session.asked)
+        told.clear()
+
+        class Main(FakeSession):
+            async def subscribe_chat(self, session_id=None, *, opened=None):
+                opened.set()
+                async for event in super().subscribe_chat(session_id):
+                    yield event
+
+        async def main() -> None:
+            session = Main({}, ends=True)
+            following = asyncio.ensure_future(self.service._follow_chat(session, quick_chat.Doing(None)))
+            while len(session.asked) < 3:
+                await asyncio.sleep(0.01)
+            following.cancel()
+            await asyncio.gather(following, return_exceptions=True)
+            self.assertEqual(told, [""] * len(session.asked))
+
+        self.service._owner_lines = quick_chat.OwnerLines(NODE)
+        with mock.patch.object(service_win, "CHAT_AGAIN_S", 0.01):
+            asyncio.run(asyncio.wait_for(main(), 20))
+
     def test_no_reference_when_it_is_not_waiting_for_a_chat_answer(self) -> None:
         for decision in (Decision.DENY, Decision.TIMEOUT, Decision.OFF, Decision.BUSY_CHAT, Decision.ALLOW_CHAT):
-            self.assertEqual(self.service._in_side_chat(decision), "")
+            self.assertEqual(self.service._question_reference(decision), "")
         self.service.chat_approvals = None
-        self.assertEqual(self.service._in_side_chat(Decision.ASKED_CHAT), "")
+        self.assertEqual(self.service._question_reference(Decision.ASKED_CHAT), "")
 
     def follow(self, session, prepare=lambda: None, wait=lambda: None):
         """Deja algo esperando con el servicio conectado a ``session`` y devuelve lo que Muse recibe al insistir."""

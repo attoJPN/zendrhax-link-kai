@@ -181,9 +181,8 @@ two more. Both are fixed, each with its test:
 1. With approvals from the chat on, a "yes" or "no" to something else in the
    main chat could decide a request Muse had asked about in a side chat. Now,
    once the PC has seen the request's reference in a side chat, only that
-   chat can answer it. Until it has seen it, the main chat's rule applies: if
-   Muse asks in a side chat without the reference and also writes in the main
-   chat, a "yes" there still counts for what was waiting.
+   chat can answer it. What it left open in the main chat is closed by the
+   fifth check, below.
 2. Turning off "Run your step routines" did not stop a routine already
    running. Now the step under way finishes and no other runs, even if you
    turn it back on, whether Muse or the PC started it.
@@ -191,6 +190,44 @@ two more. Both are fixed, each with its test:
 Both tested with stand-ins. The first was also seen once with a real Muse, on
 the author's PC (2026-12-22, version 0.1.141): a "yes" in the main chat, while
 a command waited in a side chat, did not approve that command.
+
+A fifth check, of version 0.1.142, found that a "yes" could approve something
+you were not answering. With approvals from the chat on, if Muse asked for a
+permission in a side chat, then asked you something else (a longer summary, for
+example) and you said "yes", the PC took it as the permission. Looking into it
+we saw the main chat did the same, even when Muse had not asked for the
+permission there. Version 0.1.142 checked this only when several requests were
+waiting.
+
+Now there is one rule for every chat: a "yes" or "no" only counts if the last
+thing Muse said in that chat is the question, with its reference (like
+ZL-47K9M) and no other. If Muse changed the subject, the request is forgotten
+and Muse has to ask again. The tests build every short conversation (questions,
+other subjects and answers, in one or several chats, with one or two requests,
+and with cuts in what the PC hears) and compare the result with the rule
+written separately.
+
+A sixth check, of that fix before it was published, found one more way: a "yes"
+that quoted an older message of Muse, from before the request, still approved
+the request. Now, if your answer quotes a message, it only counts when the
+quoted message is that very question. Quoting anything else, or something the
+PC cannot recognise, approves nothing. The tests now include quotes too.
+
+Trying it with a real Muse showed one more: the "Yes" button of an old question
+can still be tapped, and it approved the new request that was waiting. Now a
+button only counts if it belongs to that very question.
+
+Each fix was tried on 2026-12-22, on the author's PC, with a real Muse,
+changing the volume. In the main chat, a "yes" to another question,
+a "yes" quoting another message and the button of an old question approved
+nothing; the button of the right question and a "yes" quoting it did. In a side
+chat, the quote of another message and the old button approved nothing either.
+The cuts in what the PC hears were tested only with stand-ins for Muse.
+
+What stays open: if Muse puts the permission and another question in the same
+message, the PC cannot tell which one your "yes" answers. Muse is told not to,
+which is an instruction, not a guarantee. If a message asks two things, answer
+in other words or say "no".
 
 ### What has not been tested
 
@@ -260,15 +297,15 @@ a command waited in a side chat, did not approve that command.
   version 0.1.141: a screenshot allowed in a side chat arrived in that chat,
   and after the "yes" to one command Muse asked for the next by itself, 3
   seconds later. It depends on Muse writing the reference the PC gives it: if
-  Muse leaves it out, the answer in that side chat is not read. Once the PC
+  Muse leaves it out, the answer is not read. Once the PC
   knows a question belongs to a side chat, another one can wait in a different
-  chat; then a "yes" there only counts if that question is the last thing Muse
-  said in that chat. Seen once with a real Muse on 2026-12-22, with version
+  chat. Seen once with a real Muse on 2026-12-22, with version
   0.1.142: a command waited in a side chat, the volume was allowed from the
   main chat, and the command kept waiting. Not tested with a real Muse:
-  answering the side chat's question after that, a picture that needs no
-  permission asked from a side chat, a "no", two side chats talking at once,
-  and a side chat on the phone app.
+  answering the side chat's question after that, a "yes" in a side chat since
+  the latest fixes, a "no" in a side chat (in the main chat it worked), a
+  picture that needs no permission asked from a side chat, two side chats
+  talking at once, and a side chat on the phone app.
 - More than one Muse: the list of Muses and their folders were tested with
   test folders. In a copy of the app with a simulated engine, the "add"
   window was opened and cancelled (nothing saved), and the app was started
@@ -462,10 +499,8 @@ encontró otros dos. Están arreglados, cada uno con su prueba:
 1. Con los permisos por chat encendidos, un «sí» o un «no» a otra cosa en el
    chat principal podía decidir algo que Muse había preguntado en un chat
    lateral. Ahora, en cuanto el PC ha visto la referencia de la petición en un
-   chat lateral, solo ese chat puede contestarla. Mientras no la ha visto vale
-   la regla del principal: si Muse pregunta en un chat lateral sin la
-   referencia y además escribe en el principal, un «sí» allí sigue contando
-   para lo que esperaba.
+   chat lateral, solo ese chat puede contestarla. Lo que dejaba abierto en el
+   principal lo cierra la quinta comprobación, más abajo.
 2. Apagar «Lanzar tus rutinas de pasos» no paraba una rutina que ya estaba en
    marcha. Ahora acaba el paso en curso y no se hace ninguno más, aunque la
    vuelvas a encender, la lanzara Muse o el PC.
@@ -473,6 +508,44 @@ encontró otros dos. Están arreglados, cada uno con su prueba:
 Los dos, probados con dobles. El primero se vio además una vez con un Muse de
 verdad, en el PC del autor (2026-12-22, versión 0.1.141): un «sí» en el
 principal, con una orden esperando en un chat lateral, no aprobó esa orden.
+
+Una quinta comprobación, de la versión 0.1.142, encontró que un «sí» podía
+aprobar algo a lo que no estabas contestando. Con los permisos por chat
+encendidos, si Muse pedía un permiso en un chat lateral, luego te preguntaba
+otra cosa (un resumen más largo, por ejemplo) y decías «sí», el PC lo tomaba
+como el permiso. Al mirarlo vimos que el chat principal hacía lo mismo, incluso
+si Muse no había pedido allí el permiso. La 0.1.142 solo miraba esto cuando
+esperaban varias peticiones.
+
+Ahora hay una sola regla para todos los chats: un «sí» o un «no» solo cuenta si
+lo último que Muse dijo en ese chat es la pregunta, con su referencia (como
+ZL-47K9M) y ninguna otra. Si Muse cambió de tema, la petición se olvida y tiene
+que volver a preguntar. Las pruebas forman todas las conversaciones cortas
+posibles (preguntas, otros temas y respuestas, en uno o varios chats, con una o
+dos peticiones, y con cortes en lo que el PC oye) y comparan el resultado con la
+regla escrita aparte.
+
+Una sexta comprobación, de ese arreglo antes de publicarlo, encontró otra vía:
+un «sí» que citaba un mensaje antiguo de Muse, anterior a la petición, todavía
+la aprobaba. Ahora, si tu respuesta cita un mensaje, solo cuenta cuando el
+mensaje citado es justo esa pregunta. Citar cualquier otro, o algo que el PC no
+reconoce, no aprueba nada. Las pruebas ya incluyen también las citas.
+
+Al probarlo con un Muse de verdad salió otra: el botón «Sí» de una pregunta
+vieja se puede seguir pulsando, y aprobó la petición nueva que esperaba. Ahora
+un botón solo cuenta si es de justo esa pregunta.
+
+Cada arreglo se probó el 2026-12-22, en el PC del autor, con un Muse de verdad,
+cambiando el volumen. En el chat principal, un «sí» a otra
+pregunta, un «sí» que citaba otro mensaje y el botón de una pregunta vieja no
+aprobaron nada; el botón de la pregunta correcta y un «sí» que la citaba, sí. En
+un chat lateral, citar otro mensaje y el botón viejo tampoco aprobaron nada. Los
+cortes en lo que el PC oye se probaron solo con dobles de Muse.
+
+Lo que sigue abierto: si Muse junta en un mismo mensaje el permiso y otra
+pregunta, el PC no puede saber a cuál responde tu «sí». Se le pide que no lo
+haga, y eso es una instrucción, no una garantía. Si un mensaje pregunta dos
+cosas, contesta con otras palabras o di «no».
 
 ### Lo que no está probado
 
@@ -542,15 +615,15 @@ principal, con una orden esperando en un chat lateral, no aprobó esa orden.
   ejecutó. Otra vez el 2026-12-22, con la 0.1.141: una captura permitida en un
   chat lateral llegó a ese chat, y tras el «sí» a un comando Muse pidió el
   siguiente él solo, a los 3 segundos. Depende de que Muse escriba la
-  referencia que el PC le da: si no la pone, la respuesta de ese chat lateral
+  referencia que el PC le da: si no la pone, la respuesta
   no se lee. Cuando el PC ya sabe que una pregunta es de un chat lateral, otra
-  puede esperar en un chat distinto; entonces un «sí» allí solo cuenta si esa
-  pregunta es lo último que Muse dijo en ese chat. Visto una vez con un Muse de
+  puede esperar en un chat distinto. Visto una vez con un Muse de
   verdad el 2026-12-22, con la 0.1.142: una orden esperaba en un chat lateral,
   el volumen se permitió desde el principal y la orden siguió esperando. Sin
-  probar con un Muse de verdad: contestar después la del chat lateral, una foto
-  sin permiso pedida desde un chat lateral, un «no», dos chats laterales
-  hablando a la vez y un chat lateral desde la app del móvil.
+  probar con un Muse de verdad: contestar después la del chat lateral, un «sí»
+  en un chat lateral desde los últimos arreglos, un «no» en un chat lateral (en
+  el principal funcionó), una foto sin permiso pedida desde un chat lateral, dos
+  chats laterales hablando a la vez y un chat lateral desde la app del móvil.
 - Más de un Muse: la lista de Muses y sus carpetas se probaron con carpetas
   de prueba. En una copia de la app con un motor simulado se abrió y se
   canceló la ventana de «añadir» (sin guardar nada) y se arrancó la app con

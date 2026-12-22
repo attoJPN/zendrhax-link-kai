@@ -210,12 +210,19 @@ SIDE_WATCH_S = 15 * 60.0    # lo mismo que espera una petición (``chat_approval
 SIDE_POLL_S = 1.0
 SIDE_RETRY_S = 2.0
 SIDE_TRIES = 6
-_IN_SIDE_CHAT = (" If you are in a side chat (any chat other than the owner's main chat with you), end your "
-                 "question with this reference, exactly as written: {reference}. In a side chat the PC finds your "
-                 "question only by that reference, and takes the owner's next message there as the answer. If you "
-                 "are not sure which chat you are in, include it.")
-_ASKED_ELSEWHERE = (" The owner was already asked for this exact command in a side chat, and only their answer there "
-                    "counts. If that is not this chat, do not ask again here: tell them to answer there.")
+_WITH_REFERENCE = (" In whatever chat you are, the main one or a side chat, end that question with this reference, "
+                   "exactly as written: {reference}. The PC finds your question only by it, and the owner's yes "
+                   "counts only if your last message in that chat before it is that question with its reference. So "
+                   "ask nothing else in that message, write nothing after it, and keep any other question for after "
+                   "their answer. If they write anything other than yes or no, this request is forgotten and its "
+                   "reference stops working: do what they say, and if this is still wanted, call this same command "
+                   "again before asking. Whenever you ask again, call it first and use the reference it gives you.")
+_ASKED_ELSEWHERE = {
+    "": "",
+    "main": (" You already asked the owner for this exact command in the main chat, and only their answer there "
+             "counts. If you are in a side chat, do not ask again here: tell them to answer in the main chat."),
+    "side": (" You already asked the owner for this exact command in a side chat, and only their answer there "
+             "counts. If that is not this chat, do not ask again here: tell them to answer there.")}
 _NETWORK_IN_CHAT = ("\n\nWhat needs the yes now is only connecting to another computer, \"{host}\": nothing was "
                     "opened there yet. Tell the owner its name, and that Windows signs in with their account and sends "
                     "it a fingerprint of their password just by connecting, so they should say yes only if they know "
@@ -505,7 +512,7 @@ class WindowsService(Service):
                         decision, result = Decision.PAUSED, error(pause.REFUSAL)
                     elif not decision.allowed:
                         log.info("%s not run: %s", name, decision.value)
-                        result = error(_REFUSALS[decision] + self._in_side_chat(decision) + self._would_press(name)
+                        result = error(_REFUSALS[decision] + self._question_reference(decision) + self._would_press(name)
                                        + self._answer_in_chat(decision))
                     elif withdrawn is not None and withdrawn():
                         decision, result = Decision.OFF, error(step_routines.WITHDRAWN)
@@ -541,7 +548,7 @@ class WindowsService(Service):
                     result["payload"]["go_on"] = _GO_ON
             else:
                 log.info("%s not run: %s", name, decision.value)
-                result = error(_REFUSALS[decision] + self._in_side_chat(decision) + self._would_press(name) + self._answer_in_chat(decision) + (
+                result = error(_REFUSALS[decision] + self._question_reference(decision) + self._would_press(name) + self._answer_in_chat(decision) + (
                     _ADMIN_IN_CHAT if (name == "system.admin" and decision is Decision.ASKED_CHAT) else "")
                     + (_writing_in_chat(name, params, self._reads_freely(params)) if decision is Decision.ASKED_CHAT else ""))
         except Exception as exc:
@@ -552,15 +559,15 @@ class WindowsService(Service):
                                  int((time.monotonic() - started) * 1000))
         return result
 
-    def _in_side_chat(self, decision: Decision) -> str:
-        """Lo que espera el «sí» del dueño también puede responderse en un chat lateral: la referencia que Muse tiene
-        que escribir allí, y se empiezan a escuchar los chats laterales que se han movido hace poco."""
+    def _question_reference(self, decision: Decision) -> str:
+        """La referencia que Muse tiene que poner en su pregunta, esté en el chat que esté. Y como puede estar en uno
+        lateral, se empiezan a escuchar los que se han movido hace poco."""
         chat = self.chat_approvals
         reference = chat.reference() if decision is Decision.ASKED_CHAT and chat is not None else ""
         if not reference:
             return ""
         self._watch_sides()
-        return _IN_SIDE_CHAT.format(reference=reference) + (_ASKED_ELSEWHERE if chat.tied() else "")
+        return _WITH_REFERENCE.format(reference=reference) + _ASKED_ELSEWHERE[chat.tied()]
 
     def _to_its_chat(self, name: str, params: dict, decision: Decision) -> dict:
         """Una foto que el dueño permitió en un chat lateral va a ese chat, aunque Muse no diga en cuál está."""
@@ -600,6 +607,7 @@ class WindowsService(Service):
 
         async def listen() -> None:
             nonlocal count
+            chat.listening_again(found)
             async for event in session.subscribe_chat(found):
                 count += 1
                 chat.take_side(found, event)
@@ -689,7 +697,7 @@ class WindowsService(Service):
                 local_paths.grant(host)
                 continue
             log.info("%s not run: it leads to another computer: %s", name, decision.value)
-            return decision, error(_REFUSALS[decision] + self._in_side_chat(decision) + self._answer_in_chat(decision) + (
+            return decision, error(_REFUSALS[decision] + self._question_reference(decision) + self._answer_in_chat(decision) + (
                 _NETWORK_IN_CHAT.format(host=host)
                                                           if decision is Decision.ASKED_CHAT else ""))
         return None
@@ -965,6 +973,8 @@ class WindowsService(Service):
             listening.add_done_callback(
                 lambda done: None if done.cancelled() else log.info("chat messages: listening"))
             started = time.monotonic()
+            if self.chat_approvals is not None:
+                self.chat_approvals.listening_again()
             try:
                 async for event in session.subscribe_chat(opened=opened):
                     count += 1

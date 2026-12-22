@@ -1438,7 +1438,7 @@ class ScreenActionsTest(unittest.TestCase):
                     self.assertFalse(result["ok"])
                     self.assertEqual(did, [])
                 at = 1_000_100 + len(history) * 100_000
-                history.extend((muse_event(at), chat_event(answer, at + 60_000)))
+                history.extend((asking(chat, at), chat_event(answer, at + 60_000)))
                 result, did = send({**wipe, "reason": "dicho de otra forma"})
                 self.assertEqual((result["ok"], did), (answer == "sí", clicks), result)
                 self.assertFalse(chat.waiting())
@@ -1449,7 +1449,7 @@ class ScreenActionsTest(unittest.TestCase):
             # Con su «sí», un clic en otro punto no lo aprovecha: pide el suyo. El mismo, contado con otras
             # palabras, sí pasa: la razón no se ejecuta.
             at = 1_000_100 + len(history) * 100_000
-            history.extend((muse_event(at), chat_event("sí", at + 60_000)))
+            history.extend((asking(chat, at), chat_event("sí", at + 60_000)))
             result, did = send({"steps": [{"do": "click", "x": 350, "y": 97}], "reason": "lo mismo"})
             self.assertEqual((result["ok"], did), (False, []))
             result, did = send({**wipe, "reason": "y otra más"})
@@ -5430,6 +5430,12 @@ def muse_event(at_ms: int, **extra) -> dict:
     return {"event": "message.assistant", "payload": row}
 
 
+def asking(chat: ChatApprovals, at_ms: int | None) -> dict:
+    """Muse pregunta en el chat principal por lo que espera, con su referencia; si nada espera, dice cualquier cosa."""
+    waiting = [question.reference for question in chat._questions.values() if question.decision is None]
+    return muse_event(at_ms, display_text=" ".join(["¿Me das permiso?", *waiting[-1:]]))
+
+
 class FakeAppLink:
     """La app, para ``ChatApprovals``: en la ventana nadie responde."""
 
@@ -5880,6 +5886,9 @@ class ChatApprovalTest(unittest.TestCase):
         self.other = Request("system.run", "Muse quiere ejecutar este comando en tu PC:", "Get-Date", text="Get-Date")
         self.chat.take(chat_event("abre el bloc de notas", 1_000_100))      # lo que el dueño pidió
 
+    def asks(self, at_ms: int | None) -> dict:
+        return asking(self.chat, at_ms)
+
     def test_a_gadget_mark_is_not_the_muse_app(self) -> None:
         self.assertIsNone(chat_approval.read(chat_event("sí", 10, app="musegadget"), "pc-1"))
         self.assertIsNone(chat_approval.read(chat_event("sí", 10, app="MuseGadget"), "pc-1"))
@@ -5908,22 +5917,31 @@ class ChatApprovalTest(unittest.TestCase):
         self.assertIsNone(read({"event": "message.assistant", "payload": chat_event("sí", 5)["payload"]}))
         self.assertIsNone(read({"event": "message.user", "payload": "sí"}))
         self.assertIsNone(read("sí"))
-        spoke = chat_approval.muse_spoke_at
-        self.assertEqual(spoke(muse_event(7)), 7)
-        for event in (chat_event("sí", 7), muse_event(7, is_thread=True), muse_event(7, role="user"),
-                      muse_event(7, transcript_surface="side_chat"), muse_event("7"), muse_event(True),
-                      {"event": "delta.text_append", "payload": muse_event(7)["payload"]}, None):
-            self.assertIsNone(spoke(event))
+
+    def test_only_muse_in_the_main_chat_can_ask_there(self) -> None:
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        text = "¿Me das permiso? " + self.chat.reference()
+        for event in (chat_event(text, 1_000_300), muse_event(1_000_300, display_text=text, is_thread=True),
+                      muse_event(1_000_300, display_text=text, role="user"),
+                      muse_event(1_000_300, display_text=text, transcript_surface="side_chat"),
+                      muse_event(1_000_300, display_text=text, message_id=None), None, 3, {"event": "message.assistant"}):
+            self.chat.take(event)
+            self.chat.recent = lambda event=event: [event]
+            self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+            self.assertEqual(self.chat.tied(), "", event)
+        self.chat.recent = lambda: [muse_event(1_000_300, display_text=text)]
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        self.assertEqual(self.chat.tied(), "main")
 
     def test_muse_asks_and_the_owners_yes_lets_the_same_command_through_once(self) -> None:
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
         self.assertEqual(self.link.window, [])                  # sin ventana y sin esperar: pregunta Muse
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # Muse insiste: sigue esperando
         self.chat.take(chat_event("sí", 1_000_200))             # antes de que Muse preguntara: no es una respuesta
-        self.chat.take(muse_event(1_000_050))                   # un mensaje de Muse anterior a la negativa
+        self.chat.take(muse_event(1_000_050))                   # Muse habla, pero no es la pregunta: sin referencia
         self.chat.take(chat_event("sí", 1_000_250))
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
-        self.chat.take(muse_event(1_000_300))                   # Muse pregunta
+        self.chat.take(self.asks(1_000_300))                   # Muse pregunta
         self.chat.take(chat_event("sí", 1_000_299))                              # anterior a la pregunta
         self.chat.take(chat_event("sí", 1_000_400, device="homelink-otro", app=None))    # otro aparato
         self.chat.take(chat_event("sí", 1_000_400, device=self.NODE, app=None))          # este PC
@@ -5935,14 +5953,14 @@ class ChatApprovalTest(unittest.TestCase):
         # Vale una vez; y lo otro, recién pedido, espera su propia pregunta y no deja pasar más.
         self.assertIs(self.chat.ask(self.request), Decision.BUSY_CHAT)
         self.chat.take(chat_event("Sí.", 1_000_500))            # el mismo sí, repetido, no vale para lo nuevo
-        self.chat.take(muse_event(1_000_300))
+        self.chat.take(self.asks(1_000_300))
         self.assertIs(self.chat.ask(self.request), Decision.BUSY_CHAT)
         self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)
         self.assertEqual(self.link.window, [])
 
     def test_from_the_quick_chat_permissions_are_asked_in_the_window(self) -> None:
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
-        self.chat.take(muse_event(1_000_300))
+        self.chat.take(self.asks(1_000_300))
         self.chat.owner_at_app()                                # el dueño contesta «sí» en el globo de la app
         self.chat.take(chat_event("sí", 1_000_400, device=self.NODE, app=None))
         self.assertFalse(self.chat.waiting())
@@ -5960,15 +5978,15 @@ class ChatApprovalTest(unittest.TestCase):
 
     def test_no_denies_once(self) -> None:
         self.chat.ask(self.request)
-        self.chat.take(muse_event(1_000_300))
-        self.chat.take(muse_event(1_000_350))                   # Muse escribe dos mensajes
+        self.chat.take(self.asks(1_000_300))
+        self.chat.take(self.asks(1_000_350))                   # Muse escribe dos mensajes
         self.chat.take(chat_event("No", 1_000_400))
         self.assertIs(self.chat.ask(self.request), Decision.DENY_CHAT)
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # también vale una vez
 
     def test_one_answer_is_for_one_request(self) -> None:
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
-        self.chat.take(muse_event(1_000_300))                   # Muse ya se lo preguntó al dueño
+        self.chat.take(self.asks(1_000_300))                   # Muse ya se lo preguntó al dueño
         self.assertIs(self.chat.ask(self.other), Decision.BUSY_CHAT)         # lo otro ni se guarda
         self.assertFalse(Decision.BUSY_CHAT.allowed)
         self.assertIn("one at a time", service_win._REFUSALS[Decision.BUSY_CHAT])
@@ -5977,7 +5995,7 @@ class ChatApprovalTest(unittest.TestCase):
         self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
         self.chat.take(chat_event("sí", 1_000_400))             # el mismo sí no vale dos veces
         self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)
-        self.chat.take(muse_event(1_000_500))
+        self.chat.take(self.asks(1_000_500))
         self.chat.take(chat_event("sí", 1_000_600))
         self.assertIs(self.chat.ask(self.other), Decision.ALLOW_CHAT)
 
@@ -5987,7 +6005,7 @@ class ChatApprovalTest(unittest.TestCase):
         self.assertIs(self.chat.ask(self.other), Decision.BUSY_CHAT)
         self.now[0] += chat_approval.REPLACE_AFTER_S + 1
         self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)        # no lo preguntó: cede
-        self.chat.take(muse_event(1_000_300))
+        self.chat.take(self.asks(1_000_300))
         self.chat.take(chat_event("sí", 1_000_400))
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # una respuesta, una petición
         self.assertIs(self.chat.ask(self.other), Decision.ALLOW_CHAT)
@@ -5995,15 +6013,16 @@ class ChatApprovalTest(unittest.TestCase):
     def test_a_question_asked_in_the_chat_is_found_before_another_request_is_held(self) -> None:
         self.chat.ask(self.request)
         # Muse preguntó, pero su mensaje no llegó en directo: está en el historial.
-        self.chat.recent = lambda: [muse_event(1_000_300)]
+        self.now[0] += chat_approval.REPLACE_AFTER_S + 1
+        self.chat.recent = lambda: [self.asks(1_000_300)]
         self.assertIs(self.chat.ask(self.other), Decision.BUSY_CHAT)
 
     def test_a_yes_to_the_first_request_never_lets_a_second_one_through(self) -> None:
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
         # Muse pregunta por lo primero; su mensaje llega en directo sin hora, y pide otra cosa en paralelo.
-        self.chat.take(muse_event(None))
+        self.chat.take(self.asks(None))
         self.assertIs(self.chat.ask(self.other), Decision.BUSY_CHAT)
-        self.chat.take(muse_event(1_000_300))                   # en el historial, ya con hora
+        self.chat.take(self.asks(1_000_300))                   # en el historial, ya con hora
         self.chat.take(chat_event("sí", 1_000_400))
         self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)       # lo otro se pregunta aparte
         self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)     # el sí era para lo primero
@@ -6012,7 +6031,7 @@ class ChatApprovalTest(unittest.TestCase):
 
     def test_nothing_said_before_a_request_was_held_can_be_its_question(self) -> None:
         # Muse pregunta otra cosa y el dueño responde «sí» mientras Muse sigue trabajando.
-        said = [muse_event(1_000_300)]
+        said = [self.asks(1_000_300)]
         self.chat.recent = lambda: said
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
         said.append(chat_event("sí", 1_000_400))
@@ -6026,7 +6045,7 @@ class ChatApprovalTest(unittest.TestCase):
         target = str(folder / "notas.txt")
         asked = {"path": target, "content_b64": "aG9sYQ==", "reason": "guardar la nota"}
         self.assertIs(approver.check("file.write", dict(asked)), Decision.ASKED_CHAT)
-        self.chat.take(muse_event(1_000_300))
+        self.chat.take(self.asks(1_000_300))
         self.chat.take(chat_event("sí", 1_000_400))
         # Mismo archivo, otro contenido: el permiso enseña lo mismo, pero no es lo que se aprobó.
         self.assertIs(approver.check("file.write", {**asked, "content_b64": "b3Rybw=="}), Decision.ASKED_CHAT)
@@ -6042,18 +6061,18 @@ class ChatApprovalTest(unittest.TestCase):
 
     def test_what_was_pending_does_not_outlive_the_switch_a_pause_or_a_permission_change(self) -> None:
         self.chat.ask(self.request)
-        self.chat.take(muse_event(1_000_300))
+        self.chat.take(self.asks(1_000_300))
         self.on[0] = False                                      # el dueño apaga «responder desde el chat»
         self.chat.take(chat_event("sí", 1_000_400))
         self.on[0] = True
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # hay que pedirlo de nuevo
-        self.chat.take(muse_event(1_000_500))
+        self.chat.take(self.asks(1_000_500))
         self.chat.take(chat_event("sí", 1_000_600))             # un sí ya dado y sin usar...
         self.on[0] = False
         self.assertIs(self.chat.ask(self.request), Decision.TIMEOUT)         # ...con el interruptor apagado: ventana
         self.on[0] = True
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # y tampoco vale al encenderlo
-        self.chat.take(muse_event(1_000_700))
+        self.chat.take(self.asks(1_000_700))
         self.chat.take(chat_event("sí", 1_000_800))
         self.assertEqual(self.chat.forget("the owner paused Muse"), 1)       # pausa o cambio de permisos
         self.assertFalse(self.chat.waiting())
@@ -6063,7 +6082,7 @@ class ChatApprovalTest(unittest.TestCase):
         self.chat.forget("test")
         self.admin[0] = True
         self.assertIs(self.chat.ask(elevated), Decision.ASKED_CHAT)
-        self.chat.take(muse_event(1_000_900))
+        self.chat.take(self.asks(1_000_900))
         self.admin[0] = False
         self.chat.take(chat_event("sí", 1_001_000))
         self.admin[0] = True
@@ -6076,12 +6095,12 @@ class ChatApprovalTest(unittest.TestCase):
 
     def test_if_the_owner_writes_something_else_a_later_yes_is_not_for_this(self) -> None:
         self.chat.ask(self.request)
-        self.chat.take(muse_event(1_000_300))
+        self.chat.take(self.asks(1_000_300))
         self.chat.take(chat_event("mejor dime qué tiempo hace", 1_000_400))
-        self.chat.take(muse_event(1_000_500))                   # "¿quieres que te lo mande cada día?"
+        self.chat.take(self.asks(1_000_500))                   # "¿quieres que te lo mande cada día?"
         self.chat.take(chat_event("sí", 1_000_600))
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # hay que volver a pedirlo
-        self.chat.take(muse_event(1_000_700))
+        self.chat.take(self.asks(1_000_700))
         self.chat.take(chat_event("sí", 1_000_800))
         self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
 
@@ -6102,18 +6121,18 @@ class ChatApprovalTest(unittest.TestCase):
         self.on[0] = True
         self.assertIs(self.chat.ask(elevated), Decision.ASKED_CHAT)
         self.assertEqual(len(self.link.window), 1)
-        self.chat.take(muse_event(1_000_200))
+        self.chat.take(self.asks(1_000_200))
         self.chat.take(chat_event("sí", 1_000_300))
         self.assertIs(self.chat.ask(elevated), Decision.ALLOW_CHAT)
         self.assertIs(self.chat.ask(elevated), Decision.ASKED_CHAT)     # una vez: el siguiente se vuelve a pedir
         self.admin[0] = False                                   # apagado otra vez: la ventana, aunque hubiera un sí
-        self.chat.take(muse_event(1_000_400))
+        self.chat.take(self.asks(1_000_400))
         self.chat.take(chat_event("sí", 1_000_500))
         self.assertIs(self.chat.ask(elevated), Decision.TIMEOUT)
 
     def test_an_answer_that_did_not_arrive_live_is_found_in_the_recent_chat(self) -> None:
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
-        self.chat.recent = lambda: [chat_event("sí", 1_000_400), muse_event(1_000_300),     # en cualquier orden
+        self.chat.recent = lambda: [chat_event("sí", 1_000_400), self.asks(1_000_300),     # en cualquier orden
                                     chat_event("abre el bloc de notas", 1_000_100), "ruido"]
         self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
         self.chat.recent = lambda: 1 / 0                        # si el historial falla, se sigue esperando
@@ -6123,17 +6142,17 @@ class ChatApprovalTest(unittest.TestCase):
     def test_with_nothing_seen_in_the_chat_an_old_yes_cannot_count(self) -> None:
         chat = ChatApprovals(self.link, lambda: True, self.NODE, now=lambda: self.now[0],
                              wall_ms=lambda: 1_000_000, retry_wait_s=0)
-        chat.recent = lambda: [muse_event(800_000), chat_event("sí", 810_000)]      # de hace más de dos minutos
+        chat.recent = lambda: [self.asks(800_000), chat_event("sí", 810_000)]      # de hace más de dos minutos
         self.assertIs(chat.ask(self.request), Decision.ASKED_CHAT)
         self.assertIs(chat.ask(self.request), Decision.ASKED_CHAT)
 
     def test_held_requests_and_answers_expire(self) -> None:
         self.chat.ask(self.request)
-        self.chat.take(muse_event(1_000_300))
+        self.chat.take(self.asks(1_000_300))
         self.now[0] += chat_approval.QUESTION_S + 1
         self.chat.take(chat_event("sí", 1_000_400))             # tarde
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
-        self.chat.take(muse_event(1_000_500))
+        self.chat.take(self.asks(1_000_500))
         self.chat.take(chat_event("sí", 1_000_600))
         self.now[0] += chat_approval.GRANT_S + 1                # Muse no lo repitió a tiempo
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
@@ -8298,12 +8317,12 @@ class OwnFilesTest(unittest.TestCase):
         request = Request("system.run", "t", "Get-Date", text="Get-Date")
         chat.take(chat_event("haz eso", 1_000_100))
         self.assertIs(chat.ask(request), Decision.ASKED_CHAT)
-        chat.take(muse_event(1_000_200))
+        chat.take(asking(chat, 1_000_200))
         chat.pc_typed(1_000_300, 1_000_900)                    # Muse usó el teclado justo entonces
         chat.take(chat_event("sí", 1_001_000))
         self.assertFalse(chat.waiting())                       # lo pendiente se olvida...
         self.assertIs(chat.ask(request), Decision.ASKED_CHAT)  # ...y hay que volver a pedirlo
-        chat.take(muse_event(1_100_000))
+        chat.take(asking(chat, 1_100_000))
         chat.take(chat_event("sí", 1_130_000))                 # el dueño, sin teclado de por medio
         self.assertIs(chat.ask(request), Decision.ALLOW_CHAT)
 

@@ -2428,15 +2428,77 @@ sigue sin poder encenderlo.
   el «sí» no vale, y tampoco si `file.write` reemplaza un archivo que ya existe: hace
   falta «sí, sin verlo entero», o decir que no y
   aprobarlo en el PC, donde «Ver el archivo entero» lo enseña todo.
-- **En un chat lateral, por referencia.** Lo de abajo («el primer mensaje del
-  dueño después de que Muse hablara») vale para el chat principal. Un chat
+- **La regla: lo último que Muse dijo en ese chat es la pregunta.** Vale igual
+  en el principal y en los laterales, con una petición esperando o con varias
+  (`_judge`). Un «sí» o un «no» del dueño se aplica a una petición solo si el
+  último mensaje de Muse en ese chat anterior a él trae su referencia y ninguna
+  otra (`_Said.asks`), y si, cuando cita un mensaje (`reply_to_message_id`), es
+  justo ese. Si no, lo que esperaba en ese chat se
+  olvida y Muse recibe otra referencia al repetir la orden. Hasta la 0.1.142 el
+  principal no pedía referencia («el primer mensaje del dueño después de que
+  Muse hablara») y un lateral solo miraba lo último que dijo Muse si esperaban
+  varias: un «sí» a «¿quieres un resumen más largo?» aprobaba el volumen que
+  seguía esperando (lo encontró una revisión externa el 2026-12-22 en un chat
+  lateral; al reproducirlo salió también en el principal).
+  - Cuenta como dicho un mensaje de Muse desde su primer trozo de texto, si solo
+    trae botones (`widgets`) o si llega entero al final. Uno vacío no cuenta, ni
+    una fila del historial que el chat no enseña (`visibility`).
+  - Si el dueño escribe otra cosa, la petición se olvida y su referencia deja de
+    valer. Visto con un Muse de verdad (2026-12-22, en el principal): Muse volvió
+    a preguntar con la referencia vieja, sin repetir la orden, y un «sí» a eso
+    no habría aprobado nada. Ahora el rechazo y la ayuda le dicen que antes de
+    volver a preguntar repita la orden y use la referencia que reciba.
+  - Una cita a cualquier otro mensaje no aprueba nada, se conozca o no: del
+    chat solo se sigue lo que Muse dice mientras algo espera (`SIDE_MESSAGES`
+    mensajes), así que uno anterior a la petición no se conoce. Antes solo se
+    descartaba la cita a un mensaje conocido, y un «sí» que citaba una pregunta
+    anterior a la petición la aprobaba (revisión externa del 2026-12-22, sobre
+    el arreglo sin publicar). Lo ilegible tampoco vale (`UNREADABLE`). Sin cita,
+    el campo llega vacío. Visto con un Muse de verdad (2026-12-22, principal):
+    citar otro mensaje no aprobó, y citar la pregunta sí.
+  - Los botones de una pregunta vieja se pueden seguir pulsando, y su «Sí» llega
+    como un mensaje escrito, sin cita. En esa misma prueba aprobó la petición
+    nueva. De qué mensaje es el botón viene en `metadata.message_origin`
+    (`kind` `options_widget`, `message_id`); ahora se le aplica la misma regla
+    que a una cita (`ChatMessage.tapped`), y un origen que no se entiende no
+    vale.
+  - Visto con un Muse de verdad, con todo lo anterior puesto (2026-12-22, el
+    volumen). En el principal: el botón viejo no aprobó y el de la pregunta sí;
+    dos preguntas seguidas (volumen y resumen) y un «sí», no aprobó; el botón
+    «No» negó. En un lateral: ni la cita a otro mensaje ni el botón viejo
+    aprobaron. El registro dice por qué no contó cada una. El «sí» que cita la
+    pregunta se vio en el principal antes del arreglo de los botones.
+  - El orden es el de la hora de comienzo del servidor (`started_at_ms`) y, si
+    falta, el de llegada. Un «sí» que llega tarde se compara con lo que Muse
+    había dicho antes de su hora, no con lo último que se oyó.
+  - Muse corta la escucha de vez en cuando. Al volver a escuchar
+    (`listening_again`) se borra lo último oído, porque en el hueco pudo decir
+    otra cosa. En el principal lo resuelve el historial (`_read_history`), con
+    la misma regla, y si se oyó algo que él aún no trae, manda lo que se oyó.
+    De un lateral no se sabe leer el historial: el «sí» no cuenta y se vuelve
+    a preguntar.
+  - Límite: un mensaje que junta el permiso y otra pregunta no se puede separar.
+    El rechazo y la ayuda le piden a Muse que no lo haga y que no escriba nada
+    después; es una instrucción al modelo, no una garantía.
+  - `test_chat_consent.py` forma todas las conversaciones cortas (de hasta 3
+    pasos, o 4 con una sola petición en un chat) y compara lo que decide el
+    motor con la regla escrita aparte: 3 120 con una petición, en un chat
+    lateral y en el principal en directo, por el historial y por los dos; 1 884
+    con la misma en tres chats; 3 615 con dos peticiones; 8 496 con un corte
+    en cada sitio posible; 9 516 citando o pulsando botones (de la pregunta, de
+    lo anterior, de antes de la petición, algo propio o algo ilegible), y 6 692
+    con citas, botones y cortes. `ZL_CONSENT_DEPTH=4` añade un paso más (unos 40 s);
+    también pasó. Rompiendo la regla a propósito de ocho formas, las pruebas
+    fallaron las ocho veces; y otras ocho con las citas y los botones. Todo eso,
+    con dobles de Muse.
+- **En qué chat se pregunta.** Un chat
   lateral es otra conversación en paralelo, y un «sí» dicho en una no puede
   aprobar lo que se pidió en otra. Hasta la 0.1.137 el motor no leía los chats
   laterales: la petición se quedaba esperando y tapaba a las demás (incidencia
   n.º 2, reproducida en el PC del autor el 2026-12-21). Ahora:
   - Cada petición en espera lleva una referencia nueva (`new_reference`, como
     `ZL-47K9M`), que el rechazo `asked_chat` le da a Muse para que la ponga al
-    final de su pregunta si está en un chat lateral (`_IN_SIDE_CHAT` en
+    final de su pregunta, esté en el chat que esté (`_WITH_REFERENCE` en
     `service_win.py`, y la ayuda). No es un secreto: distingue esa petición de
     cualquier otra cosa que se diga en cualquier chat.
   - Los eventos de un chat lateral no llegan con los del chat principal: hay
@@ -2457,16 +2519,11 @@ sigue sin poder encenderlo.
     por un aparato del SDK, entero «sí» o «no», posterior al comienzo del
     mensaje de Muse (`metadata.started_at_ms`) y no mientras el PC tecleaba.
     Si escribe otra cosa, lo pendiente se olvida.
-  - En cuanto la referencia aparece en un chat lateral, el principal ya no
-    decide esa petición ni la borra, ni en directo ni al leer el historial
-    (`take` salta lo que tiene `side`). Si el principal la había contestado
-    antes y ese «sí» sigue sin usar, se deshace. Hasta la 0.1.140, un «sí» o
-    un «no» a otra cosa en el principal la decidía.
-  - Lo que sigue abierto: mientras el motor no ha visto la referencia en
-    ningún chat, vale la regla del principal. Si Muse preguntó en un chat
-    lateral que el motor no escucha (o sin la referencia) y además habló en el
-    principal, un «sí» del dueño allí cuenta para lo que esperaba.
-  - Sin la referencia, un chat lateral no cuenta para nada, y lo que llegue de
+  - En cuanto la referencia aparece en un chat, ningún otro decide esa petición
+    ni la borra, ni en directo ni al leer el historial (`_Question.place`).
+    Hasta la 0.1.140, un «sí» o un «no» a otra cosa en el principal decidía lo
+    preguntado en un lateral.
+  - Sin la referencia, ningún chat cuenta para nada, y lo que llegue de
     un chat lateral por la suscripción del chat principal se sigue descartando.
   - En el registro queda que Muse preguntó en un chat lateral y qué se
     respondió; nunca un texto, la referencia ni de qué chat se trata (los
@@ -2482,23 +2539,19 @@ sigue sin poder encenderlo.
     esperando en un chat lateral no la aprobó. Ese día, con la 0.1.142, el
     volumen se permitió desde el principal mientras una orden esperaba en un
     chat lateral, y la orden siguió esperando. Sin probar con un Muse de
-    verdad: contestar después la del chat lateral, un «no», dos chats laterales
-    a la vez y la app del móvil.
-- **Cuándo.** Tiene que ser el primer mensaje del dueño después de que Muse
-  hablara tras la negativa, según la hora del servidor. Si el dueño escribe
-  otra cosa, lo pendiente se olvida y Muse tiene que volver a pedirlo.
+    verdad: contestar después la del chat lateral, un «sí» allí desde los
+    últimos arreglos, un «no» allí, dos chats laterales a la vez y la app del
+    móvil.
+- **Cuándo.** Tiene que ser el primer mensaje del dueño después de la pregunta,
+  según la hora del servidor. Si el dueño escribe otra cosa, lo pendiente se
+  olvida y Muse tiene que volver a pedirlo.
 - **Una respuesta, una petición.** Una pregunta que ya está atada a un chat
   lateral (el PC vio allí su referencia) no tapa a las demás: solo se contesta
   allí. Hasta la 0.1.141 las tapaba, y una pregunta sin contestar en un chat
-  lateral dejaba sin permisos al principal (visto el 2026-12-22). Al haber más
-  de una, a las que coincidieron (`crowded`) se les exige más: en un chat
-  lateral, el «sí» solo cuenta si el último mensaje de Muse allí trae su
-  referencia; si no, se olvida la que esperaba en ese chat. Dos en el mismo
-  mensaje no las aprueba ningún «sí». Si Muse repite desde otro chat algo que
-  ya está atado, se le dice que solo vale allí (`tied`).
-  Con las demás solo puede esperar una a la vez, porque el PC no sabe desde qué
-  chat llega una orden: un «sí» en el principal podría ser para la otra. Así
-  que mientras
+  lateral dejaba sin permisos al principal (visto el 2026-12-22). Dos en el
+  mismo mensaje no las aprueba ningún «sí». Si Muse repite desde otro chat algo
+  que ya está atado, se le dice que solo vale allí (`tied`).
+  Con las demás solo puede esperar una a la vez. Así que mientras
   Muse tiene una pregunta hecha en el principal, cualquier otra cosa que necesite
   permiso se rechaza sin guardarla (`busy_chat`) y tendrá que pedirla después,
   con su propia pregunta. Lo mismo durante 60 s si aún no consta que haya
