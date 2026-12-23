@@ -145,8 +145,9 @@ class TalkTest(unittest.TestCase):
             self.assertTrue(talk.active)
             await talk.stop()
             self.assertFalse(talk.active)
-            self.assertEqual(self.told[-1], {"event": "call", "state": "ended", "mic_off": False, "sound_off": False,
-                                             "quiet": False, "problem": "", "why": "hung_up", "mute_n": 0})
+            self.assertEqual(self.told[-1], {"event": "call", "state": "ended", "mic_off": False, "gate_off": False,
+                                             "sound_off": False, "quiet": False, "problem": "", "why": "hung_up",
+                                             "mute_n": 0})
             self.assertTrue(self.calls[0].hung_up)          # la llamada del SDK avisa a Muse al cancelarse
             self.assertTrue(self.sounds[0].closed)          # y el micrófono se cierra
             self.assertTrue(self.sessions[0].stopped)

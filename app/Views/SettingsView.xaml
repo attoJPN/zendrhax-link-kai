@@ -162,6 +162,16 @@
                           AutomationProperties.Name="Chat de la llamada"
                           SelectionChanged="OnCallChatChosen" />
             </controls:SettingCard>
+            <controls:SettingCard Description="El menú ⇄ del chat rápido y «Chat de la llamada» cambian el destino al momento, también sin llamada. Con esto encendido, al terminar la llamada y al rearrancar el destino sigue en el chat lateral elegido; apagado, vuelve solo al principal en esos momentos. Si ese chat se borra o se archiva, el destino vuelve solo al principal. Viene apagado."
+                                  Glyph="&#xE72E;"
+                                  Header="Mantener el chat destino tras colgar">
+                <ToggleSwitch x:Name="KeepChatTargetSwitch"
+                              MinWidth="0"
+                              AutomationProperties.Name="Mantener el chat destino tras colgar"
+                              OffContent="No"
+                              OnContent="Sí"
+                              Toggled="OnKeepChatTargetToggled" />
+            </controls:SettingCard>
             <controls:SettingCard Description="Marca los chats laterales que aparecen en el menú de cambio de chat y a los que puedes cambiar por voz. Los que desmarques no aparecerán ni se podrán elegir por voz. La lista trae los chats que el motor conoce; si falta uno, ábrelo una vez en la app de Muse."
                                   Glyph="&#xE8F2;"
                                   Header="Chats en el menú de cambio de chat">

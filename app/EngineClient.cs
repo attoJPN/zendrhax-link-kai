@@ -889,20 +889,29 @@ public sealed class EngineClient
     public void StartCall(bool headphones, bool video = false, bool quiet = false)
     {
         (CallProblem, CallEnd, CallQuiet) = ("", "", quiet);
-        CallChatId = AppSettings.CallChat.Id;
+        ChatTargetId = AppSettings.CallChat.Id;
         // El chat elegido en Configuración; vacío es el principal.
         Send(new { op = "call_start", headphones, video = video && !quiet, quiet,
                    thread_id = AppSettings.CallChat.Id });
     }
 
-    /// <summary>En qué chat está la llamada en curso (vacío: el principal). Lo cambia
-    /// también la orden hablada de cambiar de chat, que avisa el motor.</summary>
-    public string CallChatId { get; private set; } = "";
+    /// <summary>El chat destino de ahora mismo (vacío: el principal): adónde van el
+    /// chat rápido, las capturas y el globo, y en qué chat está la llamada si la hay.
+    /// No siempre es el guardado para la próxima llamada: con «mantener el chat
+    /// destino» apagado, al colgar y al rearrancar el destino vuelve solo al
+    /// principal aunque el guardado siga siendo un lateral. El motor avisa de cada
+    /// cambio con <c>chat_target</c>; también lo mueve la orden hablada de cambiar
+    /// de chat.</summary>
+    public string ChatTargetId { get; private set; } = "";
 
-    /// <summary>Elige el chat de la llamada. Con una llamada en marcha, el motor la
-    /// mueve a ese chat (cuelga y vuelve a llamar con el mismo modo) y confirma con
-    /// <c>call_switch</c>, que es cuando se guarda la elección; sin llamada, solo se
-    /// guarda para la próxima, como en Configuración.</summary>
+    /// <summary>Elige el chat destino (menú ⇄ del chat rápido o Configuración). Con
+    /// una llamada en marcha, el motor la mueve a ese chat (cuelga y vuelve a llamar
+    /// con el mismo modo) y confirma con <c>call_switch</c>, que es cuando se guarda
+    /// la elección. Sin llamada es una orden expresa y se aplica al momento, con
+    /// «mantener el chat destino» encendido o apagado: el destino del chat rápido y
+    /// las capturas pasa a ser ese chat (o el principal, con id vacío), y la elección
+    /// queda guardada para la próxima llamada. Apagado, el destino volverá solo al
+    /// principal al terminar la próxima llamada y al rearrancar.</summary>
     public void SelectCallChat(string id, string title)
     {
         if (InCall)
@@ -911,7 +920,8 @@ public sealed class EngineClient
             return;
         }
         AppSettings.CallChat = (id, title);
-        CallChatId = id;
+        ChatTargetId = id;
+        Send(new { op = "call_switch", thread_id = id, title });
         ChatsChanged?.Invoke();
         CallChanged?.Invoke();
     }
@@ -1203,6 +1213,27 @@ public sealed class EngineClient
     /// lectura en voz alta, sin reiniciar el motor.</summary>
     public void SetMicGate(bool on) => Send(new { op = "mic_gate_set", on });
     public void SetHeadphones(bool on) => Send(new { op = "headphones_set", on });
+
+    /// <summary>通話後も宛先チャットを維持する設定を、保存済み通話先と一緒に
+    /// エンジンへ送る (接続時と変更時)。ONならエンジンはそのチャットを宛先に
+    /// して購読を始め、OFFで通話外なら宛先をメインへ戻す。こちらの表示
+    /// (<see cref="ChatTargetId"/>) も同じ規則で合わせる: 再起動直後のOFFでは
+    /// エンジン側の宛先が最初からメインで変化イベントが出ないため。通話中は
+    /// その通話の宛先を変えない (保存済み通話先の更新だけが伝わる)。</summary>
+    public void SetKeepChatTarget()
+    {
+        if (!InCall)
+        {
+            ChatTargetId = AppSettings.KeepChatTarget ? AppSettings.CallChat.Id : "";
+        }
+        Send(new
+        {
+            op = "keep_chat_target_set",
+            on = AppSettings.KeepChatTarget,
+            thread_id = AppSettings.CallChat.Id,
+        });
+        CallChanged?.Invoke();
+    }
 
     /// <summary>Muestra u oculta un chat lateral en el menú de cambio (y en la
     /// elección por voz). El motor lo guarda y contesta con las listas nuevas.</summary>
@@ -1552,6 +1583,7 @@ public sealed class EngineClient
                     SetTenVoice(AppSettings.TenVoice);      // el interruptor guardado, otra vez en cada motor
                     SetMicGate(AppSettings.MicGate);
                     SetHeadphones(AppSettings.CallHeadphones);
+                    SetKeepChatTarget();      // 維持ONなら保存済み通話先が最初から宛先
                     NodeId = ActivityEntry.Text(message, "node_id");
                     Shell = ActivityEntry.Text(message, "shell");
                     var paired = message.TryGetProperty("paired", out var value) && value.ValueKind == JsonValueKind.True;
@@ -1679,15 +1711,33 @@ public sealed class EngineClient
                     }
                     break;
                 case "call_switch":
-                    // El motor movió la llamada a otro chat (botón u orden hablada):
-                    // la elección se guarda como si se hubiera hecho en Configuración.
+                    // El motor movió la llamada o el destino a otro chat (botón,
+                    // Configuración u orden hablada): la elección se guarda como si
+                    // se hubiera hecho en Configuración.
                     if (Flag(message, "ok"))
                     {
-                        CallChatId = ActivityEntry.Text(message, "thread_id");
-                        AppSettings.CallChat = (CallChatId, ActivityEntry.Text(message, "title"));
+                        ChatTargetId = ActivityEntry.Text(message, "thread_id");
+                        AppSettings.CallChat = (ChatTargetId, ActivityEntry.Text(message, "title"));
                         ChatsChanged?.Invoke();
                         CallChanged?.Invoke();
                     }
+                    break;
+                case "chat_target":
+                    // 現在の宛先が変わった (通話終了時のメイン復帰、維持ONでの
+                    // 復元、削除フォールバック等)。保存済み通話先は変えない。
+                    ChatTargetId = ActivityEntry.Text(message, "thread_id");
+                    CallChanged?.Invoke();
+                    break;
+                case "chat_target_gone":
+                    // 宛先/保存済みサイドチャットが削除・アーカイブされた: エンジンは
+                    // メインへ戻したので、保存済み選択も消して表示を合わせる。
+                    AppSettings.CallChat = ("", "");
+                    if (!InCall)
+                    {
+                        ChatTargetId = "";
+                    }
+                    ChatsChanged?.Invoke();
+                    CallChanged?.Invoke();
                     break;
                 case "chats":
                     var chats = new List<ChatChoice>();

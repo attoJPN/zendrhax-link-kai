@@ -403,11 +403,19 @@ class WindowsService(Service):
     _speaker: ten_voice_mod.ReplySpeaker | None = field(default=None, repr=False)
     _gate_timer: object = field(default=None, repr=False)      # 読み上げ後のマイクゲート解除タイマー
     _mic_gate: bool = field(default=True, repr=False)          # 読み上げ中マイク自動ゲート (app 設定 mic_gate_set、既定ON)
-    # 通話先に選ばれたサイドチャット (空はメイン) と、その購読タスク。通話が
-    # 終わったら対象はメインへ戻す (``_call_ended``)。
+    # 現在の宛先チャット (空はメイン) と、その購読タスク。⇄メニューや設定での
+    # 手動切替は通話外でも即座に宛先を移す (``call_switch``)。app 設定
+    # 「通話後も宛先チャットを維持」(``keep_chat_target_set``、既定OFF) は
+    # 自動リセットの有無だけを決める: OFF なら通話終了時 (``_call_ended``) と
+    # 再起動時 (接続時同期) に宛先はメインへ戻り、ON なら保存済み通話先に残る。
     _call_thread: str = field(default="", repr=False)
     _call_side_task: object = field(default=None, repr=False)
+    _call_side_chat: str = field(default="", repr=False)       # 購読タスクが聞いているチャット
     _call_switching: bool = field(default=False, repr=False)   # cambiando de chat a mitad de llamada
+    _keep_chat_target: bool = field(default=False, repr=False)
+    _saved_thread: str = field(default="", repr=False)         # app に保存された通話先 (削除確認用)
+    _gone_thread: str = field(default="", repr=False)          # 通話中に削除確認済み: 終了時にメインへ
+    _gone_check: object = field(default=None, repr=False)      # (chat, task) 存在確認の二重起動防止
     _chats_version_sent: int = field(default=-1, repr=False)   # app へ送ったサイドチャット一覧の版
     _alias_sig: tuple | None = field(default=None, repr=False)  # 辞書へ自動追記済みの一覧の署名 (None=未実行)
     _vm: dict | None = field(default=None, repr=False)
@@ -1005,6 +1013,10 @@ class WindowsService(Service):
         self.executor.send_image = send_image
         self.live = session
         self._vm = vm
+        # 維持設定ONで宛先が復元済みなら、セッションが来た時点で購読を始める。
+        self._ensure_side_follow()
+        if self._saved_thread:
+            self._schedule_gone_check(self._saved_thread)
         if self.chat_approvals is not None:
             async def history() -> list:
                 reply = await session.request("GET", "/chat/history?limit=40", timeout=8)
@@ -1114,6 +1126,15 @@ class WindowsService(Service):
                     aside = self.side_chats.take(event)
                     if aside is not None:
                         log.info("chat messages: %s", aside)
+                    if name == "sessions.updated":
+                        # 宛先/保存済みチャットがアーカイブされたら、削除と同様に
+                        # メインへ戻す (一覧にも切替メニューにも出なくなるため)。
+                        row = chat_shapes.row_of(event)
+                        session_row = row.get("session") if isinstance(row.get("session"), dict) else {}
+                        found = chat_shapes.chat_id(event)
+                        if session_row.get("archived") is True and found and \
+                                found in (self._call_thread, self._saved_thread):
+                            asyncio.ensure_future(self._target_gone(found))
                     if self.side_chats.version != self._chats_version_sent and self.on_status is not None:
                         self.side_chats.save(config.state_dir().parent / "known-chats.json")
                         self.on_status(self.chats_state())      # la lista para Configuración cambió
@@ -1195,12 +1216,12 @@ class WindowsService(Service):
             self._show(session, *shown)
 
     async def _follow_call_side(self, session, chat: str) -> None:
-        """Escucha el chat lateral de la llamada mientras dura: sus respuestas no llegan
-        (o no siempre) por la suscripción principal. Al colgar, ``_call_ended`` cancela esto."""
-        log.info("side chat call: listening to the chosen chat while the call lasts")
+        """Escucha el chat lateral destino: sus respuestas no llegan (o no siempre) por la
+        suscripción principal. Dura mientras ese chat sea el destino, también fuera de
+        llamada si se cambió a mano o con «mantener el chat destino» (``_side_follow_wanted``)."""
+        log.info("side chat call: listening to the chosen chat")
         try:
-            while self._call_thread == chat and self.live is session \
-                    and self.talk is not None and (self.talk.active or self._call_switching):
+            while self.live is session and self._side_follow_wanted(chat):
                 started = time.monotonic()
                 try:
                     async for event in session.subscribe_chat(chat):
@@ -1212,8 +1233,10 @@ class WindowsService(Service):
                     raise
                 except Exception as exc:
                     log.info("side chat call: could not listen: %s", type(exc).__name__)
-                if self._call_thread == chat and self.talk is not None \
-                        and (self.talk.active or self._call_switching):
+                    # 購読失敗だけでは削除と断定しない。存在確認 (404) のときだけ
+                    # メインへ戻す。確認できなければ従来通り再購読を試みる。
+                    await self._check_gone(chat)
+                if self.live is session and self._side_follow_wanted(chat):
                     await asyncio.sleep(2.0)        # Muse corta la suscripción de vez en cuando
         finally:
             log.info("side chat call: stopped listening")
@@ -1246,7 +1269,11 @@ class WindowsService(Service):
                 self.writing.wrote_here()
             if self.chat_approvals is not None and not auto:
                 self.chat_approvals.owner_at_app()
-        problem = await quick_chat.send(session, text, image)
+        problem = await quick_chat.send(session, text, image, self._call_thread)
+        if problem and self._call_thread:
+            # 送信失敗だけでは削除と断定しない。存在確認 (404) で裏が取れた
+            # ときだけメインへフォールバックする。
+            self._schedule_gone_check(self._call_thread)
         if self.on_status is not None:
             self.on_status({"event": "chat_sent", "id": asked, "ok": not problem, "problem": problem})
 
@@ -1309,6 +1336,8 @@ class WindowsService(Service):
                         problem = "failed"
                     else:
                         log.info("screenshot send: %d bytes sent to the chat", len(shot.image))
+        if problem in ("failed", "unsure") and self._call_thread:
+            self._schedule_gone_check(self._call_thread)   # 削除かどうかは存在確認で
         if self.on_status is not None:
             self.on_status({"event": "screenshot_sent", "id": asked, "ok": not problem, "problem": problem})
 
@@ -1511,6 +1540,118 @@ class WindowsService(Service):
         if self.talk is not None:
             self.talk.set_headphones(on is True)
 
+    def set_keep_chat_target(self, on: object, thread_id: object = None) -> None:
+        """app 設定 (``keep_chat_target_set`` op): 通話後も宛先チャットを維持する。
+
+        既定OFF (通話終了時と再起動時に宛先がメインへ戻る。⇄メニュー等での
+        手動切替はOFFでも即時に効く)。``thread_id`` は app に保存された
+        通話先で、接続時の初期同期とトグル変更のたびに送られる。
+        ON を通話外で受けたら保存済み通話先をそのまま宛先にし、購読も始める
+        (エンジン再起動直後もこれで宛先が復元される)。OFF を通話外で受けたら
+        宛先をメインへ戻す (再起動時の初期同期もこれ)。通話中の切替はフラグだけ変え、その通話の宛先は
+        変えない (終了時に ``_call_ended`` が判定する)。
+        保存済み通話先が削除済みなら、ON/OFF どちらでも存在確認で検出して
+        app に保存のクリアを伝える (``_check_gone``)。
+        """
+        self._keep_chat_target = on is True
+        if thread_id is not None:
+            self._saved_thread = self._valid_thread_id(thread_id)
+        if self._in_call() or self._call_switching:
+            return
+        if self._keep_chat_target:
+            if self._call_thread != self._saved_thread:
+                self._stop_side_follow()
+                self._set_call_target(self._saved_thread)
+            self._ensure_side_follow()
+        elif self._call_thread:
+            self._stop_side_follow()
+            self._set_call_target("")
+        if self._saved_thread:
+            self._schedule_gone_check(self._saved_thread)
+
+    def _in_call(self) -> bool:
+        return self.talk is not None and self.talk.active
+
+    def _side_follow_wanted(self, chat: str) -> bool:
+        """サイドチャット購読を生かす条件: そのチャットが現在の宛先である間。
+
+        通話外に手動で宛先を移した場合も吹き出しへ返答が出るよう、通話中・
+        維持設定ONに限らない (メイン購読側は宛先サイドチャットのイベントを
+        抑制するので、購読が無いと返答がどこにも出なくなる)。"""
+        return bool(chat) and self._call_thread == chat
+
+    def _ensure_side_follow(self) -> None:
+        """宛先サイドチャットの購読が無ければ始める (同じチャットなら二重にしない)。"""
+        chat = self._call_thread
+        if self.live is None or not self._side_follow_wanted(chat):
+            return
+        task = self._call_side_task
+        if task is not None and not task.done() and self._call_side_chat == chat:
+            return
+        if task is not None and not task.done():
+            task.cancel()
+        self._call_side_chat = chat
+        self._call_side_task = asyncio.ensure_future(self._follow_call_side(self.live, chat))
+
+    def _stop_side_follow(self) -> None:
+        task, self._call_side_task = self._call_side_task, None
+        self._call_side_chat = ""
+        if task is None or task.done():
+            return
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:
+            current = None
+        if task is not current:     # 購読タスク自身からの停止はループ条件で抜ける
+            task.cancel()
+
+    def _schedule_gone_check(self, chat: str) -> None:
+        """保存済み/宛先サイドチャットがまだ存在するか確かめる (二重起動しない)。"""
+        if not chat or self.live is None:
+            return
+        running = self._gone_check
+        if running is not None and running[0] == chat and not running[1].done():
+            return
+        self._gone_check = (chat, asyncio.ensure_future(self._check_gone(chat)))
+
+    async def _check_gone(self, chat: str) -> None:
+        """SDK の存在確認 (404 = 不存在) でだけ削除と判定する。
+
+        一時的な切断や購読失敗そのものではフォールバックしない: 確認が
+        例外で終わったら何もしない (次の失敗・送信失敗でまた確かめる)。
+        """
+        session = self.live
+        opener = getattr(session, "open_side_chat", None) if session is not None else None
+        if opener is None:
+            return
+        try:
+            found = await opener(chat)
+        except Exception as exc:
+            log.info("chat target: could not check the chosen side chat: %s", type(exc).__name__)
+            return
+        if not getattr(found, "exists", True):
+            await self._target_gone(chat)
+
+    async def _target_gone(self, chat: str) -> None:
+        """宛先/保存済みサイドチャットが無い: メインへ戻し、app の保存も消させる。
+
+        通話中なら通話自体をメインへ切り替える。切替できなければ、その通話の
+        間だけ宛先表示を残し、終了時にメインへ戻す (``_gone_thread``)。
+        """
+        if not chat or (self._call_thread != chat and self._saved_thread != chat):
+            return
+        log.info("chat target: the chosen side chat is gone; falling back to the main chat")
+        if self._saved_thread == chat:
+            self._saved_thread = ""
+        if self._call_thread == chat and self._in_call() and not self._call_switching:
+            if not await self.call_switch("", source="gone"):
+                self._gone_thread = chat
+        elif self._call_thread == chat:
+            self._stop_side_follow()
+            self._set_call_target("")
+        if self.on_status is not None:
+            self.on_status({"event": "chat_target_gone"})
+
     def tts_config_state(self, ok: bool = True, problem: str = "", asked: object = None) -> dict:
         """app に伝える TTS 登録状態。キー自体は含めず、設定済みかどうかと、
         環境変数が優先している項目名だけを送る。未登録では空の設定に
@@ -1706,20 +1847,37 @@ class WindowsService(Service):
         return ""
 
     def _set_call_target(self, thread_id: str) -> None:
-        """El globo, la lectura en voz alta y el barge-in siguen el chat de la llamada."""
+        """El globo, la lectura en voz alta y el barge-in siguen el chat destino.
+
+        宛先が変わったら app にも知らせる (``chat_target``): ⇄メニューの
+        チェックとツールチップが、保存済み通話先ではなく現在の宛先を指すため
+        (維持OFFで通話が終わると宛先だけメインへ戻り、保存とはずれる)。"""
+        changed = thread_id != self._call_thread
         self._call_thread = thread_id
         self.replies.set_target(thread_id)
         if self._owner_lines is not None:
             self._owner_lines.set_target(thread_id)
         self._speaker = None
+        if changed and self.on_status is not None:
+            self.on_status({"event": "chat_target", "thread_id": thread_id})
 
     def _call_ended(self) -> None:
-        """Colgó: el objetivo vuelve al chat principal y se deja de escuchar el lateral."""
-        task, self._call_side_task = self._call_side_task, None
-        if task is not None and not task.done():
-            task.cancel()
-        if self._call_thread:
-            self._set_call_target("")
+        """Colgó: el objetivo vuelve al chat principal y se deja de escuchar el lateral,
+        salvo con «mantener el chat destino» encendido, que lo deja donde estaba (o en el
+        guardado, si se cambió en Configuración durante la llamada) y sigue escuchándolo.
+        Un destino que ya no existe vuelve al principal aunque el ajuste esté encendido."""
+        gone, self._gone_thread = self._gone_thread, ""
+        if self._keep_chat_target and not gone:
+            if self._saved_thread != self._call_thread:
+                self._stop_side_follow()
+                self._set_call_target(self._saved_thread)
+            self._ensure_side_follow()
+            if self._call_thread:
+                self._schedule_gone_check(self._call_thread)
+        else:
+            self._stop_side_follow()
+            if self._call_thread:
+                self._set_call_target("")
         if self.ten_voice is not None:
             if self.pause is not None and self.pause.active:
                 self.ten_voice.clear()  # 一時停止は読み上げも止める
@@ -1744,9 +1902,14 @@ class WindowsService(Service):
         if self.ten_voice is not None:
             self.ten_voice.clear()      # 前の通話の読み残しを持ち越さない
             self._speaker = None
+        self._saved_thread = chosen
+        self._gone_thread = ""
+        if self._call_thread != chosen:
+            self._stop_side_follow()
         self._set_call_target(chosen)
-        if chosen and self.live is not None:
-            self._call_side_task = asyncio.ensure_future(self._follow_call_side(self.live, chosen))
+        self._ensure_side_follow()
+        if chosen:
+            self._schedule_gone_check(chosen)   # 削除済みなら通話ごとメインへ
         log.info("voice call: the owner started one%s%s%s%s", " with headphones" if headphones else "",
                  ", asking for video" if video and not quiet else "", ", act-only" if quiet else "",
                  ", in a side chat" if chosen else "")
@@ -1762,8 +1925,11 @@ class WindowsService(Service):
         chat con el mismo modo (``voice_talk.Talk.switch``); el globo, la lectura
         en voz alta y la suscripción del chat lateral siguen al nuevo chat.
 
-        Sin llamada no se hace nada (``ok: false``, ``no_call``): elegir el chat
-        para la próxima es cosa de la app, que guarda la elección. Al acabar se
+        Sin llamada también cambia el destino mismo al momento (también de vuelta
+        al principal), con «mantener el chat destino» encendido o apagado: es una
+        orden expresa del dueño (menú ⇄ del chat rápido o Configuración), y el
+        ajuste solo decide el regreso automático al colgar y al rearrancar. La
+        elección queda guardada como chat de la próxima llamada. Al acabar se
         avisa a la app (``call_switch``) para que guarde la elección también
         cuando la orden fue hablada. Si el dueño cuelga en el hueco, la llamada
         no resucita y la elección no se guarda."""
@@ -1775,9 +1941,22 @@ class WindowsService(Service):
         tell = lambda ok, problem="": self.on_status(  # noqa: E731
             {"event": "call_switch", "ok": ok, "problem": problem,
              "thread_id": chosen, "title": clean_title}) if self.on_status is not None else None
-        if self.talk is None or not self.talk.active:
-            tell(False, "no_call")
-            return False
+        if not self._in_call():
+            # 通話外の明示切替 (⇄メニュー/設定): 維持設定のON/OFFによらず
+            # 宛先そのものを今すぐ切り替える (メインへ戻すのもここ)。
+            # OFFのときは次回通話終了時・再起動時にメインへ戻る。
+            if self._call_switching:
+                tell(False, "switching")
+                return False
+            self._saved_thread = chosen
+            if self._call_thread != chosen:
+                self._stop_side_follow()
+                self._set_call_target(chosen)
+            self._ensure_side_follow()
+            if chosen:
+                self._schedule_gone_check(chosen)
+            tell(True)
+            return True
         if chosen == self._call_thread and not self._call_switching:
             tell(True)
             return True
@@ -1786,17 +1965,19 @@ class WindowsService(Service):
             return False
         self._call_switching = True
         try:
-            task, self._call_side_task = self._call_side_task, None
-            if task is not None and not task.done():
-                task.cancel()
+            self._stop_side_follow()
             if self.ten_voice is not None:
                 self.ten_voice.clear()      # 読み残しを旧チャットから持ち越さない
             self._set_call_target(chosen)
-            if chosen and self.live is not None:
-                self._call_side_task = asyncio.ensure_future(self._follow_call_side(self.live, chosen))
+            self._ensure_side_follow()
             ok = await self.talk.switch(chosen)
         finally:
             self._call_switching = False
+        if ok:
+            self._saved_thread = chosen
+            self._gone_thread = ""
+            if chosen:
+                self._schedule_gone_check(chosen)
         log.info("voice call: switch to %s chat by %s: %s",
                  "a side" if chosen else "the main", source, "done" if ok else "not done")
         if ok:
@@ -2568,6 +2749,11 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "headphones_set":
                     # app 設定: 通話中でもゲート判定へ即反映する。
                     service.set_headphones(message.get("on"))
+                elif message.get("op") == "keep_chat_target_set":
+                    # app 設定: 通話後も宛先チャットを維持 (既定OFF)。保存済み
+                    # 通話先も一緒に来る。購読の開始/停止があるのでループ側で。
+                    loop.call_soon_threadsafe(service.set_keep_chat_target,
+                                              message.get("on"), message.get("thread_id"))
                 elif message.get("op") == "chat_hidden_set":
                     # app 設定チェックリスト: 切替メニューに出す/出さない。
                     for state in service.set_chat_hidden(

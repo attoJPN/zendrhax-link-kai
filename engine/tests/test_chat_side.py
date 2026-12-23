@@ -13,6 +13,7 @@ import os
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -700,6 +701,184 @@ class ServiceTest(unittest.TestCase):
         self.service.side_chats.take(self.changed)
         with self.assertLogs("musewin.service_win", "INFO"):
             self.service._watch_sides()
+
+
+class KeepChatTargetTest(unittest.TestCase):
+    """「通話後も宛先チャットを維持」: 維持/リセット、通話外切替、削除フォールバック。"""
+
+    class Session:
+        def __init__(self, exists: bool = True, check_fails: bool = False) -> None:
+            self.exists, self.check_fails = exists, check_fails
+            self.asked: list = []
+            self.sent: list = []
+            self.registered = asyncio.Event()
+            self.registered.set()
+
+        async def subscribe_chat(self, session_id=None, *, opened=None):
+            self.asked.append(session_id)
+            await asyncio.sleep(3600)
+            yield  # pragma: no cover
+
+        async def open_side_chat(self, session_id):
+            if self.check_fails:
+                raise ConnectionError("corte")
+            return types.SimpleNamespace(session_id=session_id, exists=self.exists)
+
+        async def send_chat(self, text, session_id=None):
+            self.sent.append((text, session_id))
+            return {"ok": True}
+
+    class Talk:
+        def __init__(self) -> None:
+            self.active, self.quiet, self.headphones = False, True, False
+            self.switched: list = []
+
+        async def switch(self, thread_id):
+            self.switched.append(thread_id)
+            return self.active
+
+    def setUp(self) -> None:
+        self.told: list[dict] = []
+        self.service = service_win.WindowsService(
+            identity=Identity("02:00:00:00:00:01"), executor=WindowsExecutor(), display_name="PC",
+            on_status=self.told.append)
+        self.service.talk = self.Talk()
+
+    def run_scenario(self, scenario) -> None:
+        async def main() -> None:
+            await scenario()
+            tasks = [self.service._call_side_task,
+                     self.service._gone_check[1] if self.service._gone_check else None]
+            self.service._stop_side_follow()
+            await asyncio.gather(*[task for task in tasks if task is not None],
+                                 return_exceptions=True)
+
+        asyncio.run(main())
+
+    def test_off_by_default_call_end_returns_to_main(self) -> None:
+        async def scenario() -> None:
+            self.service.live = self.Session()
+            self.service.talk.active = True
+            self.service._set_call_target(SIDE)
+            self.service._ensure_side_follow()
+            self.service.talk.active = False
+            self.service._call_ended()
+            self.assertEqual(self.service._call_thread, "")
+            self.assertEqual(self.service.replies.target, "")
+
+        self.run_scenario(scenario)
+
+    def test_on_keeps_target_and_subscription_after_hangup(self) -> None:
+        async def scenario() -> None:
+            session = self.Session()
+            self.service.live = session
+            self.service.set_keep_chat_target(True, SIDE)   # 接続時の初期同期
+            self.assertEqual(self.service._call_thread, SIDE)
+            await asyncio.sleep(0.05)
+            self.assertEqual(session.asked, [SIDE])
+            self.service.talk.active = True
+            self.service.talk.active = False
+            self.service._call_ended()
+            self.assertEqual(self.service._call_thread, SIDE)
+            self.assertEqual(self.service.replies.target, SIDE)
+            self.assertTrue(self.service._side_follow_wanted(SIDE))
+            # クイックチャットもそのサイドチャット宛て
+            await self.service.say(1, "hola")
+            self.assertEqual(session.sent, [("hola", SIDE)])
+            # OFF にした瞬間 (通話外) はメインへ戻る
+            self.service.set_keep_chat_target(False, SIDE)
+            self.assertEqual(self.service._call_thread, "")
+
+        self.run_scenario(scenario)
+
+    def test_switch_outside_call_is_immediate_even_when_off(self) -> None:
+        """⇄メニューの明示切替は維持OFFでも即時に宛先を移し、購読も始まる。
+
+        OFFは自動リセットの意味だけ: 次回通話の終了時と再起動時 (接続時の
+        初期同期) に宛先はメインへ戻るが、保存済み通話先は残る。"""
+        async def scenario() -> None:
+            session = self.Session()
+            self.service.live = session
+            self.assertTrue(await self.service.call_switch(SIDE, "Lateral"))
+            self.assertEqual(self.service._call_thread, SIDE)
+            self.assertEqual(self.service._saved_thread, SIDE)
+            self.assertTrue(self.service._side_follow_wanted(SIDE))
+            await asyncio.sleep(0.05)
+            self.assertEqual(session.asked, [SIDE])   # 通話外でも購読する
+            await self.service.say(1, "hola")
+            self.assertEqual(session.sent, [("hola", SIDE)])
+            # 次回通話が終わるとメインへ戻る (保存はそのまま)
+            self.service.talk.active = True
+            self.service.talk.active = False
+            self.service._call_ended()
+            self.assertEqual(self.service._call_thread, "")
+            self.assertEqual(self.service._saved_thread, SIDE)
+            # 再起動時 (初期同期OFF) もメインから。手動で移せばまた即時に効く
+            self.assertTrue(await self.service.call_switch(SIDE, "Lateral"))
+            self.service.set_keep_chat_target(False, SIDE)
+            self.assertEqual(self.service._call_thread, "")
+            self.assertEqual(self.service._saved_thread, SIDE)
+            # メインへの手動切替も同じ
+            self.assertTrue(await self.service.call_switch(SIDE, "Lateral"))
+            self.assertTrue(await self.service.call_switch("", ""))
+            self.assertEqual(self.service._call_thread, "")
+            self.assertEqual(self.service._saved_thread, "")
+            oks = [row["ok"] for row in self.told if row.get("event") == "call_switch"]
+            self.assertEqual(oks, [True, True, True, True])
+            # 宛先の変化は app にも知らせる (⇄のチェック/ツールチップ用)
+            targets = [row["thread_id"] for row in self.told
+                       if row.get("event") == "chat_target"]
+            self.assertEqual(targets, [SIDE, "", SIDE, "", SIDE, ""])
+
+        self.run_scenario(scenario)
+
+    def test_off_during_call_applies_at_hangup(self) -> None:
+        async def scenario() -> None:
+            self.service.live = self.Session()
+            self.service.set_keep_chat_target(True, SIDE)
+            self.service.talk.active = True
+            self.service.set_keep_chat_target(False, SIDE)
+            self.assertEqual(self.service._call_thread, SIDE)   # その通話の宛先は維持
+            self.service.talk.active = False
+            self.service._call_ended()
+            self.assertEqual(self.service._call_thread, "")
+
+        self.run_scenario(scenario)
+
+    def test_deleted_target_falls_back_and_tells_app(self) -> None:
+        async def scenario() -> None:
+            self.service.live = self.Session(exists=False)
+            self.service.set_keep_chat_target(True, SIDE)
+            await asyncio.sleep(0.05)       # 存在確認 (404) が走る
+            self.assertEqual(self.service._call_thread, "")
+            self.assertEqual(self.service._saved_thread, "")
+            self.assertIn({"event": "chat_target_gone"}, self.told)
+
+        self.run_scenario(scenario)
+
+    def test_transient_check_failure_keeps_target(self) -> None:
+        async def scenario() -> None:
+            self.service.live = self.Session(check_fails=True)
+            self.service.set_keep_chat_target(True, SIDE)
+            await asyncio.sleep(0.05)
+            self.assertEqual(self.service._call_thread, SIDE)
+            self.assertNotIn({"event": "chat_target_gone"}, self.told)
+
+        self.run_scenario(scenario)
+
+    def test_deleted_during_call_switches_call_to_main(self) -> None:
+        async def scenario() -> None:
+            self.service.live = self.Session(exists=False)
+            self.service._keep_chat_target = True
+            self.service._saved_thread = SIDE
+            self.service._set_call_target(SIDE)
+            self.service.talk.active = True
+            await self.service._check_gone(SIDE)
+            self.assertEqual(self.service.talk.switched, [""])
+            self.assertEqual(self.service._call_thread, "")
+            self.assertIn({"event": "chat_target_gone"}, self.told)
+
+        self.run_scenario(scenario)
 
 
 class SideChatsTest(unittest.TestCase):

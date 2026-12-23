@@ -258,9 +258,10 @@ def _spoken(event: dict) -> bool:
     return isinstance(context, dict) and context.get("device") == VOICE_DEVICE
 
 
-async def send(session, text: object, image: object = None) -> str:
+async def send(session, text: object, image: object = None, chat: str = "") -> str:
     """Manda al chat lo que el dueño escribió en el globo, con una imagen (en base64) si puso una. Vacío si llegó;
-    si no, por qué no."""
+    si no, por qué no. ``chat`` es el chat lateral destino (el de la llamada, o el que se
+    mantiene tras colgar); vacío es el principal."""
     words = text.strip() if isinstance(text, str) else ""
     picture, kind = b"", ""
     if image:
@@ -277,8 +278,9 @@ async def send(session, text: object, image: object = None) -> str:
     if session is None or not session.registered.is_set():
         return "offline"
     try:
-        reply = await (session.send_image(picture, kind, message=words, filename="imagen." + kind.rpartition("/")[2])
-                       if picture else session.send_chat(words))
+        reply = await (session.send_image(picture, kind, chat or None, message=words,
+                                          filename="imagen." + kind.rpartition("/")[2])
+                       if picture else session.send_chat(words, chat or None))
     except TimeoutError:
         log.warning("quick chat: no answer to a message; it may have arrived")
         return "unsure"

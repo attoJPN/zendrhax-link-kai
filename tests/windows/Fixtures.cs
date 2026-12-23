@@ -29,6 +29,7 @@ namespace MuseWindows
         public static string? FindEngine() => throw new NotSupportedException();
         public static string EnginePython(string engine) => throw new NotSupportedException();
         public static void LogAppError(Exception error) => throw error;
+        public static void LogAppNote(string note) { }
     }
 
     // Kai: EngineClient lee estos ajustes; en las pruebas valen los de fábrica.

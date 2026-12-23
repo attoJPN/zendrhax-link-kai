@@ -72,11 +72,12 @@ public sealed partial class QuickChatWindow
     private void OnHangUp(object sender, RoutedEventArgs e) => _engine.StopCall();
 
     /// <summary>Cambiar de chat: el principal y los laterales que el motor conoce, con el
-    /// actual marcado. Con llamada en marcha la mueve a ese chat; sin llamada, solo
-    /// guarda la elección para la próxima, como en Configuración.</summary>
+    /// destino actual marcado. Sirve igual en llamada (la mueve a ese chat) y sin ella
+    /// (el destino del chat rápido y las capturas se mueve al momento, y la elección
+    /// queda guardada para la próxima llamada).</summary>
     private void OnSwitchChat(object sender, RoutedEventArgs e)
     {
-        var current = _engine.InCall ? _engine.CallChatId : AppSettings.CallChat.Id;
+        var current = _engine.ChatTargetId;
         var menu = new MenuFlyout
         {
             Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedRight,
@@ -99,7 +100,32 @@ public sealed partial class QuickChatWindow
             item.Click += (_, _) => _engine.SelectCallChat(id, title);
             menu.Items.Add(item);
         }
-        menu.ShowAt(SwitchChatButton);
+        menu.ShowAt(sender as Button ?? SwitchChatButton);
+    }
+
+    /// <summary>El título del chat destino de ahora: el principal, o el lateral con su
+    /// título (el de la lista del motor, o el guardado si aún no lo ha listado).</summary>
+    private string ChatTargetTitle()
+    {
+        var id = _engine.ChatTargetId;
+        if (id.Length == 0)
+        {
+            return Loc.T("Chat principal");
+        }
+        var (savedId, savedTitle) = AppSettings.CallChat;
+        var title = _engine.Chats.FirstOrDefault(chat => chat.Id == id)?.Title
+            ?? (savedId == id ? savedTitle : "");
+        return title.Length > 0 ? title : Loc.T("Chat sin título");
+    }
+
+    /// <summary>El chat destino, a la derecha del nombre de Muse en la cabecera, con el
+    /// título entero en la etiqueta (en pantalla se recorta si es largo).</summary>
+    private void LabelChatTarget()
+    {
+        var title = ChatTargetTitle();
+        ChatNameText.Text = title;
+        AutomationProperties.SetName(ChatNameText, title);
+        ToolTipService.SetToolTip(ChatNameText, title);
     }
 
     /// <summary>Elegir qué se fotografía sin salir de la llamada, como en Configuración: se pide la
@@ -256,7 +282,13 @@ public sealed partial class QuickChatWindow
         ScreenshotTargetButton.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         LabelScreenshotTarget();
         SwitchChatButton.Visibility = live || _callNote.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Label(SwitchChatButton, Loc.T("Cambiar de chat"));
+        // Sin llamada ni aviso, el ⇄ va junto a los botones de llamar; la etiqueta
+        // de ambos dice el destino actual.
+        SwitchChatIdleButton.Visibility = live || _callNote.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        var switchLabel = Loc.T("Cambiar de chat: {0}", ChatTargetTitle());
+        Label(SwitchChatButton, switchLabel);
+        Label(SwitchChatIdleButton, switchLabel);
+        LabelChatTarget();
         // En «Solo actuar» no hay voz que devolver: con altavoces Muse se oiría a sí mismo.
         CallSoundButton.Visibility = live && !quiet ? Visibility.Visible : Visibility.Collapsed;
         CallIcon.Glyph = quiet || (!live && _engine.CallQuiet) ? CallTexts.Act : CallTexts.Phone;
@@ -271,7 +303,8 @@ public sealed partial class QuickChatWindow
         Label(CallMicButton, _engine.MicWanted ? Loc.T("Activar mi micrófono") : Loc.T("Silenciar mi micrófono"));
         Label(CallSoundButton, _engine.SoundWanted ? Loc.T("Volver a oír a {0}", name) : Loc.T("Dejar de oír a {0}", name));
         if (held is Button { Visibility: Visibility.Collapsed } gone
-            && (gone == CallButton || gone == ActButton || gone == HangUpButton || gone == CallNoteButton))
+            && (gone == CallButton || gone == ActButton || gone == HangUpButton || gone == CallNoteButton
+                || gone == SwitchChatIdleButton))
         {
             InputBox.Focus(FocusState.Programmatic);
         }

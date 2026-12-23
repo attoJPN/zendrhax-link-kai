@@ -24,7 +24,21 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="NameText" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <!--  El nombre de Muse y, a su derecha, el chat destino de ahora
+                          (el principal o el lateral elegido): adónde va lo que se escriba.  -->
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="NameText" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="ChatNameText"
+                                   Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </Grid>
                     <TextBlock x:Name="StatusLine"
                                AutomationProperties.LiveSetting="Polite"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -360,6 +374,17 @@
                             Grid.Column="2"
                             VerticalAlignment="Bottom"
                             Orientation="Horizontal">
+                    <!--  Cambiar de chat también sin llamada: el destino del chat rápido
+                          y las capturas se mueve al momento. En llamada lo lleva su barra.  -->
+                    <Button x:Name="SwitchChatIdleButton"
+                            Width="34"
+                            Height="34"
+                            Padding="0"
+                            AutomationProperties.Name="Cambiar de chat"
+                            Click="OnSwitchChat"
+                            Style="{StaticResource SubtleButtonStyle}">
+                        <FontIcon FontSize="14" Glyph="&#xE8AB;" />
+                    </Button>
                     <Button x:Name="ActButton"
                             Width="34"
                             Height="34"

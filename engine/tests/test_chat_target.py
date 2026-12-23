@@ -13,6 +13,7 @@ import tempfile
 import types
 import unittest
 from dataclasses import dataclass
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # también lanzadas desde la raíz del repo
@@ -197,11 +198,21 @@ class OwnerLinesTargetTest(unittest.TestCase):
 
 class ThreadIdPlumbingTest(unittest.TestCase):
     def test_call_and_video_call_pass_thread_id(self):
-        voice_talk.call(object(), "node", False, lambda event: None, quiet=True, thread_id=SIDE)
-        voice_talk.video_call(object(), "node", False, object(), SIDE)
-        voice_talk.call(object(), "node", False, lambda event: None)
-        made = sys.modules["musegadget.voice_call"].VoiceCall.made
-        self.assertEqual([kwargs.get("thread_id") for kwargs in made[-3:]], [SIDE, SIDE, None])
+        # 全テスト実行時は本物の musegadget が先に読み込まれている場合があるため、
+        # スタブの有無に頼らず VoiceCall/VideoCall 自体を差し替えて記録する。
+        made = []
+
+        class RecordingCall:
+            def __init__(self, session, **kwargs):
+                made.append(kwargs)
+
+        import importlib
+        with mock.patch.object(importlib.import_module("musegadget.voice_call"), "VoiceCall", RecordingCall), \
+                mock.patch.object(importlib.import_module("musegadget.video_call"), "VideoCall", RecordingCall):
+            voice_talk.call(object(), "node", False, lambda event: None, quiet=True, thread_id=SIDE)
+            voice_talk.video_call(object(), "node", False, object(), SIDE)
+            voice_talk.call(object(), "node", False, lambda event: None)
+        self.assertEqual([kwargs.get("thread_id") for kwargs in made], [SIDE, SIDE, None])
 
     def test_service_wiring(self):
         service = (Path(__file__).resolve().parents[1] / "musewin" / "service_win.py").read_text(encoding="utf-8")

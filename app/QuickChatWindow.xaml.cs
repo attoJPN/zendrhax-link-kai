@@ -75,6 +75,7 @@ public sealed partial class QuickChatWindow : Window
         engine.WindowsListed += OnWindowsListed;
         engine.Previewed += OnPreviewed;
         engine.CallChanged += OnCallChanged;
+        engine.ChatsChanged += ShowCall;      // el título del chat destino, al listarlo el motor
         AppSettings.CallsChanged += ShowCall;
         ShowState();
         ShowCall();
@@ -123,6 +124,7 @@ public sealed partial class QuickChatWindow : Window
         _engine.WindowsListed -= OnWindowsListed;
         _engine.Previewed -= OnPreviewed;
         _engine.CallChanged -= OnCallChanged;
+        _engine.ChatsChanged -= ShowCall;
         AppSettings.CallsChanged -= ShowCall;
         Close();
     }
@@ -223,6 +225,7 @@ public sealed partial class QuickChatWindow : Window
     private void ShowState()
     {
         NameText.Text = _engine.MuseName is { Length: > 0 } name ? name : "Muse";
+        LabelChatTarget();
         InputBox.PlaceholderText = Loc.T("Escribe a {0}", NameText.Text);
         StatusLine.Text = _engine.State != LinkState.Connected ? _engine.StatusText
             : _engine.DoingText is { Length: > 0 } doing ? doing

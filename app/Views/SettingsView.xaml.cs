@@ -69,6 +69,7 @@ public sealed partial class SettingsView : UserControl
         TenVoiceSwitch.IsOn = AppSettings.TenVoice;
         MicGateSwitch.IsOn = AppSettings.MicGate;
         ShowMicGateEnabled();
+        KeepChatTargetSwitch.IsOn = AppSettings.KeepChatTarget;
         var tts = AppSettings.Tts;
         // El ajuste predefinido guardado manda aunque los valores se hayan editado
         // después de elegirlo; sin elección guardada se deduce de los valores.
@@ -627,6 +628,15 @@ public sealed partial class SettingsView : UserControl
         {
             AppSettings.MicGate = MicGateSwitch.IsOn;
             _engine.SetMicGate(MicGateSwitch.IsOn);       // sin reiniciar el motor
+        }
+    }
+
+    private void OnKeepChatTargetToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_showing)
+        {
+            AppSettings.KeepChatTarget = KeepChatTargetSwitch.IsOn;
+            _engine.SetKeepChatTarget();       // sin reiniciar el motor
         }
     }
 
@@ -1360,7 +1370,19 @@ public sealed partial class SettingsView : UserControl
     {
         if (!_showing && CallChatBox.SelectedItem is ComboBoxItem { Tag: (string id, string title) })
         {
-            AppSettings.CallChat = (id, title);
+            if (_engine.InCall)
+            {
+                // 通話中はその通話の宛先を変えず、次回用に保存だけする。
+                // 維持ONなら終了時にこの選択へ宛先が移るようエンジンにも伝える。
+                AppSettings.CallChat = (id, title);
+                _engine.SetKeepChatTarget();
+            }
+            else
+            {
+                // 通話外: 保存に加え、維持設定のON/OFFによらず宛先も即座に
+                // 切り替わる (⇄メニューと同じ明示操作)。
+                _engine.SelectCallChat(id, title);
+            }
         }
     }
 

@@ -21,7 +21,8 @@ public static class AppSettings
     private static int _mascotCustomPx = 112;   // el tamaño «custom», en píxeles a escala 100 %
     private static int? _mascotLeft, _mascotTop;
     private static string _quickKey = "ctrl+alt+m", _snipKey = "", _voiceKey = "", _actKey = "";
-    private static bool _calls, _callHeadphones, _callVideo = true, _actOnly, _tenVoice, _micGate = true;
+    private static bool _calls, _callHeadphones, _callVideo = true, _actOnly, _tenVoice, _micGate = true,
+        _keepChatTarget;
     // El chat de la llamada: identificador y título del lateral elegido; vacío es el principal.
     // El título se guarda para enseñarlo aunque el motor aún no lo haya listado en este arranque.
     private static string _callChatId = "", _callChatTitle = "";
@@ -103,7 +104,8 @@ public static class AppSettings
             foreach (var (name, put) in new (string, Action<bool>)[] { ("calls", value => _calls = value),
                          ("call_headphones", value => _callHeadphones = value), ("call_video", value => _callVideo = value),
                          ("act_only", value => _actOnly = value), ("ten_voice", value => _tenVoice = value),
-                         ("mic_gate", value => _micGate = value) })
+                         ("mic_gate", value => _micGate = value),
+                         ("keep_chat_target", value => _keepChatTarget = value) })
             {
                 if (saved.TryGetProperty(name, out var chosen) && chosen.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 {
@@ -445,6 +447,20 @@ public static class AppSettings
         }
     }
 
+    /// <summary>通話が終わっても宛先チャットを維持する: クイックチャット・スクリーン
+    /// ショット・吹き出しが選んだサイドチャットのまま残り、メインへ戻らない。
+    /// Apagado de fábrica (lo de siempre); se le manda al motor en cada arranque y al
+    /// cambiarlo (<c>keep_chat_target_set</c>), junto con el chat guardado.</summary>
+    public static bool KeepChatTarget
+    {
+        get => _keepChatTarget;
+        set
+        {
+            _keepChatTarget = value;
+            Save();
+        }
+    }
+
     public static event Action? CallsChanged;
 
     /// <summary>En qué chat habla Muse durante la llamada de voz y «Solo actuar»: el lateral
@@ -562,6 +578,7 @@ public static class AppSettings
                 ["calls"] = _calls, ["call_headphones"] = _callHeadphones,
                 ["call_video"] = _callVideo, ["act_only"] = _actOnly,
                 ["ten_voice"] = _tenVoice, ["mic_gate"] = _micGate,
+                ["keep_chat_target"] = _keepChatTarget,
                 ["call_chat_id"] = _callChatId, ["call_chat_title"] = _callChatTitle,
                 ["screenshot_window_title"] = _screenshotWindowTitle,
                 ["screenshot_window_process"] = _screenshotWindowProcess,

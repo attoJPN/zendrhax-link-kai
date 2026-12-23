@@ -615,8 +615,12 @@ class Assistant:
             self._bluetooth = "unknown"
         elif adapter["lent"]:
             self._bluetooth = "lent"
-        elif adapter["usb"] and adapter["instance"] and not adapter["working"] and not adapter["shared"]:
-            self._bluetooth = "broken"          # está en Windows, pero Windows no lo arranca
+        elif (adapter["usb"] and adapter["instance"] and not adapter["working"]
+              and (not adapter["shared"] or adapter["present"])):
+            # Está en Windows, pero Windows no lo arranca. Compartido y ausente de la
+            # clase Bluetooth es lo esperado tras «bind --force», no una avería; pero
+            # si la radio volvió con estado de error, sí lo es aunque siga compartido.
+            self._bluetooth = "broken"
         else:
             self._bluetooth = "ok"
         return facts
@@ -669,6 +673,7 @@ class Assistant:
             "known": device is not None,
             "found": bool(radios) or device is not None, "usb": bool(usb) or device is not None,
             "working": bool(usb) and usb[0].get("status") == "OK",
+            "present": bool(usb),          # la radio aparece en la clase Bluetooth de Windows
             "name": name, "instance": instance, "busid": busid if _BUSID.match(busid) else "",
             "shared": bool(device and device.get("PersistedGuid")),
             "lent": bool(device and device.get("ClientIPAddress")),

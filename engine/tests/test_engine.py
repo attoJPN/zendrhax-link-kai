@@ -2951,7 +2951,8 @@ class ChatWatchTest(unittest.TestCase):
     def test_it_subscribes_again_when_muse_cuts_it(self) -> None:
         session = self.Session()
         told = self.watch(session)
-        self.assertEqual([m for m in told if m["event"] != "muse_says"], [{"event": "muse_message", "text": "Hola"}])
+        self.assertEqual([m for m in told if m["event"] not in ("muse_says", "chats", "chats_all")],
+                         [{"event": "muse_message", "text": "Hola"}])
         self.assertEqual([m["done"] for m in told if m["event"] == "muse_says"], [False, True])     # y al chat rápido
         self.assertEqual(session.subscriptions, 2)
 
