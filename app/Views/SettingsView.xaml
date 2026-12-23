@@ -176,6 +176,7 @@
                     <ComboBoxItem Content="Automático (el de Windows)" Tag="auto" />
                     <ComboBoxItem Content="Español" Tag="es" />
                     <ComboBoxItem Content="English" Tag="en" />
+                    <ComboBoxItem Content="日本語" Tag="ja" />
                 </ComboBox>
             </controls:SettingCard>
 

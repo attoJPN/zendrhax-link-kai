@@ -41,7 +41,11 @@ DisableProgramGroupPage=yes
 DisableDirPage=yes
 DisableReadyPage=yes
 DisableWelcomePage=no
-ShowLanguageDialog=no
+; Always offer the language choice (default follows the Windows UI language),
+; so a previous install in another language does not silently carry over.
+ShowLanguageDialog=yes
+LanguageDetectionMethod=uilanguage
+UsePreviousLanguage=no
 WizardStyle=modern
 SetupIconFile=..\app\Assets\zendrhax-link.ico
 UninstallDisplayIcon={app}\{#AppExe}
@@ -56,22 +60,30 @@ OutputDir={#Output}
 OutputBaseFilename=ZendrhaxLink-Setup-{#AppVersion}
 
 [Languages]
+; Japanese.isl ships with Inno Setup 6.5.0+ (official translation).
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 
 [CustomMessages]
 es.CloseApp=Cierra Zendrhax Link desde el icono de la bandeja y espera a que termine de devolver el Bluetooth antes de continuar.
 en.CloseApp=Quit Zendrhax Link from the system tray and wait for Bluetooth to be returned before continuing.
+ja.CloseApp=タスクトレイからZendrhax Linkを終了し、Bluetoothが返されるまで待ってから続けてください。
 es.TaskDesktop=Crear un acceso directo en el escritorio
 en.TaskDesktop=Create a desktop shortcut
+ja.TaskDesktop=デスクトップにショートカットを作成する
 es.TaskStartup=Abrir Zendrhax Link al iniciar Windows, para que tu PC esté siempre disponible
 en.TaskStartup=Open Zendrhax Link when Windows starts, so your PC is always available
+ja.TaskStartup=Windows起動時にZendrhax Linkを開く（PCを常時利用可能にするため）
 es.OpenNow=Abrir Zendrhax Link ahora
 en.OpenNow=Open Zendrhax Link now
+ja.OpenNow=今すぐZendrhax Linkを開く
 es.NoWebView=Zendrhax Link necesita Microsoft Edge WebView2 para mostrar el chat y en este PC no está instalado.%n%nPuedes seguir con la instalación. Después, instala WebView2 desde la página de Microsoft (busca «WebView2 Runtime») y abre Muse de nuevo.
 en.NoWebView=Zendrhax Link needs Microsoft Edge WebView2 to show the chat, and it is not installed on this PC.%n%nYou can continue. Afterwards, install WebView2 from Microsoft's site (search for "WebView2 Runtime") and open Muse again.
+ja.NoWebView=Zendrhax Linkはチャット表示にMicrosoft Edge WebView2が必要ですが、このPCにはインストールされていません。%n%nインストールは続行できます。完了後、MicrosoftのサイトからWebView2をインストールし（「WebView2 Runtime」で検索）、Museを開き直してください。
 es.DeleteData=¿Borrar también tus datos de Zendrhax Link en este PC?%n%nSe quitaría la vinculación de este PC con Muse, tus permisos, el historial y la sesión de muse.ai. No se puede deshacer.%n%nSi piensas volver a instalar Muse, elige «No».
 en.DeleteData=Also delete your Zendrhax Link data on this PC?%n%nThis removes this PC's link with Muse, your permissions, the history and the muse.ai session. It cannot be undone.%n%nIf you plan to install Muse again, choose "No".
+ja.DeleteData=このPCのZendrhax Linkのデータも削除しますか？%n%nこのPCとMuseの連携、権限、履歴、muse.aiのセッションが削除されます。元に戻せません。%n%n再インストールする予定がある場合は「いいえ」を選んでください。
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:TaskDesktop}"

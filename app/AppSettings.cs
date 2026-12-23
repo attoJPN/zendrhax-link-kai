@@ -47,7 +47,7 @@ public static class AppSettings
                 _theme = theme.GetString()!;
             }
             if (saved.TryGetProperty("language", out var language) &&
-                language.GetString() is Loc.Spanish or Loc.English)
+                language.GetString() is Loc.Spanish or Loc.English or Loc.Japanese)
             {
                 _language = language.GetString()!;
             }
@@ -127,7 +127,7 @@ public static class AppSettings
         }
     }
 
-    /// <summary>"auto" (el de Windows), "es" o "en". Se aplica al arrancar la app.</summary>
+    /// <summary>"auto" (el de Windows), "es", "en" o "ja". Se aplica al arrancar la app.</summary>
     public static string Language
     {
         get => _language;
