@@ -43,7 +43,7 @@ from pathlib import Path
 from musegadget import __version__, config, fileops
 from musewin import screen_actions
 from musewin import clipboard, container, doc_files, isolation, pc_controls, picture_files, secret_env, step_routines, window_arrange
-from musewin import desktop_input, elevated, file_backup, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
+from musewin import desktop_input, elevated, file_backup, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults, window_pick
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -1449,6 +1449,58 @@ class WindowsExecutor(base.Executor):
         desktop_input.forget_pages()        # la pestaña pudo cambiar mientras tanto: se mira otra vez, sin recordar
         if (not shot.handle and desktop_input.whole_screen_blocked(desktop)) or (shot.handle and skip(shot.handle)):
             raise screen.CaptureError("Screen access changed during capture.")
+        return shot
+
+    def _window_entries(self, desktop) -> list[window_pick.WindowEntry]:
+        """見えているウィンドウ全部に保護判定を付けたもの (画面写真の選択用)。"""
+        entries = []
+        for handle in desktop.open_windows():
+            info = desktop.info(handle)
+            entries.append(window_pick.WindowEntry(
+                title=info.title, process=(info.process or "").lower(), handle=int(handle),
+                blocked=desktop_input.blocked(info), own=desktop_input.own(info),
+                elevated=info.elevated))
+        return entries
+
+    def owner_windows(self) -> list[dict]:
+        """app のウィンドウ選択 UI 用の一覧。除外アプリ・パスワードマネージャ等の
+        保護対象と自 app は一覧に出さない (``window_pick.listed``)。"""
+        desktop = self._desktop() or desktop_input.Desktop()
+        return window_pick.listed(self._window_entries(desktop))
+
+    def capture_for_owner(self, window: object):
+        """オーナーの画面写真: ``window`` が None ならメインモニター全体、
+        指定があればそのウィンドウだけを撮る。
+
+        指定ウィンドウが無い・曖昧・保護対象・最小化なら
+        ``window_pick.WindowProblem`` で、全体にはフォールバックしない
+        (プライバシー配慮)。全体撮影の保護は従来通り ``_capture`` が担う。
+        """
+        choice = window_pick.parse_choice(window)
+        if choice is None:
+            return self._capture(None, None)
+        desktop = self._desktop() or desktop_input.Desktop()
+        entry = window_pick.resolve(self._window_entries(desktop), choice[0], choice[1])
+        if desktop.minimized(entry.handle):
+            raise window_pick.WindowProblem(window_pick.MINIMIZED)
+
+        def skip(handle):
+            info = desktop.info(handle)
+            if desktop_input.blocked(info):
+                raise window_pick.WindowProblem(window_pick.BLOCKED)
+            return desktop_input.own(info)
+
+        try:
+            shot = screen.capture_handle(entry.handle, skip=skip)
+        except screen.Minimized:
+            raise window_pick.WindowProblem(window_pick.MINIMIZED) from None
+        except screen.CaptureError as exc:
+            if str(exc) == screen.OWN_WINDOW:
+                raise window_pick.WindowProblem(window_pick.BLOCKED) from None
+            raise
+        desktop_input.forget_pages()
+        if skip(shot.handle):       # 撮影中に自 app のウィンドウに変わっていた等
+            raise window_pick.WindowProblem(window_pick.BLOCKED)
         return shot
 
     def _read_window(self, window: str | None):

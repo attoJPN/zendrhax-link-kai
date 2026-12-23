@@ -823,6 +823,10 @@ public sealed class EngineClient
     /// pedir no cuenta hasta que el motor lo confirme (<see cref="MicChange"/> dice que está en camino).</summary>
     public bool CallMicOff { get; private set; }
 
+    /// <summary>La puerta automática del motor (lectura en voz alta por altavoces): la captura está
+    /// cerrada aunque el dueño no haya silenciado nada. Solo se enseña; no es su interruptor.</summary>
+    public bool CallGateOff { get; private set; }
+
     public bool CallSoundOff { get; private set; }
 
     // Lo pedido que el motor aún no confirmó (null: nada pendiente) y el número de la última petición, que el motor
@@ -885,8 +889,52 @@ public sealed class EngineClient
     public void StartCall(bool headphones, bool video = false, bool quiet = false)
     {
         (CallProblem, CallEnd, CallQuiet) = ("", "", quiet);
-        Send(new { op = "call_start", headphones, video = video && !quiet, quiet });
+        CallChatId = AppSettings.CallChat.Id;
+        // El chat elegido en Configuración; vacío es el principal.
+        Send(new { op = "call_start", headphones, video = video && !quiet, quiet,
+                   thread_id = AppSettings.CallChat.Id });
     }
+
+    /// <summary>En qué chat está la llamada en curso (vacío: el principal). Lo cambia
+    /// también la orden hablada de cambiar de chat, que avisa el motor.</summary>
+    public string CallChatId { get; private set; } = "";
+
+    /// <summary>Elige el chat de la llamada. Con una llamada en marcha, el motor la
+    /// mueve a ese chat (cuelga y vuelve a llamar con el mismo modo) y confirma con
+    /// <c>call_switch</c>, que es cuando se guarda la elección; sin llamada, solo se
+    /// guarda para la próxima, como en Configuración.</summary>
+    public void SelectCallChat(string id, string title)
+    {
+        if (InCall)
+        {
+            Send(new { op = "call_switch", thread_id = id, title });
+            return;
+        }
+        AppSettings.CallChat = (id, title);
+        CallChatId = id;
+        ChatsChanged?.Invoke();
+        CallChanged?.Invoke();
+    }
+
+    /// <summary>Un chat lateral que se puede elegir para la llamada: su identificador y su título.</summary>
+    public sealed record ChatChoice(string Id, string Title);
+
+    /// <summary>Los chats laterales que el motor conoce (se han movido desde que arrancó), el
+    /// último primero y sin archivar. Para elegir el de la llamada en Configuración.</summary>
+    public IReadOnlyList<ChatChoice> Chats { get; private set; } = [];
+
+    public event Action? ChatsChanged;
+
+    /// <summary>Un chat lateral con su estado de visibilidad para la lista de
+    /// Configuración: <see cref="Hidden"/> es que no sale en el menú de cambio
+    /// ni se puede elegir por voz.</summary>
+    public sealed record ChatVisibility(string Id, string Title, bool Hidden);
+
+    /// <summary>Todos los chats laterales que el motor conoce, también los
+    /// ocultos, para marcar cuáles salen en el menú de cambio.</summary>
+    public IReadOnlyList<ChatVisibility> AllChats { get; private set; } = [];
+
+    public event Action? AllChatsChanged;
 
     /// <summary>Un trozo del vídeo de Muse en una llamada (H.264), en su orden. Llega FUERA del hilo de la interfaz, para
     /// no frenarla con 25 trozos por segundo.</summary>
@@ -972,7 +1020,7 @@ public sealed class EngineClient
     }
 
     /// <param name="muteNumber">El número de la última petición de silencio que el motor atendió; null si no lo dice.</param>
-    private void SetCall(string state, bool micOff, bool soundOff, string problem, string end, bool? quiet = null, int? muteNumber = null)
+    private void SetCall(string state, bool micOff, bool soundOff, string problem, string end, bool? quiet = null, int? muteNumber = null, bool gateOff = false)
     {
         var live = state is "connecting" or "listening" or "speaking" or "working" ? state : "";
         var fresh = live.Length == 0 || CallState.Length == 0;      // acaba, o empieza: la cuenta parte de cero
@@ -986,6 +1034,7 @@ public sealed class EngineClient
         if (!stale)
         {
             (CallMicOff, CallSoundOff) = (live.Length > 0 && micOff, live.Length > 0 && soundOff);
+            CallGateOff = live.Length > 0 && gateOff;
             _muteSeen = muteNumber ?? _muteSeen;
             // Solo la respuesta a la última petición (o una posterior) la da por atendida: una anterior, que llega
             // tarde, deja lo pedido en camino. Lo mismo el «ábrelo»: deja de estar en duda cuando el motor contesta
@@ -1023,6 +1072,74 @@ public sealed class EngineClient
     /// <summary>Si llegó lo que se mandó con <see cref="Say"/> y, si no, por qué.</summary>
     public event Action<int, bool, string>? SaySent;
 
+    /// <summary>Si llegó la foto de pantalla que se mandó con <see cref="SendScreenshot"/> y, si no, por qué
+    /// ("paused", "offline", "capture", "unsure", "failed", o "window_gone" / "window_ambiguous" /
+    /// "window_blocked" / "window_minimized" / "window_elevated" si la ventana elegida no se pudo fotografiar).</summary>
+    public event Action<int, bool, string>? ScreenshotSent;
+
+    /// <summary>Una ventana visible que se puede elegir para la foto de pantalla: título exacto y proceso.</summary>
+    public sealed record WindowChoice(string Title, string Process);
+
+    /// <summary>Las ventanas que pidió <see cref="ListWindows"/>: su número, si salió bien y la lista
+    /// (sin apps excluidas, gestores de contraseñas ni esta app).</summary>
+    public event Action<int, bool, IReadOnlyList<WindowChoice>>? WindowsListed;
+
+    /// <summary>La lectura en voz alta de «Solo actuar» con el servicio de voz registrado
+    /// (stream-companion), tal como la confirma el motor: si está encendida de verdad y si la
+    /// enciende la variable MUSEWIN_TEN_VOICE (entonces el interruptor de Configuración no la apaga).</summary>
+    public bool TenVoiceOn { get; private set; }
+
+    public bool TenVoiceEnvOn { get; private set; }
+
+    public event Action? TenVoiceChanged;
+
+    /// <summary>Lo que se está registrando como servicio de voz, tal como se escribe en
+    /// Configuración. <paramref name="ApiKey"/> vacío mantiene la clave guardada en el motor;
+    /// <paramref name="ClearKey"/> la borra. La clave nunca vuelve del motor.</summary>
+    public sealed record TtsForm(string Provider, string Url, string Model, string Voice, double Speed,
+        string Instructions = "", string ApiKey = "", bool ClearKey = false,
+        string LaunchCommand = "", bool LaunchAuto = false);
+
+    /// <summary>El servicio de voz registrado, tal como lo confirma el motor. Sin la clave: solo si
+    /// hay una guardada. <paramref name="Configured"/> es si hay destino efectivo (registro o
+    /// variables MUSEWIN_TTS_PROVIDER / MUSEWIN_TTS_URL); sin eso la lectura no funciona y los
+    /// campos van vacíos. <paramref name="Registered"/> es si el registro está guardado en la app
+    /// (con solo variables es falso y no se guarda). <paramref name="EnvFields"/> son los campos
+    /// que mandan las variables MUSEWIN_TTS_* sobre lo guardado; <paramref name="External"/> si la
+    /// dirección sale de este PC e <paramref name="Insecure"/> si además va por http sin cifrar.</summary>
+    public sealed record TtsState(string Provider, string Url, string Model, string Voice, double Speed,
+        string Instructions, bool Configured, bool Registered, bool KeySet,
+        IReadOnlyList<string> EnvFields, bool External, bool Insecure);
+
+    /// <summary>Una voz que se puede elegir en el servicio registrado.</summary>
+    public sealed record TtsVoiceChoice(string Id, string Name);
+
+    public TtsState? Tts { get; private set; }
+
+    /// <summary>El motor confirmó el registro de voz (o lo rechazó: <c>ok</c> falso y el tipo de
+    /// problema). También llega al arrancar, con el número 0.</summary>
+    public event Action<int, bool, string>? TtsConfigChanged;
+
+    /// <summary>La prueba de voz terminó: si se oyó y, si no, el tipo de fallo.</summary>
+    public event Action<int, bool, string>? TtsTested;
+
+    /// <summary>Las voces que devolvió el servicio de voz.</summary>
+    public event Action<int, bool, string, IReadOnlyList<TtsVoiceChoice>>? TtsVoicesListed;
+
+    /// <summary>El servicio de voz local tal como lo ve el motor: <paramref name="State"/>
+    /// es "stopped" (sin arrancar), "starting" (esperando respuesta), "ready" (responde)
+    /// o "exited" (terminó, con <paramref name="ExitCode"/>). <paramref name="Owned"/>
+    /// es si lo arrancó el motor (solo ese se puede parar desde aquí; uno que ya
+    /// respondía no se toca). <paramref name="Problem"/> es solo el tipo de fallo y
+    /// <paramref name="LogPath"/> dónde quedó la salida del servicio.</summary>
+    public sealed record TtsServiceState(string State, bool Owned, int? ExitCode,
+        string Problem, string LogPath);
+
+    public TtsServiceState? TtsService { get; private set; }
+
+    /// <summary>El motor confirmó el estado del servicio de voz local. También llega al
+    /// arrancar y cuando cambia solo (arranque automático, salida del proceso…).</summary>
+    public event Action<int, bool, string>? TtsServiceChanged;
     /// <summary>El motor pregunta qué rutinas de pasos tiene el dueño (Muse quiere verlas o lanzar una). Lleva el
     /// número de la pregunta, para <see cref="SendRoutines"/>.</summary>
     public event Action<int>? RoutinesWanted;
@@ -1052,6 +1169,114 @@ public sealed class EngineClient
     public int Say(string text, byte[]? picture = null, bool auto = false)
     {
         Send(new { op = "chat_send", id = ++_said, text, image = picture is null ? "" : Convert.ToBase64String(picture), auto });
+        return _said;
+    }
+
+    /// <summary>Manda una foto de la pantalla al chat, como adjunta por el dueño (stream-companion). La hace el
+    /// motor con las mismas exclusiones que la foto que pide Muse (apps excluidas y gestores de contraseñas
+    /// quedan fuera); en pausa el motor la rechaza sin hacerla. Si en Configuración se eligió una ventana
+    /// (<see cref="AppSettings.ScreenshotWindow"/>), se fotografía solo esa; si ya no está, el motor lo
+    /// dice y no fotografía la pantalla entera en su lugar. Devuelve su número, para
+    /// <see cref="ScreenshotSent"/>.</summary>
+    public int SendScreenshot(string text)
+    {
+        var (title, process) = AppSettings.ScreenshotWindow;
+        object? window = title.Length == 0 ? null : new { title, process };
+        Send(new { op = "screenshot_send", id = ++_said, text, window });
+        return _said;
+    }
+
+    /// <summary>Pide las ventanas visibles para elegir cuál fotografiar en Configuración. Devuelve su
+    /// número, para <see cref="WindowsListed"/>.</summary>
+    public int ListWindows()
+    {
+        Send(new { op = "list_windows", id = ++_said });
+        return _said;
+    }
+
+    /// <summary>Enciende o apaga la lectura en voz alta en «Solo actuar», sin reiniciar el motor. El motor
+    /// contesta con el estado real (<see cref="TenVoiceChanged"/>): con MUSEWIN_TEN_VOICE puesta sigue
+    /// encendida aunque aquí se apague.</summary>
+    public void SetTenVoice(bool on) => Send(new { op = "ten_voice_set", on });
+
+    /// <summary>Enciende o apaga el cierre automático del micrófono mientras suena la
+    /// lectura en voz alta, sin reiniciar el motor.</summary>
+    public void SetMicGate(bool on) => Send(new { op = "mic_gate_set", on });
+    public void SetHeadphones(bool on) => Send(new { op = "headphones_set", on });
+
+    /// <summary>Muestra u oculta un chat lateral en el menú de cambio (y en la
+    /// elección por voz). El motor lo guarda y contesta con las listas nuevas.</summary>
+    public void SetChatHidden(string id, string title, bool hidden) =>
+        Send(new { op = "chat_hidden_set", id, title, hidden });
+
+    /// <summary>Registra el servicio de voz. El motor valida, guarda la clave cifrada (DPAPI) y, si la
+    /// lectura está encendida, la rehace al momento. Devuelve su número, para
+    /// <see cref="TtsConfigChanged"/>; lo no secreto se guarda en los ajustes al recibir el sí.</summary>
+    public int SetTtsConfig(TtsForm form)
+    {
+        Send(new
+        {
+            op = "tts_config_set", id = ++_said, provider = form.Provider, url = form.Url,
+            model = form.Model, voice = form.Voice, speed = form.Speed,
+            instructions = form.Instructions, api_key = form.ApiKey, clear_key = form.ClearKey,
+            launch_command = form.LaunchCommand, launch_auto = form.LaunchAuto,
+        });
+        return _said;
+    }
+
+    /// <summary>Prueba la voz con una frase corta, también sin guardar lo que se está escribiendo.</summary>
+    public int TestTts(TtsForm form, string text)
+    {
+        Send(new
+        {
+            op = "tts_test", id = ++_said, text, provider = form.Provider, url = form.Url,
+            model = form.Model, voice = form.Voice, speed = form.Speed,
+            instructions = form.Instructions, api_key = form.ApiKey, clear_key = form.ClearKey,
+            launch_command = form.LaunchCommand, launch_auto = form.LaunchAuto,
+        });
+        return _said;
+    }
+
+    /// <summary>Pide las voces del servicio que se está escribiendo (openai: la lista conocida).</summary>
+    public int ListTtsVoices(TtsForm form)
+    {
+        Send(new
+        {
+            op = "tts_voices", id = ++_said, provider = form.Provider, url = form.Url,
+            model = form.Model, voice = form.Voice, speed = form.Speed,
+            instructions = form.Instructions, api_key = form.ApiKey, clear_key = form.ClearKey,
+            launch_command = form.LaunchCommand, launch_auto = form.LaunchAuto,
+        });
+        return _said;
+    }
+
+    /// <summary>Arranca el servicio de voz local con el comando de Configuración, también
+    /// sin guardar lo que se está escribiendo. Solo con direcciones de este PC; si ya
+    /// responde, no se arranca otro. Devuelve su número, para <see cref="TtsServiceChanged"/>.</summary>
+    public int StartTtsService(TtsForm form)
+    {
+        Send(new
+        {
+            op = "tts_service_start", id = ++_said, provider = form.Provider, url = form.Url,
+            model = form.Model, voice = form.Voice, speed = form.Speed,
+            instructions = form.Instructions, api_key = form.ApiKey, clear_key = form.ClearKey,
+            launch_command = form.LaunchCommand, launch_auto = form.LaunchAuto,
+        });
+        return _said;
+    }
+
+    /// <summary>Para el servicio de voz local, solo si lo arrancó el motor. Uno que ya
+    /// estaba en marcha no se toca. Devuelve su número, para <see cref="TtsServiceChanged"/>.</summary>
+    public int StopTtsService()
+    {
+        Send(new { op = "tts_service_stop", id = ++_said });
+        return _said;
+    }
+
+    /// <summary>Pide el estado actual del servicio de voz local.</summary>
+    public int RequestTtsServiceState()
+    {
+        Send(new { op = "tts_service_state", id = ++_said });
         return _said;
     }
 
@@ -1317,11 +1542,16 @@ public sealed class EngineClient
             {
                 return;
             }
+            try
+            {
             switch (ActivityEntry.Text(message, "event"))
             {
                 case "hello":
                     TellVersion();      // cada motor que arranca vuelve a saber qué versión hay
                     Send(new { op = "chat_open", open = _chatOpen });
+                    SetTenVoice(AppSettings.TenVoice);      // el interruptor guardado, otra vez en cada motor
+                    SetMicGate(AppSettings.MicGate);
+                    SetHeadphones(AppSettings.CallHeadphones);
                     NodeId = ActivityEntry.Text(message, "node_id");
                     Shell = ActivityEntry.Text(message, "shell");
                     var paired = message.TryGetProperty("paired", out var value) && value.ValueKind == JsonValueKind.True;
@@ -1347,7 +1577,7 @@ public sealed class EngineClient
                         ActivityEntry.Text(message, "id"), ActivityEntry.Text(message, "command"),
                         ActivityEntry.Text(message, "title"), ActivityEntry.Text(message, "detail"),
                         message.TryGetProperty("can_remember", out var can) && can.ValueKind == JsonValueKind.True,
-                        message.TryGetProperty("timeout_s", out var seconds) && seconds.TryGetInt32(out var s) ? s : 120)
+                        message.TryGetProperty("timeout_s", out var seconds) && seconds.ValueKind == JsonValueKind.Number && seconds.TryGetInt32(out var s) ? s : 120)
                     {
                         Text = ActivityEntry.Text(message, "text"),
                         Full = ActivityEntry.Text(message, "full"),
@@ -1364,7 +1594,7 @@ public sealed class EngineClient
                                 .Select(step => new AskStep(
                                     ActivityEntry.Text(step, "do"), ActivityEntry.Text(step, "where"),
                                     ActivityEntry.Text(step, "text"), ActivityEntry.Text(step, "keys"),
-                                    step.TryGetProperty("amount", out var amount) && amount.TryGetInt32(out var notches) ? notches : 0,
+                                    step.TryGetProperty("amount", out var amount) && amount.ValueKind == JsonValueKind.Number && amount.TryGetInt32(out var notches) ? notches : 0,
                                     ActivityEntry.Text(step, "paste")))
                                 .ToList()
                             : [],
@@ -1392,7 +1622,8 @@ public sealed class EngineClient
                 case "call":
                     SetCall(ActivityEntry.Text(message, "state"), Flag(message, "mic_off"), Flag(message, "sound_off"),
                         ActivityEntry.Text(message, "problem"), ActivityEntry.Text(message, "why"), Flag(message, "quiet"),
-                        message.TryGetProperty("mute_n", out var muted) && muted.TryGetInt32(out var handled) ? handled : null);
+                        message.TryGetProperty("mute_n", out var muted) && muted.ValueKind == JsonValueKind.Number && muted.TryGetInt32(out var handled) ? handled : null,
+                        Flag(message, "gate_off"));
                     break;
                 case "muse_says":
                     if (ActivityEntry.Text(message, "id") is { Length: > 0 } said)
@@ -1411,16 +1642,157 @@ public sealed class EngineClient
                     }
                     break;
                 case "link_preview":
-                    if (message.TryGetProperty("id", out var previewed) && previewed.TryGetInt32(out var page))
+                    if (message.TryGetProperty("id", out var previewed) && previewed.ValueKind == JsonValueKind.Number && previewed.TryGetInt32(out var page))
                     {
                         Previewed?.Invoke(page, ActivityEntry.Text(message, "title"), Bytes(message, "image"));
                     }
                     break;
                 case "chat_sent":
-                    if (message.TryGetProperty("id", out var sent) && sent.TryGetInt32(out var which))
+                    if (message.TryGetProperty("id", out var sent) && sent.ValueKind == JsonValueKind.Number && sent.TryGetInt32(out var which))
                     {
                         SaySent?.Invoke(which, Flag(message, "ok"), ActivityEntry.Text(message, "problem"));
                     }
+                    break;
+                case "screenshot_sent":
+                    if (message.TryGetProperty("id", out var shot) && shot.ValueKind == JsonValueKind.Number && shot.TryGetInt32(out var shotId))
+                    {
+                        ScreenshotSent?.Invoke(shotId, Flag(message, "ok"), ActivityEntry.Text(message, "problem"));
+                    }
+                    break;
+                case "windows":
+                    if (message.TryGetProperty("id", out var listed) && listed.ValueKind == JsonValueKind.Number && listed.TryGetInt32(out var listedId))
+                    {
+                        var windows = new List<WindowChoice>();
+                        if (message.TryGetProperty("windows", out var items) &&
+                            items.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var item in items.EnumerateArray())
+                            {
+                                if (item.ValueKind == JsonValueKind.Object &&
+                                    ActivityEntry.Text(item, "title") is { Length: > 0 } windowTitle)
+                                {
+                                    windows.Add(new WindowChoice(windowTitle, ActivityEntry.Text(item, "process")));
+                                }
+                            }
+                        }
+                        WindowsListed?.Invoke(listedId, Flag(message, "ok"), windows);
+                    }
+                    break;
+                case "call_switch":
+                    // El motor movió la llamada a otro chat (botón u orden hablada):
+                    // la elección se guarda como si se hubiera hecho en Configuración.
+                    if (Flag(message, "ok"))
+                    {
+                        CallChatId = ActivityEntry.Text(message, "thread_id");
+                        AppSettings.CallChat = (CallChatId, ActivityEntry.Text(message, "title"));
+                        ChatsChanged?.Invoke();
+                        CallChanged?.Invoke();
+                    }
+                    break;
+                case "chats":
+                    var chats = new List<ChatChoice>();
+                    if (message.TryGetProperty("chats", out var chatItems) &&
+                        chatItems.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in chatItems.EnumerateArray())
+                        {
+                            if (item.ValueKind == JsonValueKind.Object &&
+                                ActivityEntry.Text(item, "id") is { Length: > 0 } chatId)
+                            {
+                                chats.Add(new ChatChoice(chatId, ActivityEntry.Text(item, "title")));
+                            }
+                        }
+                    }
+                    Chats = chats;
+                    ChatsChanged?.Invoke();
+                    break;
+                case "chats_all":
+                    var allChats = new List<ChatVisibility>();
+                    if (message.TryGetProperty("chats", out var allItems) &&
+                        allItems.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in allItems.EnumerateArray())
+                        {
+                            if (item.ValueKind == JsonValueKind.Object &&
+                                ActivityEntry.Text(item, "id") is { Length: > 0 } allId)
+                            {
+                                allChats.Add(new ChatVisibility(
+                                    allId, ActivityEntry.Text(item, "title"),
+                                    Flag(item, "hidden")));
+                            }
+                        }
+                    }
+                    AllChats = allChats;
+                    AllChatsChanged?.Invoke();
+                    break;
+                case "ten_voice":
+                    (TenVoiceOn, TenVoiceEnvOn) = (Flag(message, "on"), Flag(message, "env"));
+                    TenVoiceChanged?.Invoke();
+                    break;
+                case "tts_config":
+                    if (message.TryGetProperty("config", out var tts) && tts.ValueKind == JsonValueKind.Object)
+                    {
+                        Tts = new TtsState(
+                            ActivityEntry.Text(tts, "provider"), ActivityEntry.Text(tts, "url"),
+                            ActivityEntry.Text(tts, "model"), ActivityEntry.Text(tts, "voice"),
+                            tts.TryGetProperty("speed", out var ttsSpeed) && ttsSpeed.ValueKind == JsonValueKind.Number && ttsSpeed.TryGetDouble(out var speed)
+                                ? speed : 1.0,
+                            ActivityEntry.Text(tts, "instructions"),
+                            Flag(tts, "configured"), Flag(tts, "registered"),
+                            Flag(tts, "key_set"),
+                            tts.TryGetProperty("env_fields", out var envFields) &&
+                            envFields.ValueKind == JsonValueKind.Array
+                                ? [.. envFields.EnumerateArray()
+                                    .Where(field => field.ValueKind == JsonValueKind.String)
+                                    .Select(field => field.GetString()!)]
+                                : [],
+                            Flag(tts, "external"), Flag(tts, "insecure"));
+                    }
+                    TtsConfigChanged?.Invoke(
+                        IntOr(message, "id", 0),
+                        Flag(message, "ok"), ActivityEntry.Text(message, "problem"));
+                    break;
+                case "tts_test":
+                    if (message.TryGetProperty("id", out var test) && test.ValueKind == JsonValueKind.Number && test.TryGetInt32(out var testId))
+                    {
+                        TtsTested?.Invoke(testId, Flag(message, "ok"), ActivityEntry.Text(message, "problem"));
+                    }
+                    break;
+                case "tts_voices":
+                    if (message.TryGetProperty("id", out var voices) && voices.ValueKind == JsonValueKind.Number && voices.TryGetInt32(out var voicesId))
+                    {
+                        var voiceChoices = new List<TtsVoiceChoice>();
+                        if (message.TryGetProperty("voices", out var items) &&
+                            items.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var item in items.EnumerateArray())
+                            {
+                                if (item.ValueKind == JsonValueKind.Object &&
+                                    ActivityEntry.Text(item, "id") is { Length: > 0 } voiceId)
+                                {
+                                    voiceChoices.Add(new TtsVoiceChoice(voiceId, ActivityEntry.Text(item, "name")));
+                                }
+                            }
+                        }
+                        TtsVoicesListed?.Invoke(voicesId, Flag(message, "ok"),
+                            ActivityEntry.Text(message, "problem"), voiceChoices);
+                    }
+                    break;
+                case "tts_service":
+                    if (message.TryGetProperty("service", out var service) &&
+                        service.ValueKind == JsonValueKind.Object)
+                    {
+                        TtsService = new TtsServiceState(
+                            ActivityEntry.Text(service, "state"), Flag(service, "owned"),
+                            service.TryGetProperty("exit_code", out var exitCode) &&
+                            exitCode.ValueKind == JsonValueKind.Number &&
+                            exitCode.TryGetInt32(out var exitCodeValue) ? exitCodeValue : null,
+                            ActivityEntry.Text(service, "problem"),
+                            ActivityEntry.Text(service, "log_path"));
+                    }
+                    TtsServiceChanged?.Invoke(
+                        IntOr(message, "id", 0),
+                        Flag(message, "ok"), ActivityEntry.Text(message, "problem"));
                     break;
                 case "ask_closed":
                     AskClosed?.Invoke(ActivityEntry.Text(message, "id"));
@@ -1642,7 +2014,7 @@ public sealed class EngineClient
                     {
                         Mark = mark;
                     }
-                    else if (Mark is null || message.TryGetProperty("id", out var gone) && gone.TryGetInt32(out var id) && id != Mark.Id)
+                    else if (Mark is null || message.TryGetProperty("id", out var gone) && gone.ValueKind == JsonValueKind.Number && gone.TryGetInt32(out var id) && id != Mark.Id)
                     {
                         break;      // quitan una que ya no está: la de ahora se queda
                     }
@@ -1721,7 +2093,7 @@ public sealed class EngineClient
                                 Keys = TextList(server, "keys"),
                                 State = ActivityEntry.Text(server, "state"),
                                 Problem = ActivityEntry.Text(server, "problem"),
-                                Tools = server.TryGetProperty("tools", out var count) && count.TryGetInt32(out var n) ? n : 0,
+                                Tools = server.TryGetProperty("tools", out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var n) ? n : 0,
                             });
                         }
                     }
@@ -1738,7 +2110,7 @@ public sealed class EngineClient
                         foreach (var item in offeredServers.EnumerateArray())
                         {
                             found.Add(new McpFound(
-                                item.TryGetProperty("index", out var index) && index.TryGetInt32(out var i) ? i : -1,
+                                item.TryGetProperty("index", out var index) && index.ValueKind == JsonValueKind.Number && index.TryGetInt32(out var i) ? i : -1,
                                 ActivityEntry.Text(item, "name"), ActivityEntry.Text(item, "origin"),
                                 ActivityEntry.Text(item, "where"), TextList(item, "keys"), Flag(item, "listed")));
                         }
@@ -1778,6 +2150,14 @@ public sealed class EngineClient
                         }
                     }
                     break;
+            }
+            }
+            catch (Exception error)
+            {
+                // Un evento del motor que rompe al enseñarlo no debe tumbar la app:
+                // queda en el registro con el nombre del evento y se sigue.
+                Paths.LogAppNote($"engine event failed: {ActivityEntry.Text(message, "event")}");
+                Paths.LogAppError(error);
             }
         }
     }
@@ -1851,6 +2231,13 @@ public sealed class EngineClient
         message.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
             ? list.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString() ?? "").ToList()
             : [];
+
+    /// <summary>Un entero del motor, o el valor de reserva si falta o viene nulo
+    /// (los avisos de arranque llevan «id»: null, y TryGetInt32 sobre un nulo
+    /// lanza en vez de devolver falso).</summary>
+    private static int IntOr(JsonElement message, string name, int fallback) =>
+        message.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
+        value.TryGetInt32(out var number) ? number : fallback;
 
     private static bool Flag(JsonElement message, string name) =>
         message.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
@@ -1983,8 +2370,8 @@ public sealed class EngineClient
     public void TellVersion() => Send(new
     {
         op = "app_version",
-        installed = Updater.Current.ToString(3),
-        available = Updater.Available ? Updater.Latest!.Version.ToString(3) : null,
+        installed = Updater.CurrentDisplay,
+        available = Updater.Available ? Updater.Latest!.Display : null,
     });
 
     /// <summary>Guarda el token SDK en el motor. No se registra ni vuelve a salir de él.</summary>

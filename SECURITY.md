@@ -4,6 +4,16 @@
 
 ## English
 
+> **Zendrhax Link Kai** is a fork of
+> [rody8708/zendrhax-link](https://github.com/rody8708/zendrhax-link).
+> Report Kai issues in this repository, not upstream. The protections and
+> review history below describe the upstream base and apply to Kai as well.
+> Kai additions: TTS API keys are stored encrypted with Windows DPAPI (never
+> in plain text, never returned to the app UI), and the chat alias
+> dictionary (`chat-aliases.json`) holds only chat titles, ids and aliases —
+> no conversation content. Chats marked hidden are excluded from the switch
+> menu and voice switching.
+
 Zendrhax Link lets an AI agent (Muse) use your PC. This page says, without
 decoration, what each protection really does, what it does not do, and what a
 security review found. It is a personal project: there is no security team, no
@@ -12,10 +22,10 @@ response-time promise and no bug bounty. Only the latest version gets fixes.
 ### Reporting a security problem
 
 - **Something that fails, with nothing sensitive in it:** use the
-  [bug form](https://github.com/rody8708/zendrhax-link/issues/new?template=bug.yml),
+  [bug form](https://github.com/attoJPN/zendrhax-link-kai/issues/new?template=bug.yml),
   or the **Report a problem** button in the app's Diagnostics page.
 - **A vulnerability whose details should not be public yet:** open an
-  [issue](https://github.com/rody8708/zendrhax-link/issues/new) that says only
+  [issue](https://github.com/attoJPN/zendrhax-link-kai/issues/new) that says only
   that you found a security problem, without the details. The author will
   answer there to agree on a private way to send them. There is no private
   reporting channel set up yet.
@@ -317,6 +327,17 @@ in other words or say "no".
 
 ## Español
 
+> **Zendrhax Link Kai** es un fork de
+> [rody8708/zendrhax-link](https://github.com/rody8708/zendrhax-link).
+> Avisa de los problemas de Kai en este repositorio, no en el original. Las
+> protecciones y el historial de revisiones de abajo describen la base
+> original y también valen para Kai. Añadidos de Kai: las claves API de TTS
+> se guardan cifradas con DPAPI de Windows (nunca en texto plano ni se
+> devuelven a la interfaz), y el diccionario de alias de chats
+> (`chat-aliases.json`) solo guarda títulos, ids y alias, sin contenido de
+> las conversaciones. Los chats marcados como ocultos quedan fuera del menú
+> de cambio y del cambio por voz.
+
 Zendrhax Link deja que un agente de IA (Muse) use tu PC. Esta página dice, sin
 adornos, qué hace de verdad cada protección, qué no hace y qué encontró una
 revisión de seguridad. Es un proyecto personal: no hay equipo de seguridad, ni
@@ -325,10 +346,10 @@ plazo de respuesta prometido, ni recompensas. Solo se arregla la última versió
 ### Avisar de un problema de seguridad
 
 - **Algo que falla, sin nada delicado:** usa el
-  [formulario de problemas](https://github.com/rody8708/zendrhax-link/issues/new?template=bug.yml)
+  [formulario de problemas](https://github.com/attoJPN/zendrhax-link-kai/issues/new?template=bug.yml)
   o el botón **Informar de un problema** de la página Diagnóstico de la app.
 - **Una vulnerabilidad cuyos detalles no deberían ser públicos todavía:** abre
-  una [incidencia](https://github.com/rody8708/zendrhax-link/issues/new) que
+  una [incidencia](https://github.com/attoJPN/zendrhax-link-kai/issues/new) que
   diga solo que has encontrado un problema de seguridad, sin los detalles. El
   autor contestará ahí para acordar una vía privada. Aún no hay un canal
   privado preparado.

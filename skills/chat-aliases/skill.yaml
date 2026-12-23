@@ -1,0 +1,5 @@
+name: chat_aliases
+title: Chat Aliases (Zendrhax Link Kai)
+description: Maintain chat-aliases.json for Zendrhax Link Kai voice-command side-chat switching, appending missing side chats with easy-to-say aliases in the user's language while preserving hidden entries and existing aliases.
+category: Productivity
+include_in_prompt: true

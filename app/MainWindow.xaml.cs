@@ -318,7 +318,20 @@ public sealed partial class MainWindow : Window
             chat.NewWindowRequested += OnNewWindow;
             chat.NavigationStarting += OnChatNavigating;
             chat.FrameNavigationStarting += OnChatFrameNavigating;
+            chat.NavigationCompleted += OnChatNavigated;
         }
+    }
+
+    /// <summary>Si la página del chat no carga (timeout, red caída), WebView2 deja una
+    /// pantalla blanca con el error y nada más: se trata como una caída y se recarga solo,
+    /// con el mismo límite de reintentos que las caídas del proceso.</summary>
+    private void OnChatNavigated(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
+    {
+        if (args.IsSuccess || _web is not { } web || !ReferenceEquals(web.CoreWebView2, sender))
+        {
+            return;
+        }
+        DispatcherQueue.TryEnqueue(() => ChatFell(web, "navigation failed: " + args.WebErrorStatus));
     }
 
     /// <summary>La ventana del chat no tiene barra de direcciones: solo carga Muse, Meta o un inicio de sesión.</summary>

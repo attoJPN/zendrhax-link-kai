@@ -492,14 +492,35 @@ def glances(handle: int, edge: int, count: int, every_s: float,
     return taken, {"x": left, "y": top, "width": wide, "height": high}, scale
 
 
+def capture_handle(handle: int, skip: Callable[[int], bool] | None = None,
+                   exact: bool = False) -> Capture:
+    """そのハンドルのウィンドウだけを撮る (画面写真のウィンドウ限定用)。
+
+    タイトル部分一致の ``capture(window=...)`` と違い、呼び出し側が解決した
+    1 件だけを撮る。既に閉じていたら ``CaptureError`` で、画面全体には
+    フォールバックしない。
+    """
+    user32, gdi32 = _api()
+    with _RealPixels():
+        title = next((text for found, text in _windows(user32) if int(found) == int(handle)), None)
+        if title is None:
+            raise CaptureError("that window is no longer open")
+        return _capture_handle(user32, gdi32, handle, title, skip, exact, None)
+
+
 def _capture_window(user32, gdi32, wanted: str, skip: Callable[[int], bool] | None = None,
                     exact: bool = False, close: tuple[int, int, int, int] | None = None) -> Capture:
     matches = [(handle, title) for handle, title in _windows(user32) if wanted.lower() in title.lower()]
     if not matches:
         raise CaptureError(f"no open window has {wanted!r} in its title")
-    if skip is not None and skip(matches[0][0]):     # la que se habría fotografiado es de la propia app
-        raise CaptureError(OWN_WINDOW)
     handle, title = matches[0]
+    return _capture_handle(user32, gdi32, handle, title, skip, exact, close)
+
+
+def _capture_handle(user32, gdi32, handle, title: str, skip: Callable[[int], bool] | None = None,
+                    exact: bool = False, close: tuple[int, int, int, int] | None = None) -> Capture:
+    if skip is not None and skip(handle):     # la que se habría fotografiado es de la propia app
+        raise CaptureError(OWN_WINDOW)
     if user32.IsIconic(handle):
         raise Minimized(f"the window {title!r} is minimized. {Minimized.HOW}")
     rect = _Rect()

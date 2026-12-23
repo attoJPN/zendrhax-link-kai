@@ -14,13 +14,33 @@ public static class AppSettings
     private static bool _notifyMessages = true;
     private static string _language = Loc.Auto;
     private static string _theme = "system";
-    private static bool _checkUpdates = true;
+    private static bool _checkUpdates;   // 改: 配布リポジトリ未定のため既定OFF（Updater.Repository参照）
     private static string _notifiedVersion = "";
     private static bool _mascot;
     private static string _mascotSize = "medium";
+    private static int _mascotCustomPx = 112;   // el tamaño «custom», en píxeles a escala 100 %
     private static int? _mascotLeft, _mascotTop;
     private static string _quickKey = "ctrl+alt+m", _snipKey = "", _voiceKey = "", _actKey = "";
-    private static bool _calls, _callHeadphones, _callVideo = true, _actOnly;
+    private static bool _calls, _callHeadphones, _callVideo = true, _actOnly, _tenVoice, _micGate = true;
+    // El chat de la llamada: identificador y título del lateral elegido; vacío es el principal.
+    // El título se guarda para enseñarlo aunque el motor aún no lo haya listado en este arranque.
+    private static string _callChatId = "", _callChatTitle = "";
+    private static string _screenshotWindowTitle = "", _screenshotWindowProcess = "";
+    // Sin registrar: todo vacío y _ttsRegistered falso. No hay destino por defecto:
+    // sin registro la lectura en voz alta no funciona aunque el interruptor esté encendido.
+    private static string _ttsProvider = "", _ttsUrl = "",
+        _ttsModel = "", _ttsVoice = "", _ttsInstructions = "";
+    private static double _ttsSpeed = 1.0;
+    private static bool _ttsRegistered;
+    // El ajuste predefinido que eligió el dueño ("irodori", "custom"…): solo es
+    // lo que enseña el desplegable, el motor no lo usa. Editar los valores no lo
+    // cambia; vacío es un guardado antiguo sin elección y se deduce al arrancar.
+    private static string _ttsPreset = "";
+    // Comando para arrancar el servicio de voz local y si se arranca solo al leer
+    // en voz alta. Solo se usa con direcciones de este PC; lo ejecuta el motor
+    // con los permisos del dueño, solo desde la app (nunca desde Muse).
+    private static string _ttsLaunchCommand = "";
+    private static bool _ttsLaunchAuto;
 
     /// <summary>Lo que Windows ejecuta al iniciar sesión: la app, directa a la bandeja.</summary>
     private static string StartupCommand => $"\"{Environment.ProcessPath}\" --tray";
@@ -47,7 +67,7 @@ public static class AppSettings
                 _theme = theme.GetString()!;
             }
             if (saved.TryGetProperty("language", out var language) &&
-                language.GetString() is Loc.Spanish or Loc.English)
+                language.GetString() is Loc.Spanish or Loc.English or Loc.Japanese)
             {
                 _language = language.GetString()!;
             }
@@ -66,9 +86,14 @@ public static class AppSettings
                 _mascot = mascot.GetBoolean();
             }
             if (saved.TryGetProperty("mascot_size", out var size) && size.ValueKind == JsonValueKind.String &&
-                size.GetString() is "small" or "medium" or "large")
+                size.GetString() is "small" or "medium" or "large" or "custom")
             {
                 _mascotSize = size.GetString()!;
+            }
+            if (saved.TryGetProperty("mascot_custom_px", out var customPx) &&
+                customPx.ValueKind == JsonValueKind.Number && customPx.TryGetInt32(out var px))
+            {
+                _mascotCustomPx = Math.Clamp(px, MascotCustomMin, MascotCustomMax);
             }
             if (saved.TryGetProperty("mascot_left", out var left) && left.ValueKind == JsonValueKind.Number && left.TryGetInt32(out var x) &&
                 saved.TryGetProperty("mascot_top", out var top) && top.ValueKind == JsonValueKind.Number && top.TryGetInt32(out var y))
@@ -77,12 +102,74 @@ public static class AppSettings
             }
             foreach (var (name, put) in new (string, Action<bool>)[] { ("calls", value => _calls = value),
                          ("call_headphones", value => _callHeadphones = value), ("call_video", value => _callVideo = value),
-                         ("act_only", value => _actOnly = value) })
+                         ("act_only", value => _actOnly = value), ("ten_voice", value => _tenVoice = value),
+                         ("mic_gate", value => _micGate = value) })
             {
                 if (saved.TryGetProperty(name, out var chosen) && chosen.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 {
                     put(chosen.GetBoolean());
                 }
+            }
+            if (saved.TryGetProperty("call_chat_id", out var callChatId) &&
+                callChatId.ValueKind == JsonValueKind.String)
+            {
+                _callChatId = callChatId.GetString()!;
+            }
+            if (saved.TryGetProperty("call_chat_title", out var callChatTitle) &&
+                callChatTitle.ValueKind == JsonValueKind.String)
+            {
+                _callChatTitle = callChatTitle.GetString()!;
+            }
+            if (saved.TryGetProperty("screenshot_window_title", out var shotTitle) &&
+                shotTitle.ValueKind == JsonValueKind.String)
+            {
+                _screenshotWindowTitle = shotTitle.GetString()!;
+            }
+            if (saved.TryGetProperty("screenshot_window_process", out var shotProcess) &&
+                shotProcess.ValueKind == JsonValueKind.String)
+            {
+                _screenshotWindowProcess = shotProcess.GetString()!;
+            }
+            foreach (var (name, put) in new (string, Action<string>)[] { ("tts_provider", value => _ttsProvider = value),
+                         ("tts_url", value => _ttsUrl = value), ("tts_model", value => _ttsModel = value),
+                         ("tts_voice", value => _ttsVoice = value),
+                         ("tts_instructions", value => _ttsInstructions = value),
+                         ("tts_preset", value => _ttsPreset = value) })
+            {
+                if (saved.TryGetProperty(name, out var tts) && tts.ValueKind == JsonValueKind.String)
+                {
+                    put(tts.GetString()!);
+                }
+            }
+            // Registrado solo si hay proveedor válido y dirección: un guardado parcial
+            // o de una versión anterior sin registrar no cuenta como registro.
+            _ttsRegistered = _ttsProvider is "minimax" or "openai" or "voicevox" &&
+                _ttsUrl.Trim().Length > 0;
+            if (!_ttsRegistered)
+            {
+                (_ttsProvider, _ttsUrl, _ttsModel, _ttsVoice, _ttsInstructions, _ttsPreset) =
+                    ("", "", "", "", "", "");
+            }
+            else if (_ttsPreset is not ("custom" or "voicevox" or "aivis" or "irodori" or
+                         "openai" or "minimax"))
+            {
+                _ttsPreset = "";    // desconocido: se deduce de los valores al arrancar
+            }
+            if (_ttsRegistered && saved.TryGetProperty("tts_speed", out var ttsSpeed) &&
+                ttsSpeed.ValueKind == JsonValueKind.Number &&
+                ttsSpeed.TryGetDouble(out var speed) && speed is >= 0.25 and <= 4.0)
+            {
+                _ttsSpeed = speed;
+            }
+            if (saved.TryGetProperty("tts_launch_command", out var launchCommand) &&
+                launchCommand.ValueKind == JsonValueKind.String)
+            {
+                _ttsLaunchCommand = launchCommand.GetString()!;
+            }
+            if (saved.TryGetProperty("tts_launch_auto", out var launchAuto) &&
+                launchAuto.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                _ttsLaunchAuto = launchAuto.GetBoolean();
             }
             foreach (var (name, put) in new (string, Action<string>)[] { ("quick_key", value => _quickKey = value),
                          ("snip_key", value => _snipKey = value), ("voice_key", value => _voiceKey = value),
@@ -127,7 +214,7 @@ public static class AppSettings
         }
     }
 
-    /// <summary>"auto" (el de Windows), "es" o "en". Se aplica al arrancar la app.</summary>
+    /// <summary>"auto" (el de Windows), "es", "en" o "ja". Se aplica al arrancar la app.</summary>
     public static string Language
     {
         get => _language;
@@ -230,7 +317,7 @@ public static class AppSettings
         }
     }
 
-    /// <summary>"small", "medium" o "large".</summary>
+    /// <summary>"small", "medium", "large" o "custom" (el tamaño en píxeles de <see cref="MascotCustomPx"/>).</summary>
     public static string MascotSize
     {
         get => _mascotSize;
@@ -243,7 +330,27 @@ public static class AppSettings
     }
 
     /// <summary>Lo que mide, en píxeles a escala 100 %.</summary>
-    public static int MascotPixels => _mascotSize switch { "small" => 72, "large" => 168, _ => 112 };
+    public static int MascotPixels => _mascotSize switch
+    {
+        "small" => 72, "large" => 168, "custom" => _mascotCustomPx, _ => 112,
+    };
+
+    /// <summary>Los límites del tamaño a medida: ni tan pequeña que no se vea ni tan grande
+    /// que tape media pantalla.</summary>
+    public const int MascotCustomMin = 48, MascotCustomMax = 512;
+
+    /// <summary>El tamaño a medida de la mascota, en píxeles a escala 100 %. Se aplica al momento
+    /// si es el tamaño elegido.</summary>
+    public static int MascotCustomPx
+    {
+        get => _mascotCustomPx;
+        set
+        {
+            _mascotCustomPx = Math.Clamp(value, MascotCustomMin, MascotCustomMax);
+            Save();
+            MascotChanged?.Invoke();
+        }
+    }
 
     public static event Action? MascotChanged;
 
@@ -311,7 +418,113 @@ public static class AppSettings
     /// <summary>El atajo que abre «Solo actuar», y lo cierra si está abierto.</summary>
     public static string ActKey { get => _actKey; set => SetKey(ref _actKey, value); }
 
+    /// <summary>Leer en voz alta, con el servicio de voz registrado, las respuestas escritas durante
+    /// «Solo actuar» (stream-companion). Apagado de fábrica. Se le manda al motor en cada arranque y al
+    /// cambiarlo (<c>ten_voice_set</c>); la variable MUSEWIN_TEN_VOICE también lo enciende y manda
+    /// sobre este apagado.</summary>
+    public static bool TenVoice
+    {
+        get => _tenVoice;
+        set
+        {
+            _tenVoice = value;
+            Save();
+        }
+    }
+
+    /// <summary>Cerrar el micrófono mientras suena la lectura en voz alta en «Solo actuar»
+    /// con altavoces, para que Muse no se oiga a sí mismo. Encendido de fábrica (lo de
+    /// siempre); se le manda al motor en cada arranque y al cambiarlo (<c>mic_gate_set</c>).</summary>
+    public static bool MicGate
+    {
+        get => _micGate;
+        set
+        {
+            _micGate = value;
+            Save();
+        }
+    }
+
     public static event Action? CallsChanged;
+
+    /// <summary>En qué chat habla Muse durante la llamada de voz y «Solo actuar»: el lateral
+    /// elegido en Configuración (identificador y título), o vacío para el principal. El título
+    /// se guarda con él para enseñarlo aunque el motor aún no lo haya listado en este arranque.</summary>
+    public static (string Id, string Title) CallChat
+    {
+        get => (_callChatId, _callChatTitle);
+        set
+        {
+            (_callChatId, _callChatTitle) = value;
+            Save();
+        }
+    }
+
+    /// <summary>El servicio de voz registrado para leer en voz alta: proveedor ("minimax", "openai" o
+    /// "voicevox"), dirección, modelo, voz, velocidad y el ajuste predefinido elegido
+    /// (solo lo que enseña el desplegable; vacío si aún no se guardó ninguna elección).
+    /// Sin registrar va todo vacío y <see cref="TtsRegistered"/> es falso: no hay destino
+    /// por defecto y la lectura no funciona. La clave API no va aquí: la guarda el motor
+    /// cifrada con DPAPI y esta app solo sabe si hay una guardada. Las variables
+    /// MUSEWIN_TTS_* mandan sobre esto.</summary>
+    public static (string Provider, string Url, string Model, string Voice, double Speed,
+        string Instructions, string Preset) Tts
+    {
+        get => (_ttsProvider, _ttsUrl, _ttsModel, _ttsVoice, _ttsSpeed, _ttsInstructions,
+            _ttsPreset);
+        set
+        {
+            (_ttsProvider, _ttsUrl, _ttsModel, _ttsVoice, _ttsSpeed, _ttsInstructions,
+                _ttsPreset) = value;
+            if (_ttsPreset is not ("custom" or "voicevox" or "aivis" or "irodori" or
+                    "openai" or "minimax"))
+            {
+                _ttsPreset = "";
+            }
+            _ttsRegistered = _ttsProvider is "minimax" or "openai" or "voicevox" &&
+                _ttsUrl.Trim().Length > 0;
+            if (!_ttsRegistered)
+            {
+                (_ttsProvider, _ttsUrl, _ttsModel, _ttsVoice, _ttsInstructions, _ttsPreset) =
+                    ("", "", "", "", "", "");
+            }
+            Save();
+        }
+    }
+
+    /// <summary>Si hay un servicio de voz registrado en los ajustes. Sin registrar no se
+    /// guardan los campos tts_* y la lectura en voz alta no envía nada a ningún sitio.</summary>
+    public static bool TtsRegistered => _ttsRegistered;
+
+    /// <summary>Cómo arrancar el servicio de voz local: el comando que escribió el dueño
+    /// en Configuración y si se arranca automáticamente cuando la lectura en voz alta
+    /// está encendida (apagado de fábrica). Solo vale con direcciones de este PC
+    /// (127.0.0.1, localhost, ::1); con una dirección de internet no se arranca nada.
+    /// El comando se ejecuta con los permisos del dueño y solo desde la app: Muse no
+    /// puede escribirlo ni ejecutarlo. No pongas claves API en el comando.</summary>
+    public static (string Command, bool Auto) TtsLaunch
+    {
+        get => (_ttsLaunchCommand, _ttsLaunchAuto);
+        set
+        {
+            (_ttsLaunchCommand, _ttsLaunchAuto) = value;
+            Save();
+        }
+    }
+
+    /// <summary>La ventana que se fotografía al mandar una foto de la pantalla (stream-companion):
+    /// título exacto y proceso, como se eligió en Configuración. Título vacío es la pantalla
+    /// principal entera. Si la ventana elegida ya no está, el motor no fotografía la pantalla
+    /// entera en su lugar: lo dice y no manda nada.</summary>
+    public static (string Title, string Process) ScreenshotWindow
+    {
+        get => (_screenshotWindowTitle, _screenshotWindowProcess);
+        set
+        {
+            (_screenshotWindowTitle, _screenshotWindowProcess) = value;
+            Save();
+        }
+    }
 
     private static void SetKey(ref string held, string value)
     {
@@ -336,14 +549,41 @@ public static class AppSettings
     {
         try
         {
-            System.IO.File.WriteAllText(File, JsonSerializer.Serialize(new
+            var saved = new Dictionary<string, object?>
             {
-                keep_in_tray = _keepInTray, notify_messages = _notifyMessages, language = _language, theme = _theme,
-                check_updates = _checkUpdates, notified_version = _notifiedVersion,
-                mascot = _mascot, mascot_size = _mascotSize, mascot_left = _mascotLeft, mascot_top = _mascotTop,
-                quick_key = _quickKey, snip_key = _snipKey, voice_key = _voiceKey, act_key = _actKey,
-                calls = _calls, call_headphones = _callHeadphones, call_video = _callVideo, act_only = _actOnly,
-            }));
+                ["keep_in_tray"] = _keepInTray, ["notify_messages"] = _notifyMessages,
+                ["language"] = _language, ["theme"] = _theme,
+                ["check_updates"] = _checkUpdates, ["notified_version"] = _notifiedVersion,
+                ["mascot"] = _mascot, ["mascot_size"] = _mascotSize,
+                ["mascot_custom_px"] = _mascotCustomPx,
+                ["mascot_left"] = _mascotLeft, ["mascot_top"] = _mascotTop,
+                ["quick_key"] = _quickKey, ["snip_key"] = _snipKey,
+                ["voice_key"] = _voiceKey, ["act_key"] = _actKey,
+                ["calls"] = _calls, ["call_headphones"] = _callHeadphones,
+                ["call_video"] = _callVideo, ["act_only"] = _actOnly,
+                ["ten_voice"] = _tenVoice, ["mic_gate"] = _micGate,
+                ["call_chat_id"] = _callChatId, ["call_chat_title"] = _callChatTitle,
+                ["screenshot_window_title"] = _screenshotWindowTitle,
+                ["screenshot_window_process"] = _screenshotWindowProcess,
+            };
+            if (_ttsRegistered)
+            {
+                // Solo con registro: sin él, guardar otros ajustes no debe crear un
+                // registro fantasma que el motor lea como servicio elegido.
+                saved["tts_provider"] = _ttsProvider;
+                saved["tts_url"] = _ttsUrl;
+                saved["tts_model"] = _ttsModel;
+                saved["tts_voice"] = _ttsVoice;
+                saved["tts_speed"] = _ttsSpeed;
+                saved["tts_instructions"] = _ttsInstructions;
+                if (_ttsPreset.Length > 0)
+                {
+                    saved["tts_preset"] = _ttsPreset;
+                }
+                saved["tts_launch_command"] = _ttsLaunchCommand;
+                saved["tts_launch_auto"] = _ttsLaunchAuto;
+            }
+            System.IO.File.WriteAllText(File, JsonSerializer.Serialize(saved));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

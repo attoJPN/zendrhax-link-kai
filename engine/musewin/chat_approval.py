@@ -170,7 +170,9 @@ def _side_chat_row(event: object, chat: str) -> dict | None:
     row = event.get("payload") if isinstance(event, dict) else None
     if not chat or not isinstance(row, dict) or row.get("is_thread") is not True or row.get("session_id") != chat:
         return None
-    return row if row.get("transcript_surface") in (None, "main_chat") else None     # así llegan (visto el 2026-12-21)
+    # Así llegan (visto el 2026-12-21); «side_chat» también se acepta: lo que
+    # ata la fila a ese chat es is_thread + session_id exactos, no la superficie.
+    return row if row.get("transcript_surface") in (None, "main_chat", "side_chat") else None
 
 
 @dataclass(frozen=True)

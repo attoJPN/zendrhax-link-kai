@@ -19,7 +19,7 @@ public sealed record PointMark(int Id, Box Target, string Text, int Seconds)
     public static PointMark? Parse(JsonElement message)
     {
         int Number(string name) =>
-            message.TryGetProperty(name, out var value) && value.TryGetInt32(out var number) ? number : 0;
+            message.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) ? number : 0;
         var target = new Box(Number("left"), Number("top"), Number("width"), Number("height"));
         if (target.Width < 1 || target.Height < 1 || message.TryGetProperty("off", out _))
         {

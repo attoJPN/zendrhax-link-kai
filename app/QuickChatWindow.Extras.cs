@@ -14,6 +14,7 @@ public sealed partial class QuickChatWindow
     private const int MostFiles = 5;
 
     private readonly Dictionary<int, TalkLine> _previews = [];
+    private readonly Dictionary<int, TalkLine> _shots = [];     // fotos de pantalla en camino, por su número
     private readonly List<string> _files = [];
     private byte[]? _picture;
 
@@ -27,6 +28,7 @@ public sealed partial class QuickChatWindow
                  {
                      (Loc.T("Adjuntar una imagen o un archivo"), "\uE723", () => OnAttach(this, new RoutedEventArgs())),
                      (Loc.T("Recortar un trozo de la pantalla"), "\uE8C6", Snip),
+                     (Loc.T("Enviar una foto de la pantalla"), "\uE722", SendScreenshot),
                      (Loc.T("Dictar con la voz"), "\uE720", Dictate),
                      (Loc.T("Llamar a Muse por voz"), CallTexts.Phone, Call),
                      (Loc.T("Solo actuar: Muse escucha y hace, sin hablar"), CallTexts.Act, ActOnly),
@@ -37,6 +39,58 @@ public sealed partial class QuickChatWindow
             menu.Items.Add(item);
         }
         return menu;
+    }
+
+    private void OnScreenshot(object sender, RoutedEventArgs e) => SendScreenshot();
+
+    /// <summary>
+    /// Manda una foto de la pantalla al chat (stream-companion): la pantalla entera o solo la ventana
+    /// elegida en Configuración, según el ajuste. La hace el motor con las mismas exclusiones que la foto
+    /// que pide Muse, así que las apps excluidas y los gestores de contraseñas quedan fuera; si la ventana
+    /// elegida no está, no sale ninguna foto. Lo que haya escrito en la caja va de pie de foto. En pausa no
+    /// sale, igual que una llamada: el motor también la rechaza, pero aquí se dice sin esperar.
+    /// </summary>
+    public void SendScreenshot()
+    {
+        if (_engine.State != LinkState.Connected)
+        {
+            StatusLine.Text = Problem("offline");
+            return;
+        }
+        if (_engine.Paused)
+        {
+            StatusLine.Text = Loc.T("Muse está en pausa. Reanúdalo para enviar la foto de la pantalla.");
+            return;
+        }
+        var text = InputBox.Text.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+        var line = _talk.Say(text.Length > 0 ? text : Loc.T("Foto de la pantalla"), null, []);
+        line.Note = Loc.T("Enviando la foto de la pantalla…");
+        _shots[_engine.SendScreenshot(text)] = line;
+        if (text.Length > 0)
+        {
+            InputBox.Text = "";
+        }
+        InputBox.Focus(FocusState.Programmatic);
+    }
+
+    private void OnScreenshotSent(int id, bool ok, string problem)
+    {
+        if (!_shots.Remove(id, out var line))
+        {
+            return;
+        }
+        line.Note = ok ? "" : problem switch
+        {
+            "paused" => Loc.T("Muse está en pausa. Reanúdalo para enviar la foto de la pantalla."),
+            "capture" => Loc.T("No se pudo hacer la foto de la pantalla. Prueba otra vez."),
+            // La ventana elegida en Configuración: nunca se manda la pantalla entera en su lugar.
+            "window_gone" => Loc.T("La ventana elegida para la foto ya no está abierta, así que no se envió ninguna foto. Ábrela o elige otra en Configuración."),
+            "window_ambiguous" => Loc.T("Hay varias ventanas iguales a la elegida para la foto, así que no se envió ninguna. Cierra las que sobren o elige otra en Configuración."),
+            "window_blocked" => Loc.T("La ventana elegida para la foto está protegida (app excluida o gestor de contraseñas), así que no se envió ninguna foto."),
+            "window_minimized" => Loc.T("La ventana elegida para la foto está minimizada, así que no se envió ninguna foto. Restáurala y prueba otra vez."),
+            "window_elevated" => Loc.T("La ventana elegida para la foto se ejecuta como administrador, así que no se puede fotografiar ni se envió ninguna foto. Elige otra ventana."),
+            _ => Problem(problem),
+        };
     }
 
     private bool _snipping;

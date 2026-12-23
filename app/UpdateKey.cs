@@ -7,5 +7,5 @@ namespace MuseWindows;
 /// </summary>
 internal static class UpdateKey
 {
-    public const string Public = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEASeuRi3XjLVATs2jP4m/oB25b6J5frcLpEeS5YIHNj/oP4X++qaO5E4SW/Nc6l0vOFz2N6Qg5AsFJz4sI3t2EA==";
+    public const string Public = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/qW9g8v1pF2O2olKg0j+IddZkRKPj6uzSlTyN8v6DKYBUKz/lHCqjxW8rAU8smFoPy6XSpxqwKFyHL64YjvHCA==";
 }

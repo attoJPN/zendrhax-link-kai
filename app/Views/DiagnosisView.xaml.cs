@@ -138,7 +138,7 @@ public sealed partial class DiagnosisView : UserControl
         items.Add(Diagnosis.Describe(
             new DiagnosisCheck("webview", webview.Length > 0 ? Diagnosis.Ok : Diagnosis.Fail,
                 webview.Length > 0 ? "installed" : "missing"), webview));
-        var version = Updater.Current.ToString(3);
+        var version = Updater.CurrentDisplay;
         items.Add(Diagnosis.Describe(
             Updater.Available ? new DiagnosisCheck("update", Diagnosis.Info, "available")
                 : new DiagnosisCheck("update", Diagnosis.Ok, "current"), version));
@@ -172,7 +172,7 @@ public sealed partial class DiagnosisView : UserControl
     }
 
     /// <summary>Dónde se cuenta un problema: el formulario del repositorio. La dirección no lleva nada del usuario.</summary>
-    private const string ReportPage = "https://github.com/rody8708/zendrhax-link/issues/new?template=bug.yml";
+    private const string ReportPage = "https://github.com/attoJPN/zendrhax-link-kai/issues/new?template=bug.yml";
 
     /// <summary>Copia el informe y abre el formulario en el navegador: el usuario lo pega y decide si lo manda.</summary>
     private void OnReport(object sender, RoutedEventArgs e)

@@ -97,6 +97,7 @@ class TalkTest(unittest.TestCase):
         self.sessions: list[Session] = []
         self.headphones: list[bool] = []
         self.quiet: list[bool] = []
+        self.thread_ids: list[str] = []
         self.now = [100.0]
 
     def talk(self, *, ends=None, sound_fails: Exception | None = None, ready: bool = True, pairing=PAIRING,
@@ -114,9 +115,10 @@ class TalkTest(unittest.TestCase):
         async def fresh(vm, saved):
             return vm
 
-        def call(session, node_id, headphones, on_event, quiet=False):
+        def call(session, node_id, headphones, on_event, quiet=False, thread_id=""):
             self.headphones.append(headphones)
             self.quiet.append(quiet)
+            self.thread_ids.append(thread_id)
             self.calls.append(Call(on_event, ends, answers))
             return self.calls[-1]
 
@@ -150,6 +152,59 @@ class TalkTest(unittest.TestCase):
             self.assertTrue(self.sessions[0].stopped)
             self.assertEqual(talk.state, "")
             await talk.stop()                               # colgar dos veces no hace nada
+
+        asyncio.run(run())
+
+    def test_switching_chat_hangs_up_and_calls_again_in_the_other_chat(self) -> None:
+        async def run() -> None:
+            talk = self.talk()
+            ended = []
+            talk.on_ended = lambda: ended.append(True)
+            talk.start(VM, "pc-1", quiet=True, thread_id="side-1")
+            await self.settle(talk, lambda: "listening" in self.states())
+            talk.mute(mic=True)
+            self.assertTrue(await talk.switch("side-2"))
+            await self.settle(talk, lambda: len(self.calls) == 2 and self.states()[-1] == "listening")
+            self.assertEqual(self.thread_ids, ["side-1", "side-2"])
+            self.assertEqual(self.quiet, [True, True])          # mismo modo
+            self.assertTrue(self.calls[0].hung_up)
+            self.assertNotIn("ended", self.states())            # para la app es la misma llamada
+            self.assertEqual(ended, [])                         # y el objetivo no vuelve al principal
+            self.assertTrue(talk.switches.mic_off)              # el silencio del dueño sigue
+            self.assertTrue(await talk.switch("side-2"))        # ya está ahí: no se mueve
+            self.assertEqual(len(self.calls), 2)
+            self.assertTrue(await talk.switch(""))              # y de vuelta al principal
+            await self.settle(talk, lambda: len(self.calls) == 3)
+            self.assertEqual(self.thread_ids[-1], "")
+            await talk.stop()
+            self.assertEqual(ended, [True])
+
+        asyncio.run(run())
+
+    def test_hanging_up_while_switching_does_not_resurrect_the_call(self) -> None:
+        async def run() -> None:
+            talk = self.talk()
+            ended = []
+            talk.on_ended = lambda: ended.append(True)
+            talk.start(VM, "pc-1", thread_id="side-1")
+            await self.settle(talk, lambda: "listening" in self.states())
+            switching = asyncio.ensure_future(talk.switch("side-2"))
+            await asyncio.sleep(0)                              # el cambio está en el hueco
+            await talk.stop()
+            self.assertFalse(await switching)
+            await asyncio.sleep(0.05)
+            self.assertFalse(talk.active)
+            self.assertEqual(len(self.calls), 1)                # no se volvió a llamar
+            self.assertEqual(self.states()[-1], "ended")
+            self.assertEqual(ended, [True])
+
+        asyncio.run(run())
+
+    def test_switching_without_a_call_does_nothing(self) -> None:
+        async def run() -> None:
+            talk = self.talk()
+            self.assertFalse(await talk.switch("side-1"))
+            self.assertEqual(self.told, [])
 
         asyncio.run(run())
 
@@ -620,11 +675,11 @@ class VideoTalkTest(unittest.TestCase):
         async def fresh(vm, saved):
             return vm
 
-        def call(session, node_id, headphones, on_event, quiet=False):
+        def call(session, node_id, headphones, on_event, quiet=False, thread_id=""):
             self.voice.append(Call(on_event))
             return self.voice[-1]
 
-        def video(session, node_id, headphones, picture):
+        def video(session, node_id, headphones, picture, thread_id=""):
             self.headphones.append(headphones)
             self.video.append(VideoCall(picture, fails, ends))
             return self.video[-1]

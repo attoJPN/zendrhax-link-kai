@@ -1,12 +1,13 @@
-# Monta el instalador de Zendrhax Link: la app, su motor y un Python propio,
+﻿# Monta el instalador de Zendrhax Link: la app, su motor y un Python propio,
 # todo en un solo .exe. No descarga nada: usa lo que ya hay en este PC.
 #
 #   powershell -ExecutionPolicy Bypass -File installer\build.ps1
 #
-# Resultado: dist\ZendrhaxLink-Setup-<version>.exe
+# Resultado: dist\ZendrhaxLink-Kai-Setup-<version>.exe (y su .sig, salvo -SkipSigning)
 param(
     [switch]$FreshStage,  # conserva la carpeta de una compilación anterior
-    [switch]$SkipInstaller  # solo prepara build\stage, sin compilar el instalador
+    [switch]$SkipInstaller,  # solo prepara build\stage, sin compilar el instalador
+    [switch]$SkipSigning  # 改: 署名鍵が無い間は署名なしで作る（自動更新は無効化済み）
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -31,26 +32,17 @@ function Copy-Tree($from, $to, [string[]]$skipDirs = @(), [string[]]$skipFiles =
     $global:LASTEXITCODE = 0
 }
 
-# --- Versión: los dos primeros números, del proyecto; el tercero, uno más por commit ---
-# Con cambios sin confirmar cuenta el commit que está por venir: así lo que se prueba hoy
-# y lo que se confirme después llevan el mismo número. Sin git queda la del proyecto.
+# --- Versión Kai: base de vanilla + serie Kai ("0.1.143-kai.1") -------------
+# La fuente única es el csproj: <Version> es la base de vanilla y <KaiVersion>
+# la serie de Kai. Al rebasar se actualiza la base y la serie vuelve a 1.
 [xml]$project = Get-Content (Join-Path $root 'app\ZendrhaxLink.csproj')
-$version = @($project.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
-if (-not $version) { throw 'El proyecto de la app no tiene <Version>.' }
-$before = $ErrorActionPreference
-$ErrorActionPreference = 'Continue'     # lo que git escriba por el canal de errores no es un fallo
-try {
-    $commits = "$(& git -C $root rev-list --count HEAD 2>$null)".Trim()
-    if ($LASTEXITCODE -eq 0 -and $commits -match '^\d+$') {
-        $pending = @(& git -C $root status --porcelain 2>$null | Where-Object { $_ }).Count -gt 0
-        $version = (($version -split '\.')[0..1] -join '.') + '.' + ([int]$commits + [int]$pending)
-    }
-} catch {
-} finally {
-    $ErrorActionPreference = $before
-    $global:LASTEXITCODE = 0
-}
-Step "Zendrhax Link $version"
+$baseVersion = @($project.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+if (-not $baseVersion) { throw 'El proyecto de la app no tiene <Version>.' }
+$kaiVersion = @($project.Project.PropertyGroup | ForEach-Object { $_.KaiVersion } | Where-Object { $_ })[0]
+if (-not $kaiVersion) { $kaiVersion = '1' }
+$version = "$baseVersion-kai.$kaiVersion"
+$versionNumeric = "$baseVersion.$kaiVersion"
+Step "Zendrhax Link Kai $version"
 
 # --- Python del que se copia: el que creó el entorno del motor --------------
 $home_line = Get-Content (Join-Path $venv 'pyvenv.cfg') | Where-Object { $_ -match '^home\s*=\s*(.+)$' }
@@ -78,7 +70,7 @@ New-Item -ItemType Directory -Force $stage, $dist | Out-Null
 # --- 1. La app, con .NET incluido -------------------------------------------
 Step 'Publicando la app'
 & dotnet publish (Join-Path $root 'app') -c Release -r win-x64 --self-contained true `
-    -p:Platform=x64 -p:PublishReadyToRun=false -p:DebugType=none -p:RestoreLockedMode=true "-p:Version=$version" --nologo -v q -o $stage
+    -p:Platform=x64 -p:PublishReadyToRun=false -p:DebugType=none -p:RestoreLockedMode=true "-p:Version=$baseVersion" "-p:KaiVersion=$kaiVersion" --nologo -v q -o $stage
 if ($LASTEXITCODE -ne 0) { throw 'Falló dotnet publish.' }
 Get-ChildItem $stage -Filter *.pdb -Recurse | Remove-Item -Force
 # Las pantallas van dentro de este archivo: sin él la app instalada no abre.
@@ -140,6 +132,11 @@ $private = Get-ChildItem $stage -Recurse -File | Where-Object {
     $_.Name -match '^(pairing|identity)\.json$|sdk[_-]token|\.token$|^permissions\.json$|^always-allow\.json$|^activity\.jsonl$'
 }
 if ($private) { throw "Hay datos privados en el paquete: $($private.FullName -join ', ')" }
+# 改: 同梱の略称辞書に実チャットIDが混入していないこと（配布用は空の例のみ）。
+$seedAliases = Join-Path $stage 'engine\musewin\data\chat-aliases.example.json'
+if ((Test-Path $seedAliases) -and (Get-Content $seedAliases -Raw) -match '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}') {
+    throw 'chat-aliases.example.json に実チャットIDらしき値が含まれています。配布用は空にしてください。'
+}
 
 # --- 5. Comprobar que el motor arranca con el Python del paquete -------------
 Step 'Probando el motor empaquetado'
@@ -161,22 +158,31 @@ Step ("Paquete listo: {0:N0} MB en {1}" -f $size, $stage)
 if ($SkipInstaller) { return }
 
 # --- 6. El instalador --------------------------------------------------------
+# Kai: Inno Setup 7 (per-user or machine) first, then 6.
 $iscc = @(
+    "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+    "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
     "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $iscc) { throw 'Falta Inno Setup 6 (https://jrsoftware.org/isinfo.php).' }
+if (-not $iscc) { throw 'Falta Inno Setup 6.5+ (https://jrsoftware.org/isinfo.php).' }
+Step "Inno Setup: $iscc"
 Step 'Compilando el instalador'
-& $iscc /Qp "/DAppVersion=$version" "/DStage=$stage" "/DOutput=$dist" (Join-Path $PSScriptRoot 'ZendrhaxLink.iss')
+& $iscc /Qp "/DAppVersion=$version" "/DAppVersionNumeric=$versionNumeric" "/DStage=$stage" "/DOutput=$dist" (Join-Path $PSScriptRoot 'ZendrhaxLink.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Falló Inno Setup.' }
-$setup = Get-Item (Join-Path $dist "ZendrhaxLink-Setup-$version.exe")
+$setup = Get-Item (Join-Path $dist "ZendrhaxLink-Kai-Setup-$version.exe")
 Step ("Instalador: {0} ({1:N0} MB)" -f $setup.FullName, ($setup.Length / 1MB))
 
 # --- Firma: la app solo instala una actualización firmada con la clave de signing-key.ps1 ---
+if ($SkipSigning) {
+    Step '署名をスキップ（改: 署名鍵未作成。自動更新は無効のため配布・手動インストールには影響なし）'
+    return
+}
 Remove-Item "$($setup.FullName).sig" -ErrorAction SilentlyContinue
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'signing-key.ps1') -Sign $setup.FullName
-if ($LASTEXITCODE -ne 0) { throw 'No se pudo firmar el instalador: sin firma, la app no lo instalaría al actualizar.' }
+if ($LASTEXITCODE -ne 0) { throw 'インストーラーに署名できませんでした。署名がないとアプリは更新時にインストールしません。 / Could not sign the installer: without a signature, the app would not install it when updating.' }
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'verify.ps1') $setup.FullName
-if ($LASTEXITCODE -ne 0) { throw 'La firma recién hecha no se comprueba con verify.ps1.' }
-Step "Firma: $($setup.FullName).sig"
+if ($LASTEXITCODE -ne 0) { throw '作成した署名が verify.ps1 で検証できませんでした。 / The new signature does not verify with verify.ps1.' }
+Step "署名 / Signature: $($setup.FullName).sig"

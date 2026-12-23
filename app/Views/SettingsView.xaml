@@ -86,7 +86,17 @@
                         <ComboBoxItem Content="Pequeña" Tag="small" />
                         <ComboBoxItem Content="Mediana" Tag="medium" />
                         <ComboBoxItem Content="Grande" Tag="large" />
+                        <ComboBoxItem Content="Personalizado" Tag="custom" />
                     </ComboBox>
+                    <NumberBox x:Name="MascotCustomPxBox"
+                               MinWidth="110"
+                               VerticalAlignment="Center"
+                               AutomationProperties.Name="Tamaño personalizado de la mascota, en píxeles"
+                               Minimum="48"
+                               Maximum="512"
+                               SpinButtonPlacementMode="Compact"
+                               ValueChanged="OnMascotCustomPxChanged"
+                               Visibility="Collapsed" />
                     <ToggleSwitch x:Name="MascotSwitch"
                                   MinWidth="0"
                                   AutomationProperties.Name="Mostrar la mascota en el escritorio"
@@ -144,6 +154,31 @@
                                   Toggled="OnCallsToggled" />
                 </StackPanel>
             </controls:SettingCard>
+            <controls:SettingCard Description="En qué chat habla Muse durante la llamada de voz y «Solo actuar». La lista trae los chats laterales que se han movido desde que arrancó el motor; si falta uno, ábrelo una vez en la app de Muse. Mientras dura la llamada, el chat rápido y la lectura en voz alta siguen el chat elegido."
+                                  Glyph="&#xE8F2;"
+                                  Header="Chat de la llamada">
+                <ComboBox x:Name="CallChatBox"
+                          MinWidth="260"
+                          AutomationProperties.Name="Chat de la llamada"
+                          SelectionChanged="OnCallChatChosen" />
+            </controls:SettingCard>
+            <controls:SettingCard Description="Marca los chats laterales que aparecen en el menú de cambio de chat y a los que puedes cambiar por voz. Los que desmarques no aparecerán ni se podrán elegir por voz. La lista trae los chats que el motor conoce; si falta uno, ábrelo una vez en la app de Muse."
+                                  Glyph="&#xE8F2;"
+                                  Header="Chats en el menú de cambio de chat">
+                <StackPanel Width="320" Spacing="4">
+                    <TextBlock x:Name="ChatVisibilityEmpty"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Text="Todavía no hay chats laterales en la lista."
+                               TextWrapping="Wrap" />
+                    <StackPanel x:Name="ChatVisibilityList" Spacing="4" />
+                </StackPanel>
+            </controls:SettingCard>
+            <controls:SettingCard Description="Copia un texto para pegárselo a Muse: le pide que instale la skill del diccionario de alias (skills/chat-aliases del repositorio de Kai), con la que Muse rellena los alias de tus chats laterales para poder cambiar por voz. Sin la skill la app funciona igual; el diccionario se rellena solo con los chats que se mueven."
+                                  Glyph="&#xE8C8;"
+                                  Header="Skill del diccionario de alias">
+                <Button Click="OnCopySkillPrompt" Content="Copiar el texto para Muse" />
+            </controls:SettingCard>
             <controls:SettingCard Description="Como Muse en una llamada, pero sin oírle: le hablas y lo hace en el PC, y puedes pedirle otra cosa mientras trabaja. Mientras está abierto, el micrófono de este PC se envía a Muse y lo que dices queda escrito en tu chat; esta app no graba nada. Lo que Muse conteste lo verás escrito en el chat rápido. Se cierra solo tras 10 minutos sin hablar o a los 30 minutos."
                                   Glyph="&#xE945;"
                                   Header="Modo «Solo actuar» (de prueba)">
@@ -162,6 +197,238 @@
                                   Toggled="OnActToggled" />
                 </StackPanel>
             </controls:SettingCard>
+            <controls:SettingCard Description="En «Solo actuar» la voz de Muse no suena: con esto, sus respuestas escritas se leen en voz alta en este PC con el servicio de voz registrado abajo. Sin servicio registrado no se lee nada, aunque esto esté encendido. Si ese servicio no está en marcha, no se oye nada y «Solo actuar» sigue igual. Viene apagado."
+                                  Glyph="&#xE767;"
+                                  Header="Leer las respuestas en voz alta en «Solo actuar»">
+                <ToggleSwitch x:Name="TenVoiceSwitch"
+                              MinWidth="0"
+                              AutomationProperties.Name="Leer las respuestas en voz alta en «Solo actuar»"
+                              OffContent="No"
+                              OnContent="Sí"
+                              Toggled="OnTenVoiceToggled" />
+            </controls:SettingCard>
+            <controls:SettingCard x:Name="MicGateCard"
+                                  Description="En «Solo actuar» con altavoces, el micrófono se cierra mientras suena la lectura en voz alta, para que Muse no se oiga a sí mismo y se cree un bucle. Con auriculares no hace falta y no se cierra. Si lo apagas, podrás interrumpir hablando, pero con altavoces puede oírse a sí mismo."
+                                  Glyph="&#xEC54;"
+                                  Header="Cerrar el micrófono mientras se lee en voz alta">
+                <ToggleSwitch x:Name="MicGateSwitch"
+                              MinWidth="0"
+                              AutomationProperties.Name="Cerrar el micrófono mientras se lee en voz alta"
+                              OffContent="No"
+                              OnContent="Sí"
+                              Toggled="OnMicGateToggled" />
+            </controls:SettingCard>
+            <TextBlock x:Name="TenVoiceEnvText"
+                       Margin="4,0,0,8"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Text="Ahora mismo está encendido por la variable de entorno MUSEWIN_TEN_VOICE: apagarlo aquí no lo apaga. Para apagarlo, quita la variable y reinicia el motor."
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed" />
+            <controls:SettingCard Description="Registra qué servicio convierte en voz las respuestas de Muse: uno de este PC (VOICEVOX, AivisSpeech, Irodori) o uno de internet (OpenAI, MiniMax), o cualquier servidor compatible escribiendo su dirección. Sin registrar, la lectura en voz alta no funciona y no se envía nada a ningún sitio. El texto de las respuestas se envía a ese servicio. La clave API se guarda cifrada en este PC y no se enseña. Para Irodori, elige el ajuste predefinido Irodori y escribe en el comando de arranque la ruta de tu archivo de voz: Zendrhax Link puede arrancar «irodori-cpu serve» por ti."
+                                  Glyph="&#xEFA9;"
+                                  Header="Servicio de voz para leer en voz alta">
+                <StackPanel Width="470" Spacing="8">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4">
+                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Ajuste predefinido" />
+                            <ComboBox x:Name="TtsPresetBox"
+                                      HorizontalAlignment="Stretch"
+                                      AutomationProperties.Name="Ajuste predefinido"
+                                      SelectionChanged="OnTtsPresetChosen">
+                                <ComboBoxItem Tag="custom" Content="Personalizado" />
+                                <ComboBoxItem Tag="voicevox" Content="VOICEVOX" />
+                                <ComboBoxItem Tag="aivis" Content="AivisSpeech" />
+                                <ComboBoxItem Tag="irodori" Content="Irodori (irodori-cpu serve)" />
+                                <ComboBoxItem Tag="openai" Content="OpenAI" />
+                                <ComboBoxItem Tag="minimax" Content="MiniMax (oficial)" />
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="4">
+                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Tipo de servicio" />
+                            <ComboBox x:Name="TtsProviderBox"
+                                      HorizontalAlignment="Stretch"
+                                      AutomationProperties.Name="Tipo de servicio"
+                                      SelectionChanged="OnTtsProviderChosen">
+                                <ComboBoxItem Tag="minimax" Content="MiniMax (compatible)" />
+                                <ComboBoxItem Tag="openai" Content="OpenAI (compatible)" />
+                                <ComboBoxItem Tag="voicevox" Content="VOICEVOX / AivisSpeech" />
+                            </ComboBox>
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Dirección (URL)" />
+                        <TextBox x:Name="TtsUrlBox"
+                                 AutomationProperties.Name="Dirección (URL)"
+                                 PlaceholderText="https://… o http://127.0.0.1:…"
+                                 TextChanged="OnTtsEdited" />
+                    </StackPanel>
+                    <StackPanel x:Name="TtsLaunchPanel" Spacing="4" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Comando para arrancar el servicio local (opcional)" />
+                        <TextBox x:Name="TtsLaunchCommandBox"
+                                 AutomationProperties.Name="Comando para arrancar el servicio local (opcional)"
+                                 PlaceholderText="wsl.exe -- …"
+                                 TextChanged="OnTtsLaunchEdited" />
+                        <CheckBox x:Name="TtsLaunchAutoBox"
+                                  AutomationProperties.Name="Arrancarlo automáticamente cuando la lectura esté encendida"
+                                  Checked="OnTtsLaunchAutoChanged"
+                                  Content="Arrancarlo automáticamente cuando la lectura esté encendida"
+                                  Unchecked="OnTtsLaunchAutoChanged" />
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Text="El comando se ejecuta con tus permisos en este PC: escribe solo comandos de confianza y nunca pongas una clave API en el comando."
+                                   TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="TtsLaunchStartButton"
+                                    Click="OnTtsLaunchStart"
+                                    Content="Arrancar el servicio" />
+                            <Button x:Name="TtsLaunchStopButton"
+                                    Click="OnTtsLaunchStop"
+                                    Content="Parar el servicio"
+                                    IsEnabled="False" />
+                            <Button x:Name="TtsLaunchLogButton"
+                                    Click="OnTtsLaunchOpenLog"
+                                    Content="Abrir la carpeta del registro" />
+                        </StackPanel>
+                        <TextBlock x:Name="TtsLaunchStatusText"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel x:Name="TtsKeyPanel" Spacing="4">
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Clave API" />
+                        <PasswordBox x:Name="TtsKeyBox"
+                                     AutomationProperties.Name="Clave API"
+                                     PasswordChanged="OnTtsKeyEdited"
+                                     PlaceholderText="Vacío: se mantiene la clave guardada" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock x:Name="TtsKeyText"
+                                       VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       TextWrapping="Wrap" />
+                            <HyperlinkButton x:Name="TtsKeyDelete"
+                                             Click="OnTtsKeyDelete"
+                                             Content="Borrar la clave guardada"
+                                             Visibility="Collapsed" />
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel x:Name="TtsModelPanel" Spacing="4">
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Modelo" />
+                        <TextBox x:Name="TtsModelBox"
+                                 AutomationProperties.Name="Modelo"
+                                 PlaceholderText="speech-2.8-hd"
+                                 TextChanged="OnTtsEdited" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="TtsVoiceLabel"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Text="Voz" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="TtsVoiceBox"
+                                     AutomationProperties.Name="Voz"
+                                     PlaceholderText="Vacío: la voz por defecto del servicio"
+                                     TextChanged="OnTtsEdited" />
+                            <Button x:Name="TtsVoicesButton"
+                                    Grid.Column="1"
+                                    Click="OnTtsVoices"
+                                    Content="Buscar voces" />
+                        </Grid>
+                    </StackPanel>
+                    <StackPanel x:Name="TtsVoicesPanel" Spacing="4" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Voces encontradas" />
+                        <ComboBox x:Name="TtsVoicesBox"
+                                  HorizontalAlignment="Stretch"
+                                  AutomationProperties.Name="Voces encontradas"
+                                  SelectionChanged="OnTtsVoiceChosen" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Velocidad (1 es lo normal)" />
+                        <TextBox x:Name="TtsSpeedBox"
+                                 Width="120"
+                                 HorizontalAlignment="Left"
+                                 AutomationProperties.Name="Velocidad (1 es lo normal)"
+                                 PlaceholderText="1"
+                                 TextChanged="OnTtsEdited" />
+                    </StackPanel>
+                    <StackPanel x:Name="TtsInstructionsPanel" Spacing="4" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Instrucciones de estilo (opcional)" />
+                        <TextBox x:Name="TtsInstructionsBox"
+                                 AutomationProperties.Name="Instrucciones de estilo (opcional)"
+                                 PlaceholderText="Tono, emoción, acento… (opcional)"
+                                 TextChanged="OnTtsEdited" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="TtsSaveButton"
+                                Click="OnTtsSave"
+                                Content="Guardar y aplicar"
+                                Style="{StaticResource LinkAction}" />
+                        <Button x:Name="TtsTestButton"
+                                Click="OnTtsTest"
+                                Content="Probar la voz" />
+                    </StackPanel>
+                    <TextBlock x:Name="TtsStatusText"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               TextWrapping="Wrap"
+                               Visibility="Collapsed" />
+                </StackPanel>
+            </controls:SettingCard>
+            <TextBlock x:Name="TtsUnconfiguredText"
+                       Margin="4,0,0,8"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Text="No hay servicio de voz registrado: la lectura en voz alta no funciona. Elige un ajuste predefinido o escribe la dirección de un servicio compatible y pulsa «Guardar y aplicar»."
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed" />
+            <TextBlock x:Name="TtsEnvText"
+                       Margin="4,0,0,8"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed" />
+            <TextBlock x:Name="TtsExternalText"
+                       Margin="4,0,0,8"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed" />
+            <TextBlock x:Name="TtsInsecureText"
+                       Margin="4,0,0,8"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed" />
+            <controls:SettingCard Description="Qué se fotografía al enviar una foto de la pantalla desde el chat rápido. Abre primero el programa que quieras enseñar y pulsa «Actualizar la lista» para elegir su ventana: solo saldrá esa ventana, no el resto de la pantalla. Si la ventana elegida ya no está abierta, no se enviará ninguna foto (nunca la pantalla entera en su lugar)."
+                                  Glyph="&#xE722;"
+                                  Header="Ventana de la foto de pantalla">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ComboBox x:Name="ScreenshotWindowBox"
+                              MaxWidth="420"
+                              MinWidth="260"
+                              VerticalAlignment="Center"
+                              AutomationProperties.Name="Ventana de la foto de pantalla"
+                              SelectionChanged="OnScreenshotWindowChosen" />
+                    <Button x:Name="ScreenshotWindowsRefresh"
+                            VerticalAlignment="Center"
+                            Click="OnScreenshotWindowsRefresh"
+                            Content="Actualizar la lista" />
+                </StackPanel>
+            </controls:SettingCard>
+            <TextBlock x:Name="ScreenshotWindowText"
+                       Margin="4,0,0,8"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed" />
             <InfoBar x:Name="HotKeyBar"
                      IsClosable="False"
                      IsOpen="False"
@@ -176,6 +443,7 @@
                     <ComboBoxItem Content="Automático (el de Windows)" Tag="auto" />
                     <ComboBoxItem Content="Español" Tag="es" />
                     <ComboBoxItem Content="English" Tag="en" />
+                    <ComboBoxItem Content="日本語" Tag="ja" />
                 </ComboBox>
             </controls:SettingCard>
 
@@ -220,7 +488,7 @@
                      Severity="Warning" />
 
             <TextBlock Margin="0,24,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Actualizaciones" />
-            <controls:SettingCard x:Name="UpdateCard" Glyph="&#xE895;" Header="Versión de Zendrhax Link">
+            <controls:SettingCard x:Name="UpdateCard" Glyph="&#xE895;" Header="Versión de Zendrhax Link Kai">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <HyperlinkButton x:Name="UpdateNotes"
                                      Click="OnUpdateNotes"

@@ -10,33 +10,33 @@ static void Check(bool condition, string label)
 
 var data = "sample"u8.ToArray();
 var digest = "sha256:" + Convert.ToHexString(SHA256.HashData(data));
-const string expected = "ZendrhaxLink-Setup-0.1.35.exe";
+const string expected = "ZendrhaxLink-Kai-Setup-0.1.35-kai.2.exe";
 using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 var testKey = Convert.ToBase64String(signer.ExportSubjectPublicKeyInfo());
 string Sign(ECDsa key, string name, byte[] bytes) =>
     Convert.ToBase64String(key.SignData(Updater.SignedText(name, SHA256.HashData(bytes)), HashAlgorithmName.SHA256));
 var goodSignature = Sign(signer, expected, data);
-object Asset(string name = expected, string tag = "v0.1.35", bool hash = true) => new
+object Asset(string name = expected, string tag = "v0.1.35-kai.2", bool hash = true) => new
 {
     name,
     browser_download_url = $"https://github.com/{Updater.Repository}/releases/download/{tag}/{name}",
     size = data.Length,
     digest = hash ? digest : null
 };
-object SignatureAsset(string tag = "v0.1.35") => new
+object SignatureAsset(string tag = "v0.1.35-kai.2") => new
 {
     name = expected + ".sig",
     browser_download_url = $"https://github.com/{Updater.Repository}/releases/download/{tag}/{expected}.sig",
     size = 88,
 };
-Release Parse(params object[] assets) => Updater.Parse(JsonSerializer.Serialize(new { tag_name = "v0.1.35", assets }))!;
+Release Parse(params object[] assets) => Updater.Parse(JsonSerializer.Serialize(new { tag_name = "v0.1.35-kai.2", assets }))!;
 var release = Parse(Asset(), SignatureAsset());
 Check(release.CanInstall, "versión coherente y firmada");
 Check(!Parse(Asset()).CanInstall, "exige firma");
-Check(!Parse(Asset(), SignatureAsset("v0.1.30")).CanInstall, "rechaza firma de otra ruta");
+Check(!Parse(Asset(), SignatureAsset("v0.1.30-kai.1")).CanInstall, "rechaza firma de otra ruta");
 Check(Updater.Signed(expected, SHA256.HashData(data), goodSignature, testKey), "firma buena se acepta");
 Check(!Updater.Signed(expected, SHA256.HashData("otro"u8.ToArray()), goodSignature, testKey), "firma de otro archivo se rechaza");
-Check(!Updater.Signed("ZendrhaxLink-Setup-9.9.9.exe", SHA256.HashData(data), goodSignature, testKey),
+Check(!Updater.Signed("ZendrhaxLink-Kai-Setup-9.9.9-kai.9.exe", SHA256.HashData(data), goodSignature, testKey),
       "una versión vieja firmada no pasa por nueva");
 using (var stranger = ECDsa.Create(ECCurve.NamedCurves.nistP256))
 {
@@ -44,8 +44,16 @@ using (var stranger = ECDsa.Create(ECCurve.NamedCurves.nistP256))
     Check(!Updater.Signed(expected, SHA256.HashData(data), forged, testKey), "firma con otra clave se rechaza");
 }
 Check(!Updater.Signed(expected, SHA256.HashData(data), "no-es-base64", testKey), "firma rota se rechaza");
-Check(!Parse(Asset("ZendrhaxLink-Setup-0.1.32.exe")).CanInstall, "rechaza versión cruzada");
-Check(!Parse(Asset(tag: "v0.1.30")).CanInstall, "rechaza ruta distinta");
+Check(!Parse(Asset("ZendrhaxLink-Kai-Setup-0.1.32-kai.2.exe")).CanInstall, "rechaza versión cruzada");
+Check(!Parse(Asset("ZendrhaxLink-Kai-Setup-0.1.35-kai.1.exe")).CanInstall, "rechaza otra serie Kai");
+Check(release.Display == "0.1.35-kai.2" && release.Version == new Version(0, 1, 35, 2), "la serie Kai se enseña y se compara");
+// Sin serie, el formato de upstream también vale.
+var legacy = Updater.Parse(JsonSerializer.Serialize(new { tag_name = "v0.1.35", assets = new object[] {
+    Asset("ZendrhaxLink-Setup-0.1.35.exe", "v0.1.35"),
+    new { name = "ZendrhaxLink-Setup-0.1.35.exe.sig",
+          browser_download_url = $"https://github.com/{Updater.Repository}/releases/download/v0.1.35/ZendrhaxLink-Setup-0.1.35.exe.sig", size = 88 } } }))!;
+Check(legacy.CanInstall && legacy.Display == "0.1.35", "sin serie Kai, como upstream");
+Check(!Parse(Asset(tag: "v0.1.30-kai.2")).CanInstall, "rechaza ruta distinta");
 Check(!Parse(Asset(), Asset()).CanInstall, "rechaza duplicados");
 Check(!Parse(Asset(hash: false)).CanInstall, "exige huella");
 var temp = Directory.CreateTempSubdirectory("link-checks-");

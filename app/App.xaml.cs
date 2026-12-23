@@ -40,6 +40,12 @@ public partial class App : Application
         Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Paths.WebViewData);
         InitializeComponent();
         UnhandledException += (_, e) => Paths.LogAppError(e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            if (e.ExceptionObject is Exception error) Paths.LogAppError(error);
+        };
+        System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, e) =>
+            Paths.LogAppError(e.Exception);
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -48,7 +54,7 @@ public partial class App : Application
         _engine = new EngineClient(_ui);
         _main = new MainWindow(_engine);
         _main.ReviewRequested += () => _approvals.Values.FirstOrDefault()?.Present();
-        _tray = new TrayIcon(Paths.Icon, Loc.T("Zendrhax Link"));
+        _tray = new TrayIcon(Paths.Icon, Loc.T("Zendrhax Link Kai"));
 
         _tray.Opened += ShowMain;
         _tray.MenuRequested += ShowTrayMenu;
@@ -237,7 +243,7 @@ public partial class App : Application
         {
             return;
         }
-        var version = Updater.Latest!.Version.ToString(3);
+        var version = Updater.Latest!.Display;
         if (AppSettings.NotifiedVersion == version)
         {
             return;
@@ -472,7 +478,7 @@ public partial class App : Application
     /// delante lo dice su barra.</summary>
     private void ShowMic()
     {
-        var sign = _quitting ? MicSign.None : MicArt.Of(_engine.CallState, _engine.MicShownOff);
+        var sign = _quitting ? MicSign.None : MicArt.Of(_engine.CallState, _engine.MicShownOff || _engine.CallGateOff);
         // Se pidió silenciar y el motor no lo confirmó: el micrófono sigue abierto, y se dice en ámbar, no en rojo.
         var unsure = sign != MicSign.None && _engine.MicChange == "unknown";
         var unmuted = unsure || (sign != MicSign.None && _engine.MicChange == "failed" && !_engine.MicShownOff);
@@ -571,7 +577,7 @@ public partial class App : Application
 
     /// <summary>Lo que dice el icono junto al reloj al pasar el ratón. En llamada dice que el micrófono está abierto:
     /// en «Solo actuar» puede estarlo un buen rato sin el chat rápido a la vista.</summary>
-    private void ShowTrayTip() => _tray.SetTooltip(Loc.T("Zendrhax Link") + ": " + (!_engine.InCall ? _engine.StatusText
+    private void ShowTrayTip() => _tray.SetTooltip(Loc.T("Zendrhax Link Kai") + ": " + (!_engine.InCall ? _engine.StatusText
         : _engine.CallQuiet ? Loc.T("«Solo actuar» abierto; el micrófono va hacia Muse") : Loc.T("en llamada; el micrófono va hacia Muse")));
 
     /// <summary>Pone los atajos de teclado que el dueño eligió; anota los que otro programa ya tiene cogidos.</summary>

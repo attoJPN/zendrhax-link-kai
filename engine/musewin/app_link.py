@@ -24,7 +24,11 @@ Del motor a la app:
   ``{"event": "muse_clip", "name": "idle" | "working" | ..., "video": base64}``: después, sus animaciones en MP4
   (``muse_picture.CLIPS``), las que tenga.
 - ``{"event": "muse_doing", "code", "text"}``: qué hace Muse ahora (``online`` en reposo) y cómo lo dice él.
-- ``{"event": "muse_says", "id", "text", "done", "more"}``: lo que va escribiendo en el chat principal, entero cada
+- ``{"event": "chats", "chats": [{"id", "title"}]}``: los chats laterales conocidos (se han movido desde que arrancó
+  el motor), el último primero y sin archivar, para elegir el de la llamada en Configuración. Al arrancar y cuando
+  cambia. Los títulos solo van a la app del dueño, nunca al registro.
+- ``{"event": "muse_says", "id", "text", "done", "more"}``: lo que va escribiendo en el chat principal (o en el lateral
+  de la llamada mientras dura), entero cada
   vez; ``more`` si trae algo que el globo no enseña, y ``options``, las respuestas que ofrece como botones.
   ``{"event": "muse_shows", "id", "kind", "name", "url"[, "image"]}``: una imagen (llega dos veces, la segunda con
   ella), un archivo o un enlace. ``{"event": "link_preview", "id", "title", "image", "problem"}``: lo que se pidió con
@@ -69,10 +73,71 @@ De la app al motor:
 - ``{"op": "chat_send", "id", "text"[, "image"][, "auto"]}``: lo que el dueño escribió en el chat rápido, y una imagen
   en base64 si puso una. Nunca se registra. ``auto``: lo manda la app sola, una rutina a su hora; el dueño puede no estar.
 - ``{"op": "link_preview", "id", "url"}``: el dueño quiere ver la vista previa de un enlace de Muse.
-- ``{"op": "call_start", "headphones": bool, "video": bool, "quiet": bool}``, ``{"op": "call_stop"}``,
-  ``{"op": "call_mute", "mic_off": bool, "sound_off": bool}``: la llamada de voz. Solo de la app: Muse no tiene ningún
-  comando que la abra. ``video``: la app quiere además el vídeo de Muse hablando (``call_video``); de aquí no sube
-  ninguna imagen. ``quiet``: «solo actuar», la llamada callada y sin vídeo.
+- ``{"op": "call_start", "headphones": bool, "video": bool, "quiet": bool[, "thread_id": str]}``,
+  ``{"op": "call_stop"}``, ``{"op": "call_mute", "mic_off": bool, "sound_off": bool}``: la llamada de voz. Solo de la
+  app: Muse no tiene ningún comando que la abra. ``video``: la app quiere además el vídeo de Muse hablando
+  (``call_video``); de aquí no sube ninguna imagen. ``quiet``: «solo actuar», la llamada callada y sin vídeo.
+  ``thread_id``: el chat lateral elegido en Configuración (de la lista ``chats``); vacío o ausente es el principal.
+  Durante la llamada, ``muse_says``/``owner_said`` y la lectura en voz alta siguen ese chat; al colgar vuelven al
+  principal.
+- ``{"op": "screenshot_send", "id", "text"[, "window": {"title", "process"}]}``: el dueño manda
+  una foto de su pantalla al chat (stream-companion; no es el ``screen.capture`` de Muse, pero
+  respeta las mismas exclusiones). Con ``window`` se fotografía solo esa ventana (título exacto
+  y proceso, como la eligió en Configuración); si ya no está, hay varias iguales, está protegida
+  o minimizada, ``problem`` es ``"window_gone"`` / ``"window_ambiguous"`` / ``"window_blocked"``
+  / ``"window_minimized"`` / ``"window_elevated"`` y NO se fotografía la pantalla entera en su lugar. Sin ``window``,
+  la pantalla principal entera. Se responde con
+  ``{"event": "screenshot_sent", "id", "ok", "problem"}``; en pausa, ``problem`` es ``"paused"``
+  y no se hace la foto.
+- ``{"op": "list_windows", "id"}``: las ventanas visibles para elegir cuál fotografiar, sin las
+  excluidas ni las de gestores de contraseñas ni las de la propia app. Se responde con
+  ``{"event": "windows", "id", "ok", "problem", "windows": [{"title", "process"}]}``.
+- ``{"op": "ten_voice_set", "on": bool}``: el interruptor de la app para leer en voz alta las
+  respuestas escritas durante «Solo actuar» con el TTS registrado (stream-companion,
+  ``ten_voice.py``). Vale si está encendido aquí o si lo está la variable
+  ``MUSEWIN_TEN_VOICE`` (un «o»): con la variable puesta, apagarlo en la app no lo apaga.
+  Sin servicio de voz registrado (ni en la app ni por ``MUSEWIN_TTS_PROVIDER`` /
+  ``MUSEWIN_TTS_URL``) no se crea nada ni se envía nada, aunque esté encendido.
+  Se responde, y al arrancar también se manda, ``{"event": "ten_voice", "on", "app", "env"}``
+  con el estado real y de dónde viene, para que la app pueda decirlo en Configuración.
+  La app lo guarda en sus ajustes y lo vuelve a mandar en cada ``hello``.
+- ``{"op": "tts_config_set", "id", "provider", "url", "model", "voice", "speed",
+  "instructions"?, "api_key"?, "clear_key"?, "launch_command"?, "launch_auto"?}``: registra el servicio de voz (``minimax`` / ``openai`` /
+  ``voicevox``). Lo no secreto lo guarda la app en ``app-settings.json`` al recibir el sí;
+  la clave API la guarda el motor cifrada con DPAPI en ``tts-config.json`` y nunca la
+  devuelve: ``api_key`` vacío mantiene la guardada y ``clear_key`` la borra. La ``url``
+  es obligatoria: sin registrar no hay destino por defecto. Se responde, y
+  al arrancar también se manda, ``{"event": "tts_config", "id", "ok", "problem",
+  "config": {"provider", "url", "model", "voice", "speed", "instructions", "configured",
+  "registered", "key_set", "env_fields", "external", "insecure"}}``. Sin registrar, los
+  campos van vacíos y ``configured`` / ``registered`` son falsos; ``configured`` también
+  es verdadero si solo mandan las variables ``MUSEWIN_TTS_PROVIDER`` / ``MUSEWIN_TTS_URL``
+  (entonces ``registered`` es falso y la app no lo guarda). ``env_fields`` son los campos
+  que mandan las variables ``MUSEWIN_TTS_*`` sobre lo guardado. Si la lectura está
+  encendida, se rehace al momento.
+- ``{"op": "tts_test", "id", "text"?, ...config}`` y ``{"op": "tts_voices", "id", ...config}``:
+  probar la voz (sintetiza y reproduce una frase corta) y listar las voces del servicio.
+  Valen también con lo que se está escribiendo, sin guardar. Se responde
+  ``{"event": "tts_test", "id", "ok", "problem"}`` /
+  ``{"event": "tts_voices", "id", "ok", "problem", "voices": [{"id", "name"}]}``;
+  ``problem`` es solo el tipo de fallo (``auth``, ``unreachable``…), sin datos.
+- ``{"op": "tts_service_start", "id", ...config}``, ``{"op": "tts_service_stop", "id"}`` y
+  ``{"op": "tts_service_state", "id"}``: arrancar, parar y consultar el servicio de voz
+  local con el comando que el dueño escribió en Configuración (``launch_command`` /
+  ``launch_auto``, guardados por la app en ``app-settings.json`` como
+  ``tts_launch_command`` / ``tts_launch_auto``). Solo de la app: Muse no tiene ningún
+  comando que lo configure ni lo ejecute. Solo se arranca si la ``url`` es de este PC
+  (``127.0.0.1``, ``localhost``, ``::1``); si ya responde, no se arranca otro ni se para
+  el que había: solo se para el árbol de procesos que arrancó el motor, y también al
+  cerrar el motor. La salida va a ``tts-service.log`` en la carpeta de datos. Con
+  ``launch_auto`` se arranca al encender la lectura, al guardar y al arrancar el motor
+  si el interruptor guardado está encendido; antes de probar la voz, listar voces y
+  leer en voz alta se espera a que responda (hasta 60 s). Se responde, y al arrancar
+  también se manda, ``{"event": "tts_service", "id", "ok", "problem",
+  "service": {"state", "owned", "exit_code", "problem", "log_path"}}`` con ``state``
+  ``stopped`` / ``starting`` / ``ready`` / ``exited`` y ``problem`` solo el tipo
+  (``external_url``, ``no_command``, ``placeholder``, ``spawn_failed``, ``timeout``,
+  ``exited``), sin el comando.
 - ``{"op": "stop"}``
 
 Si la app se cierra, la entrada se acaba: las preguntas pendientes se dan por

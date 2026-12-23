@@ -204,6 +204,9 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <FontIcon x:Name="CallIcon"
                                   Margin="0,0,6,0"
@@ -234,8 +237,41 @@
                                 Style="{StaticResource SubtleButtonStyle}">
                             <FontIcon x:Name="CallMicIcon" FontSize="14" Glyph="&#xE720;" />
                         </Button>
-                        <Button x:Name="HangUpButton"
+                        <!--  stream-companion: la foto de la pantalla va al chat sin colgar; lo escrito en la caja va de pie.  -->
+                        <Button x:Name="ScreenshotButton"
                                 Grid.Column="4"
+                                Width="32"
+                                Height="32"
+                                Padding="0"
+                                AutomationProperties.Name="Enviar una foto de la pantalla"
+                                Click="OnScreenshot"
+                                Style="{StaticResource SubtleButtonStyle}">
+                            <FontIcon FontSize="14" Glyph="&#xE722;" />
+                        </Button>
+                        <!--  Qué se fotografía: la pantalla entera o una ventana, como en Configuración.  -->
+                        <Button x:Name="ScreenshotTargetButton"
+                                Grid.Column="5"
+                                Width="32"
+                                Height="32"
+                                Padding="0"
+                                AutomationProperties.Name="Ventana de la foto de pantalla"
+                                Click="OnScreenshotTarget"
+                                Style="{StaticResource SubtleButtonStyle}">
+                            <FontIcon FontSize="14" Glyph="&#xE7F4;" />
+                        </Button>
+                        <!--  Cambiar de chat sin colgar: el motor mueve la llamada al chat elegido.  -->
+                        <Button x:Name="SwitchChatButton"
+                                Grid.Column="6"
+                                Width="32"
+                                Height="32"
+                                Padding="0"
+                                AutomationProperties.Name="Cambiar de chat"
+                                Click="OnSwitchChat"
+                                Style="{StaticResource SubtleButtonStyle}">
+                            <FontIcon FontSize="14" Glyph="&#xE8AB;" />
+                        </Button>
+                        <Button x:Name="HangUpButton"
+                                Grid.Column="7"
                                 Width="40"
                                 Height="32"
                                 Padding="0"
@@ -255,7 +291,7 @@
                             <FontIcon FontSize="14" Glyph="&#xE778;" />
                         </Button>
                         <Button x:Name="CallNoteButton"
-                                Grid.Column="4"
+                                Grid.Column="7"
                                 Width="30"
                                 Height="30"
                                 Padding="0"

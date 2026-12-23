@@ -29,3 +29,11 @@ Thumbs.db
 *.dpapi
 *clave-de-firma*
 *.pem
+
+# Kai: user data that must never be committed
+chat-aliases.json
+known-chats.json
+tts-config.json
+app-settings.json
+*.log
+

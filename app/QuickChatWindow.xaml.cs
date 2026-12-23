@@ -33,7 +33,7 @@ public sealed partial class QuickChatWindow : Window
         InitializeComponent();
         Title = Loc.T("Chat rápido");
         Loc.Apply(Content);
-        foreach (var button in new[] { WholeButton, HideButton, SendButton, AttachButton, DetachButton, CallButton, HangUpButton, CallNoteButton })
+        foreach (var button in new[] { WholeButton, HideButton, SendButton, AttachButton, DetachButton, CallButton, HangUpButton, CallNoteButton, ScreenshotButton, ScreenshotTargetButton })
         {
             ToolTipService.SetToolTip(button, Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
         }
@@ -71,6 +71,8 @@ public sealed partial class QuickChatWindow : Window
         engine.StatusChanged += OnEngineState;
         engine.PauseChanged += ShowState;
         engine.SaySent += OnSent;
+        engine.ScreenshotSent += OnScreenshotSent;
+        engine.WindowsListed += OnWindowsListed;
         engine.Previewed += OnPreviewed;
         engine.CallChanged += OnCallChanged;
         AppSettings.CallsChanged += ShowCall;
@@ -117,6 +119,8 @@ public sealed partial class QuickChatWindow : Window
         _engine.StatusChanged -= OnEngineState;
         _engine.PauseChanged -= ShowState;
         _engine.SaySent -= OnSent;
+        _engine.ScreenshotSent -= OnScreenshotSent;
+        _engine.WindowsListed -= OnWindowsListed;
         _engine.Previewed -= OnPreviewed;
         _engine.CallChanged -= OnCallChanged;
         AppSettings.CallsChanged -= ShowCall;
@@ -207,6 +211,11 @@ public sealed partial class QuickChatWindow : Window
                 sent.Line.Note = Problem("unsure");
             }
             _sending.Clear();
+            foreach (var (_, shot) in _shots)
+            {
+                shot.Note = Problem("unsure");
+            }
+            _shots.Clear();
         }
         ShowState();
     }

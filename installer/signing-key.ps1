@@ -63,6 +63,17 @@ internal static class UpdateKey
 }
 "@
     Set-Content -Path $publicFile -Value $text -Encoding utf8
+    # verify.ps1 lleva la misma clave escrita: si no se actualiza a la vez, comprueba con la anterior
+    # y rechaza lo recién firmado (Kai: la clave de upstream quedó ahí tras generar la de Kai).
+    $verifyFile = Join-Path $PSScriptRoot 'verify.ps1'
+    if (Test-Path $verifyFile) {
+        $verify = [IO.File]::ReadAllText($verifyFile)
+        $updated = [regex]::Replace($verify, "(?m)^\$public = '[^']*'", "`$public = '$public'")
+        if ($updated -ne $verify) {
+            # Con BOM: lo lee Windows PowerShell 5.1.
+            [IO.File]::WriteAllText($verifyFile, $updated, [Text.UTF8Encoding]::new($true))
+        }
+    }
 }
 
 function Read-Password([string]$prompt) {
@@ -81,7 +92,7 @@ if ($Sign) {
     $text = [Text.Encoding]::UTF8.GetBytes("zendrhax-link-update`n" + [IO.Path]::GetFileName($file) + "`n" + $hash)
     $signature = $key.SignData($text, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
     Set-Content -Path "$Sign.sig" -Value ([Convert]::ToBase64String($signature)) -Encoding ascii -NoNewline
-    Write-Host "Firmado: $Sign.sig"
+    Write-Host "署名完了 / Signed: $Sign.sig"
     exit 0
 }
 

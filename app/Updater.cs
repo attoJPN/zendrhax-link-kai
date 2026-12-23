@@ -10,6 +10,13 @@ namespace MuseWindows;
 /// <summary>Una versión publicada: su número, su página y, si trae instalador verificable, de dónde bajarlo.</summary>
 public sealed record Release(Version Version, string Page, string? Installer, string? FileName, long Size, string? Sha256)
 {
+    /// <summary>La versión tal como se enseña: en Kai, base de upstream y serie
+    /// («0.1.143-kai.1», con la serie en la cuarta parte de <see cref="Version"/>
+    /// para poder comparar); una versión sin serie se enseña tal cual.</summary>
+    public string Display => Version.Revision > 0
+        ? $"{Version.ToString(3)}-kai.{Version.Revision}"
+        : Version.ToString(3);
+
     /// <summary>De dónde bajar la firma del instalador (<c>.sig</c>), hecha con la clave de <see cref="UpdateKey"/>.</summary>
     public string? Signature { get; init; }
 
@@ -28,8 +35,10 @@ public sealed record Release(Version Version, string Page, string? Installer, st
 /// </summary>
 public static partial class Updater
 {
-    /// <summary>El repositorio público de la app. De ningún otro sitio se acepta un instalador.</summary>
-    public const string Repository = "rody8708/zendrhax-link";
+    /// <summary>El repositorio público de la app. De ningún otro sitio se acepta un instalador.
+    /// Kai: repositorio de distribución del fork. Antes de la primera release,
+    /// la consulta devuelve 404 y CheckAsync lo trata como «sin datos», sin error.</summary>
+    public const string Repository = "attoJPN/zendrhax-link-kai";
 
     private const string LatestUrl = "https://api.github.com/repos/" + Repository + "/releases/latest";
     private const string PagePrefix = "https://github.com/" + Repository + "/releases/";
@@ -39,6 +48,23 @@ public static partial class Updater
 
     /// <summary>La versión de esta app.</summary>
     public static Version Current { get; } = Normalize(Assembly.GetExecutingAssembly().GetName().Version);
+
+    /// <summary>Si las actualizaciones están activadas: sin repositorio de distribución
+    /// (Kai, de momento) no se consulta nada y la interfaz lo dice sin dar error.</summary>
+    public static bool Enabled => Repository.Length > 0;
+
+    /// <summary>La versión tal como se enseña: en Kai lleva la serie
+    /// («0.1.143-kai.1», en InformationalVersion), sin el hash del commit que
+    /// el SDK añade tras «+». La numérica (<see cref="Current"/>) es para comparar.</summary>
+    public static string CurrentDisplay { get; } = DisplayVersion();
+
+    private static string DisplayVersion()
+    {
+        var informational = Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var shown = informational?.Split('+')[0].Trim();
+        return string.IsNullOrEmpty(shown) ? Current.ToString(3) : shown;
+    }
 
     // Después de Current: los campos estáticos se inician en este orden y el cliente la usa.
     private static readonly HttpClient Http = CreateClient();
@@ -55,6 +81,11 @@ public static partial class Updater
     [GeneratedRegex(@"^sha256:([0-9a-fA-F]{64})$")]
     private static partial Regex Digest();
 
+    // Kai: «v0.1.143-kai.1» (base de upstream + serie Kai). Sin serie también
+    // vale, por si una release se publica con el formato de upstream.
+    [GeneratedRegex(@"^v(\d+)\.(\d+)\.(\d+)(?:-kai\.(\d+))?$")]
+    private static partial Regex Tag();
+
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
@@ -64,8 +95,12 @@ public static partial class Updater
         return client;
     }
 
+    // Cuatro partes: la cuarta es la serie Kai (AssemblyVersion la lleva), para
+    // que kai.2 cuente como más nueva que kai.1 sobre la misma base.
     private static Version Normalize(Version? version) =>
-        version is null ? new Version(0, 0, 0) : new Version(version.Major, version.Minor, Math.Max(version.Build, 0));
+        version is null
+            ? new Version(0, 0, 0, 0)
+            : new Version(version.Major, version.Minor, Math.Max(version.Build, 0), Math.Max(version.Revision, 0));
 
     /// <summary>
     /// Pregunta a GitHub por la última versión. Devuelve null si no se pudo (sin red, GitHub caído
@@ -73,6 +108,10 @@ public static partial class Updater
     /// </summary>
     public static async Task<Release?> CheckAsync(CancellationToken cancel = default)
     {
+        if (Repository.Length == 0)
+        {
+            return null;   // 改: 配布リポジトリ未定の間は更新チェックしない
+        }
         try
         {
             using var response = await Http.GetAsync(LatestUrl, cancel);
@@ -103,7 +142,11 @@ public static partial class Updater
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("tag_name", out var tag) || tag.GetString() is not string name ||
-                !Version.TryParse(name.TrimStart('v', 'V'), out var parsed))
+                Tag().Match(name) is not { Success: true } tagMatch ||
+                !int.TryParse(tagMatch.Groups[1].Value, out var major) ||
+                !int.TryParse(tagMatch.Groups[2].Value, out var minor) ||
+                !int.TryParse(tagMatch.Groups[3].Value, out var build) ||
+                !int.TryParse(tagMatch.Groups[4].Success ? tagMatch.Groups[4].Value : "0", out var kai))
             {
                 return null;
             }
@@ -111,21 +154,23 @@ public static partial class Updater
                        link.StartsWith(PagePrefix, StringComparison.Ordinal)
                 ? link
                 : PagePrefix + "latest";
-            var found = new Release(Normalize(parsed), page, null, null, 0, null);
+            var found = new Release(new Version(major, minor, build, kai), page, null, null, 0, null);
             if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
             {
                 return found;
             }
-            var version = found.Version.ToString(3);
-            if (name != $"v{version}") return found;
-            var expected = $"ZendrhaxLink-Setup-{version}.exe";
+            // Kai: el instalador lleva «Kai» y la versión con su serie en el
+            // nombre, y la firma cubre ese nombre. Sin serie, el de upstream.
+            var expected = kai > 0
+                ? $"ZendrhaxLink-Kai-Setup-{found.Display}.exe"
+                : $"ZendrhaxLink-Setup-{found.Display}.exe";
             var matches = assets.EnumerateArray().Where(asset => asset.ValueKind == JsonValueKind.Object &&
                 asset.TryGetProperty("name", out var candidate) && candidate.GetString() == expected).ToArray();
             if (matches.Length != 1) return found;
             var asset = matches[0];
             if (asset.TryGetProperty("browser_download_url", out var from) && from.GetString() is string source &&
                 source == $"{DownloadPrefix}{name}/{expected}" &&
-                asset.TryGetProperty("size", out var bytes) && bytes.TryGetInt64(out var size) &&
+                asset.TryGetProperty("size", out var bytes) && bytes.ValueKind == JsonValueKind.Number && bytes.TryGetInt64(out var size) &&
                 size is > 0 and <= MaxInstallerBytes)
             {
                 var digest = asset.TryGetProperty("digest", out var sum) && sum.GetString() is string text
@@ -138,7 +183,7 @@ public static partial class Updater
                 var signature = signatures.Length == 1 &&
                                 signatures[0].TryGetProperty("browser_download_url", out var at) &&
                                 at.GetString() == $"{DownloadPrefix}{name}/{signed}" &&
-                                signatures[0].TryGetProperty("size", out var length) && length.TryGetInt64(out var bytesOf) &&
+                                signatures[0].TryGetProperty("size", out var length) && length.ValueKind == JsonValueKind.Number && length.TryGetInt64(out var bytesOf) &&
                                 bytesOf is > 0 and <= MaxSignatureBytes
                     ? $"{DownloadPrefix}{name}/{signed}"
                     : null;

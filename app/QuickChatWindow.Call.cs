@@ -14,6 +14,8 @@ namespace MuseWindows;
 public sealed partial class QuickChatWindow
 {
     private string _callNote = "";      // por qué acabó la última, hasta que el dueño la cierre o llame otra vez
+    private int _windowListRequest;     // la lista de ventanas pedida para elegir qué fotografiar; 0 = ninguna
+    private DispatcherQueueTimer? _windowListTimer;
 
     private void OnCall(object sender, RoutedEventArgs e) => Call();
 
@@ -69,6 +71,155 @@ public sealed partial class QuickChatWindow
 
     private void OnHangUp(object sender, RoutedEventArgs e) => _engine.StopCall();
 
+    /// <summary>Cambiar de chat: el principal y los laterales que el motor conoce, con el
+    /// actual marcado. Con llamada en marcha la mueve a ese chat; sin llamada, solo
+    /// guarda la elección para la próxima, como en Configuración.</summary>
+    private void OnSwitchChat(object sender, RoutedEventArgs e)
+    {
+        var current = _engine.InCall ? _engine.CallChatId : AppSettings.CallChat.Id;
+        var menu = new MenuFlyout
+        {
+            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedRight,
+        };
+        var choices = new List<(string Id, string Title)> { ("", "") };
+        choices.AddRange(_engine.Chats.Select(chat => (chat.Id, chat.Title)));
+        var (savedId, savedTitle) = AppSettings.CallChat;
+        if (savedId.Length > 0 && choices.All(choice => choice.Id != savedId))
+        {
+            choices.Insert(1, (savedId, savedTitle));
+        }
+        foreach (var (id, title) in choices)
+        {
+            var item = new ToggleMenuFlyoutItem
+            {
+                Text = id.Length == 0 ? Loc.T("Chat principal")
+                    : title.Length > 0 ? title : Loc.T("Chat sin título"),
+                IsChecked = id == current,
+            };
+            item.Click += (_, _) => _engine.SelectCallChat(id, title);
+            menu.Items.Add(item);
+        }
+        menu.ShowAt(SwitchChatButton);
+    }
+
+    /// <summary>Elegir qué se fotografía sin salir de la llamada, como en Configuración: se pide la
+    /// lista de ventanas al motor y, al llegar, se enseña el menú. El menú se construye antes de
+    /// mostrarlo (nunca se rehace con el desplegable cerrándose: eso revienta WinUI).</summary>
+    private void OnScreenshotTarget(object sender, RoutedEventArgs e)
+    {
+        if (_windowListRequest != 0)
+        {
+            return;             // ya se pidió: el botón está apagado hasta que llegue o caduque
+        }
+        ScreenshotTargetButton.IsEnabled = false;
+        _windowListRequest = _engine.ListWindows();
+        _windowListTimer ??= CreateWindowListTimer();
+        _windowListTimer.Stop();
+        _windowListTimer.Start();
+    }
+
+    private DispatcherQueueTimer CreateWindowListTimer()
+    {
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromSeconds(5);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            if (_windowListRequest != 0)
+            {
+                _windowListRequest = 0;
+                ScreenshotTargetButton.IsEnabled = true;
+                ShowScreenshotTargetMenu(null);     // el motor no contestó: se dice y se puede reintentar
+            }
+        };
+        return timer;
+    }
+
+    private void OnWindowsListed(int id, bool ok, IReadOnlyList<EngineClient.WindowChoice> windows)
+    {
+        if (id != _windowListRequest)
+        {
+            return;
+        }
+        _windowListRequest = 0;
+        _windowListTimer?.Stop();
+        ScreenshotTargetButton.IsEnabled = true;
+        ShowScreenshotTargetMenu(ok ? windows : null);
+    }
+
+    /// <summary>El menú de qué fotografiar: la pantalla entera y las ventanas abiertas (sin apps
+    /// excluidas ni gestores de contraseñas, que el motor ya deja fuera), con lo guardado marcado.
+    /// La guardada se queda aunque ya no esté abierta: nunca se vuelve sola a la pantalla entera.
+    /// Con <paramref name="windows"/> a null no se pudo leer la lista.</summary>
+    private void ShowScreenshotTargetMenu(IReadOnlyList<EngineClient.WindowChoice>? windows)
+    {
+        var (savedTitle, savedProcess) = AppSettings.ScreenshotWindow;
+        var menu = new MenuFlyout
+        {
+            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedRight,
+        };
+        void Choice(string text, string title, string process)
+        {
+            var item = new ToggleMenuFlyoutItem
+            {
+                Text = text,
+                IsChecked = title == savedTitle && process == savedProcess,
+            };
+            item.Click += (_, _) =>
+            {
+                AppSettings.ScreenshotWindow = (title, process);
+                LabelScreenshotTarget();
+            };
+            menu.Items.Add(item);
+        }
+        Choice(Loc.T("Pantalla entera (monitor principal)"), "", "");
+        var savedOpen = false;
+        if (windows is not null)
+        {
+            foreach (var window in windows)
+            {
+                savedOpen |= window.Title == savedTitle && window.Process == savedProcess;
+                Choice(window.Process.Length > 0 ? $"{window.Title} ({window.Process})" : window.Title,
+                    window.Title, window.Process);
+            }
+        }
+        if (savedTitle.Length > 0 && !savedOpen)
+        {
+            // La elegida no está en la lista (cerrada, o no se pudo leer): se enseña marcada, como en Configuración.
+            var item = new ToggleMenuFlyoutItem
+            {
+                Text = savedProcess.Length > 0 ? $"{savedTitle} ({savedProcess})" : savedTitle,
+                IsChecked = true,
+            };
+            item.Click += (_, _) => LabelScreenshotTarget();
+            menu.Items.Insert(1, item);
+        }
+        if (windows is null || windows.Count == 0)
+        {
+            menu.Items.Add(new MenuFlyoutItem
+            {
+                Text = windows is null
+                    ? Loc.T("No se pudo leer la lista de ventanas. Prueba otra vez.")
+                    : Loc.T("No hay ventanas para elegir."),
+                IsEnabled = false,
+            });
+        }
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var refresh = new MenuFlyoutItem { Text = Loc.T("Actualizar la lista") };
+        refresh.Click += OnScreenshotTarget;
+        menu.Items.Add(refresh);
+        menu.ShowAt(ScreenshotTargetButton);
+    }
+
+    /// <summary>La etiqueta del botón dice qué se fotografiará ahora.</summary>
+    private void LabelScreenshotTarget()
+    {
+        var (title, _) = AppSettings.ScreenshotWindow;
+        Label(ScreenshotTargetButton, title.Length == 0
+            ? Loc.T("Ventana de la foto de pantalla")
+            : Loc.T("Ventana de la foto de pantalla: {0}", title));
+    }
+
     private void OnCallNoteClosed(object sender, RoutedEventArgs e)
     {
         _callNote = "";
@@ -101,6 +252,11 @@ public sealed partial class QuickChatWindow
         CallRow.Visibility = live || _callNote.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CallText.Text = live ? CallTexts.State(_engine.CallState, _engine.MicShownOff, name, quiet, _engine.MicChange) : _callNote;
         CallMicButton.Visibility = HangUpButton.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        ScreenshotButton.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        ScreenshotTargetButton.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        LabelScreenshotTarget();
+        SwitchChatButton.Visibility = live || _callNote.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Label(SwitchChatButton, Loc.T("Cambiar de chat"));
         // En «Solo actuar» no hay voz que devolver: con altavoces Muse se oiría a sí mismo.
         CallSoundButton.Visibility = live && !quiet ? Visibility.Visible : Visibility.Collapsed;
         CallIcon.Glyph = quiet || (!live && _engine.CallQuiet) ? CallTexts.Act : CallTexts.Phone;
@@ -108,8 +264,9 @@ public sealed partial class QuickChatWindow
         CallNoteButton.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
         CallIcon.Foreground = live ? new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 16, 160, 80))
             : (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
-        // El micrófono tachado, solo con el silencio confirmado por el motor; el botón dice lo que hará el clic.
-        CallMicIcon.Glyph = _engine.MicShownOff ? CallTexts.MicOff : CallTexts.Mic;
+        // El micrófono tachado, solo con el silencio confirmado por el motor (el del dueño o la puerta
+        // automática de la lectura en voz alta); el botón dice lo que hará el clic.
+        CallMicIcon.Glyph = _engine.MicShownOff || _engine.CallGateOff ? CallTexts.MicOff : CallTexts.Mic;
         CallSoundIcon.Glyph = _engine.SoundWanted ? CallTexts.SoundOff : CallTexts.Sound;
         Label(CallMicButton, _engine.MicWanted ? Loc.T("Activar mi micrófono") : Loc.T("Silenciar mi micrófono"));
         Label(CallSoundButton, _engine.SoundWanted ? Loc.T("Volver a oír a {0}", name) : Loc.T("Dejar de oír a {0}", name));

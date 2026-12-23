@@ -38,7 +38,7 @@ internal sealed class Toasts
         {
             using (var key = Registry.CurrentUser.CreateSubKey(Key))
             {
-                key.SetValue("DisplayName", Loc.T("Zendrhax Link"));
+                key.SetValue("DisplayName", Loc.T("Zendrhax Link Kai"));
                 key.SetValue("IconUri", Paths.Icon);
             }
             return new Toasts(ToastNotificationManager.CreateToastNotifier(AppId), clicked);

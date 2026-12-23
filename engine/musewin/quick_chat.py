@@ -5,7 +5,9 @@ chat de siempre. Muse sabe así que se escribió desde aquí. Como es un mensaje
 aprueba nada (``chat_approval``): mientras el dueño escribe desde el globo, los permisos se preguntan en la ventana.
 
 **Recibir.** ``LiveReplies`` saca de los eventos del chat lo que Muse va escribiendo en el chat principal, y lo que
-manda además del texto (``chat_extras``).
+manda además del texto (``chat_extras``). Durante una llamada en un chat lateral elegido en Configuración, el
+objetivo pasa a ser ese chat (``set_target``): el globo y la lectura en voz alta siguen esa conversación, y al
+colgar vuelve el principal.
 
 **Lo que el dueño escribe en otro sitio.** ``OwnerLines`` saca lo que escribió en el chat completo, en la web o en
 el móvil, para que el globo enseñe la conversación entera y no solo media.
@@ -48,6 +50,22 @@ def _main_chat(event: dict, role: str) -> dict | None:
     if not isinstance(payload, dict) or payload.get("is_thread") or payload.get("role") not in (None, role):
         return None
     return payload if payload.get("transcript_surface") in (None, "main_chat") else None
+
+
+def _target_chat(event: dict, role: str, target: str) -> dict | None:
+    """Lo que trae un evento del chat objetivo: el principal si ``target`` va vacío, o ese chat lateral.
+
+    Los eventos de un chat lateral llegan con ``is_thread`` y su ``session_id``;
+    la superficie se ha visto como ``main_chat`` también allí (``chat_approval``),
+    así que se aceptan las dos conocidas y ninguna otra.
+    """
+    if not target:
+        return _main_chat(event, role)
+    payload = event.get("payload")
+    if not isinstance(payload, dict) or payload.get("is_thread") is not True \
+            or payload.get("session_id") != target or payload.get("role") not in (None, role):
+        return None
+    return payload if payload.get("transcript_surface") in (None, "main_chat", "side_chat") else None
 
 
 class Doing:
@@ -106,6 +124,7 @@ class LiveReplies:
 
     def __init__(self, now: Callable[[], float] = time.monotonic) -> None:
         self._now = now
+        self.target = ""        # el chat lateral de la llamada en curso; vacío es el principal
         self._writing: dict[str, Reply] = {}
         self._told_at: dict[str, float] = {}
         self._over: dict[str, None] = {}
@@ -117,12 +136,23 @@ class LiveReplies:
     def expect(self) -> None:
         self._asked_at = self._now()
 
+    def set_target(self, chat: str) -> None:
+        """El chat que se sigue: el lateral de la llamada, o el principal con ``""`` al colgar.
+
+        Lo que Muse estuviera escribiendo en el otro chat no se mezcla: se
+        olvida lo a medias, pero no lo ya enseñado (no se repite al volver).
+        """
+        if chat != self.target:
+            self.target = chat
+            self._writing.clear()
+            self._just_shown = False
+
     def _just_asked(self) -> bool:
         return self._asked_at is not None and self._now() - self._asked_at < ANSWER_WAIT_S
 
     def show(self, event: dict, replayed: bool = False) -> list[tuple[dict, str]]:
         """Imágenes, archivos o un enlace: qué decirle a la app de cada uno, y de dónde bajarlo si es una imagen."""
-        payload = _main_chat(event, "assistant") if event.get("event") == "delta.presentation" else None
+        payload = _target_chat(event, "assistant", self.target) if event.get("event") == "delta.presentation" else None
         fresh = []
         for told, where in chat_extras.shown(payload) if payload is not None else []:
             looks = (told["kind"], told["name"], told["url"], where)
@@ -138,7 +168,7 @@ class LiveReplies:
 
     def take(self, event: dict, replayed: bool = False) -> dict | None:
         name = event.get("event")
-        payload = _main_chat(event, "assistant") if name in _REPLIES else None
+        payload = _target_chat(event, "assistant", self.target) if name in _REPLIES else None
         if payload is None:
             return None
         message_id = _bare_message_id(payload.get("message_id") or event.get("message_id") or payload.get("id"))
@@ -192,11 +222,15 @@ class OwnerLines:
 
     def __init__(self, node_id: str) -> None:
         self._node_id = node_id
+        self.target = ""        # como en ``LiveReplies``: el chat lateral de la llamada, o el principal
         self._seen: dict[str, None] = {}
+
+    def set_target(self, chat: str) -> None:
+        self.target = chat
 
     def take(self, event: dict, replayed: bool = False) -> dict | None:
         from musewin import chat_approval
-        written = chat_approval.read(event, self._node_id, quiet=True)
+        written = chat_approval.read(event, self._node_id, quiet=True, chat=self.target)
         spoken = written is not None and written.source == "pc" and _spoken(event)
         if written is None or not (written.source == "owner" or spoken) or not written.message_id \
                 or written.message_id in self._seen:

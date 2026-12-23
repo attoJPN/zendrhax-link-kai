@@ -73,6 +73,9 @@ class Switches:
         self._mic_off = False
         self.sound_off = False
         self.mic_turn = 0
+        # Puerta automática (lectura en voz alta por altavoces): silencia la captura
+        # sin tocar el silencio del dueño; la app lo enseña con el micrófono tachado.
+        self._gate_off = False
 
     @property
     def mic_off(self) -> bool:
@@ -83,6 +86,20 @@ class Switches:
         if bool(off) != self._mic_off:
             self._mic_off = bool(off)
             self.mic_turn += 1
+
+    @property
+    def gate_off(self) -> bool:
+        return self._gate_off
+
+    @gate_off.setter
+    def gate_off(self, off: bool) -> None:
+        if bool(off) != self._gate_off:
+            self._gate_off = bool(off)
+            self.mic_turn += 1
+
+    @property
+    def capture_off(self) -> bool:
+        return self._mic_off or self._gate_off
 
 
 def live_audio(switches: Switches):
@@ -106,7 +123,7 @@ def live_audio(switches: Switches):
 
         def _capture_callback(self, indata, frames, timing, status) -> None:
             turn, self._mic_seen = self._mic_seen, switches.mic_turn
-            if switches.mic_off or (turn is not None and turn != switches.mic_turn):
+            if switches.capture_off or (turn is not None and turn != switches.mic_turn):
                 if not self._mic_shut:
                     self._mic_shut = True
                     self._clear(self._capture)      # lo de antes que aún no salió, fuera: ya no se quiere mandar
@@ -119,7 +136,7 @@ def live_audio(switches: Switches):
 
         async def frames(self):
             async for frame in super().frames():
-                yield bytes(len(frame)) if switches.mic_off else frame
+                yield bytes(len(frame)) if switches.capture_off else frame
 
         def write(self, pcm: bytes) -> int:
             return super().write(bytes(len(pcm)) if switches.sound_off else pcm)
@@ -266,20 +283,22 @@ async def fresh_vm(vm: dict, pairing: dict) -> dict:
     return found[0] if len(found) == 1 else vm
 
 
-def call(session, node_id: str, headphones: bool, on_event, quiet: bool = False):
+def call(session, node_id: str, headphones: bool, on_event, quiet: bool = False, thread_id: str = ""):
     from musegadget.voice_call import VoiceCall
 
     # Con altavoces el micrófono se cierra mientras Muse habla (si no, se oiría a sí mismo). Con auriculares no, y en
-    # «solo actuar» tampoco: ahí su voz no suena.
-    return VoiceCall(session, device_id=node_id, half_duplex=not (headphones or quiet),
+    # «solo actuar» tampoco: ahí su voz no suena. ``thread_id`` es el chat lateral elegido; vacío, el principal.
+    return VoiceCall(session, device_id=node_id, thread_id=thread_id or None,
+                     half_duplex=not (headphones or quiet),
                      idle_timeout=QUIET_IDLE_S if quiet else IDLE_S, overall_timeout=MAX_S, on_event=on_event)
 
 
-def video_call(session, node_id: str, headphones: bool, picture):
+def video_call(session, node_id: str, headphones: bool, picture, thread_id: str = ""):
     from musegadget.video_call import VideoCall
 
-    return VideoCall(session, device_id=node_id, video_output=picture, half_duplex=not headphones,
-                     idle_timeout=IDLE_S, overall_timeout=MAX_S)
+    # La videollamada del SDK también acepta el chat lateral (``thread_id``).
+    return VideoCall(session, device_id=node_id, video_output=picture, thread_id=thread_id or None,
+                     half_duplex=not headphones, idle_timeout=IDLE_S, overall_timeout=MAX_S)
 
 
 class Talk:
@@ -296,10 +315,20 @@ class Talk:
         self._live = self._answered = False
         self._pictures = 0
         self.switches = Switches()
-        self.quiet = False          # «solo actuar»: la voz de Muse no suena en toda la llamada
+        self.quiet = False
+        self.headphones = False          # «solo actuar»: la voz de Muse no suena en toda la llamada
+        self.thread_id = ""              # el chat lateral de la llamada en curso; vacío es el principal
+        self.on_ended: Callable[[], None] | None = None   # avisar al servicio al colgar (volver al chat principal)
         self.state = ""
         self._task: asyncio.Task | None = None
         self._stop_why = "hung_up"
+        # Para cambiar de chat a mitad de llamada (``switch``): con qué se abrió
+        # esta, y si se está en el hueco entre colgar y volver a llamar.
+        self._vm: dict | None = None
+        self._node_id = ""
+        self._video_wanted = False
+        self._switching = False
+        self._switch_cancelled = False   # el dueño colgó en ese hueco: no se vuelve a llamar
         self._mute_n = 0        # la última petición de silencio atendida, con el número que le puso la app
         self._working = False
         self._heard_at = float("-inf")
@@ -310,23 +339,74 @@ class Talk:
         return self._task is not None and not self._task.done()
 
     def start(self, vm: dict | None, node_id: str, headphones: bool = False, video: bool = False,
-              quiet: bool = False) -> bool:
+              quiet: bool = False, thread_id: str = "") -> bool:
         """Empieza la llamada. False si ya hay una. Sin conexión con Muse, acaba enseguida diciendo por qué.
 
         ``video``: la app quiere ver a Muse hablar. Sin la biblioteca Opus, o si no arranca, la llamada es de voz.
         ``quiet``: «solo actuar». Callada de principio a fin y sin vídeo.
+        ``thread_id``: el chat lateral elegido en Configuración; vacío es el principal.
         """
-        if self.active:
+        if self.active or self._switching:
             return False
+        self._begin(vm, node_id, headphones, video, quiet, thread_id)
+        return True
+
+    def _begin(self, vm: dict | None, node_id: str, headphones: bool, video: bool, quiet: bool,
+               thread_id: str, keep_mutes: bool = False) -> None:
+        """Abre la llamada (la primera, o la de después de cambiar de chat). Con
+        ``keep_mutes`` los silencios del dueño siguen como estaban: cambiar de
+        chat no abre un micrófono que él había silenciado."""
         self.quiet = quiet
+        self.thread_id = thread_id
+        self.headphones = headphones
+        self._vm, self._node_id, self._video_wanted = vm, node_id, video
         self._stop_why = "hung_up"
-        self.switches.mic_off, self.switches.sound_off = False, quiet
-        self._mute_n = 0        # la app también numera sus peticiones desde cero en cada llamada
+        if not keep_mutes:
+            self.switches.mic_off, self.switches.sound_off = False, quiet
+            self._mute_n = 0        # la app también numera sus peticiones desde cero en cada llamada
+        self.switches.gate_off = False
         video = video and not quiet
         self._working, self._heard_at, self._chunks, self._replies = False, float("-inf"), 0, 0
         self._live = self._answered = False
         self._pictures = 0
         self._task = asyncio.ensure_future(self._run(vm, node_id, headphones, video))
+
+    async def switch(self, thread_id: str) -> bool:
+        """Cambia de chat a mitad de llamada. El SDK fija el chat al empezar y no
+        hay forma de moverlo: se cuelga y se vuelve a llamar enseguida al otro
+        chat, con el mismo modo (silencioso, auriculares, vídeo) y los mismos
+        silencios. Para la app es la misma llamada: no se le dice que acabó, solo
+        que está conectando otra vez.
+
+        False si no había llamada, si ya se estaba cambiando, si el dueño colgó
+        en el hueco (entonces sí se le dice que acabó y no se vuelve a llamar) o
+        si colgar tardó demasiado."""
+        if not self.active or self._switching:
+            return False
+        if thread_id == self.thread_id:
+            return True
+        self._switching = True
+        self._switch_cancelled = False
+        self._say(CONNECTING)
+        task = self._task
+        self._stop_why = "switching"
+        task.cancel()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), STOP_S)
+        except asyncio.TimeoutError:
+            log.warning("voice call: hanging up to switch chats is taking too long")
+            self._switching = False
+            return False
+        except (asyncio.CancelledError, Exception):
+            pass
+        if self._switch_cancelled:
+            self._switching = False
+            self._say(ENDED, "", "hung_up")
+            return False
+        self._begin(self._vm, self._node_id, self.headphones, self._video_wanted, self.quiet,
+                    thread_id, keep_mutes=True)
+        self._switching = False
+        log.info("voice call: switched to %s chat", "a side" if thread_id else "the main")
         return True
 
     def refuse(self, problem: str, quiet: bool = False) -> None:
@@ -337,7 +417,10 @@ class Talk:
         self._say(ENDED, problem)
 
     async def stop(self, why: str = "hung_up") -> None:
-        """Cuelga. ``why``: quién lo pidió, para que la app lo cuente (``paused``: la pausa del dueño)."""
+        """Cuelga. ``why``: quién lo pidió, para que la app lo cuente (``paused``: la pausa del dueño).
+        Si se está cambiando de chat, colgar cancela el cambio: la llamada no resucita."""
+        if self._switching:
+            self._switch_cancelled = True
         task = self._task
         if task is None or task.done():
             return
@@ -362,16 +445,54 @@ class Talk:
         if self.active:
             self._say(self.state)
 
+    def gate(self, off: bool) -> None:
+        """Puerta automática de captura (lectura en voz alta por altavoces en «solo actuar»).
+
+        No es el silencio del dueño: no cambia ``mic_off``, pero la app sí lo ve
+        (``gate_off`` en el estado) para enseñar el micrófono tachado mientras dura.
+        Vale desde cualquier hilo. Sin llamada no hace nada que importe: al empezar
+        la siguiente se abre.
+        """
+        before = self.switches.gate_off
+        self.switches.gate_off = bool(off) and self.active and self.quiet and not self.headphones
+        if self.switches.gate_off != before:
+            log.info("mic gate: %s (active=%s quiet=%s headphones=%s)",
+                     "closed" if self.switches.gate_off else "open",
+                     self.active, self.quiet, self.headphones)
+        if self.switches.gate_off != before and self.active:
+            self._say(self.state)
+
+    def set_headphones(self, on: bool) -> None:
+        """設定変更を通話中にも反映する (ゲート判定用。公式音声の半二重は開始時固定)。
+
+        通話開始後に「ヘッドホンを使用」を付け外ししても、読み上げ中の
+        自動ミュートは現在の設定で判定する。ON にしたら閉じていたゲートは開ける。
+        """
+        on = bool(on)
+        if on != self.headphones:
+            self.headphones = on
+            log.info("voice call: headphones setting now %s", "on" if on else "off")
+            if on:
+                self.gate(False)
+
     def tell(self) -> None:
         """La app pregunta cómo está la llamada (un silencio que pidió y no vio confirmado): se le repite el estado."""
         if self.active:
             self._say(self.state)
 
     def _say(self, state: str, problem: str = "", why: str = "") -> None:
+        if state == ENDED and self._switching:
+            return      # no acabó: se está cambiando de chat (``switch`` lo cuenta como conectar)
         self.state = "" if state == ENDED else state
         self._tell({"event": "call", "state": state, "mic_off": self.switches.mic_off,
+                    "gate_off": self.switches.gate_off,
                     "sound_off": self.switches.sound_off, "quiet": self.quiet, "problem": problem, "why": why,
                     "mute_n": self._mute_n})
+        if state == ENDED and self.on_ended is not None:
+            try:
+                self.on_ended()
+            except Exception as exc:
+                log.warning("voice call: the ended hook failed: %s", type(exc).__name__)
 
     def _on_event(self, event) -> None:
         kind = type(event).__name__
@@ -413,7 +534,7 @@ class Talk:
         self._live = True
         follower = asyncio.ensure_future(self._follow(None, audio, picture))
         try:
-            talking = self._video(session, node_id, headphones, picture)
+            talking = self._video(session, node_id, headphones, picture, self.thread_id)
             return await talking.run(sound.frames(), sound, realtime_input=True)
         except asyncio.CancelledError:
             raise
@@ -462,7 +583,7 @@ class Talk:
             audio = self._audio(self.switches)
             ended = await self._with_video(session, node_id, headphones, audio) if video and self._opus() else None
             if ended is None:
-                talking = self._call(session, node_id, headphones, self._on_event, self.quiet)
+                talking = self._call(session, node_id, headphones, self._on_event, self.quiet, self.thread_id)
                 follower = asyncio.ensure_future(self._follow(talking, audio))
                 try:
                     ended = await talking.run(audio.frames(), audio, realtime_input=True)

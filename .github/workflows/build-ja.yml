@@ -1,0 +1,34 @@
+# 日本語化ビルド: windows-latest でアプリを publish し、成果物を artifact として保存する。
+# 既存の pruebas.yml（テスト用）とは別に、手動実行（workflow_dispatch）と
+# ja ブランチへの push で動く。インストーラ作成は含まない（installer/build.ps1 参照）。
+name: Build (Japanese)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ja/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: App (C#) publish
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+      - name: 文字列チェック（英語・日本語辞書のキー一致）
+        shell: pwsh
+        run: python -X utf8 tools/check_strings.py
+      - name: アプリを publish
+        run: dotnet publish app/ZendrhaxLink.csproj -c Release -r win-x64 --self-contained false -o publish -nologo
+      - name: 成果物を保存
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZendrhaxLink-ja-win-x64
+          path: publish/
+          if-no-files-found: error
