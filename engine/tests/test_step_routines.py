@@ -536,7 +536,7 @@ class WatchRoutineTest(unittest.TestCase):
             self.said: list[str] = []
             self.broken = False
 
-        async def send_chat(self, text: str) -> dict:
+        async def send_chat(self, text: str, session_id: str | None = None) -> dict:
             if self.broken:
                 raise ConnectionError("no")
             self.said.append(text)

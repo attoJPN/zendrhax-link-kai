@@ -3051,7 +3051,7 @@ class QuickChatTest(unittest.TestCase):
             self.registered.set()
             self.reply, self.error = reply or {"ok": True, "status": 200}, error
 
-        async def send_chat(self, text: str) -> dict:
+        async def send_chat(self, text: str, session_id: str | None = None) -> dict:
             self.sent.append(text)
             if self.error is not None:
                 raise self.error
@@ -3289,7 +3289,7 @@ class ChatExtrasTest(unittest.TestCase):
         sent: list = []
 
         class Session(QuickChatTest.Session):
-            async def send_image(self, data, mime, message="", filename=None):
+            async def send_image(self, data, mime, session_id=None, message="", filename=None):
                 sent.append((data, mime, message, filename))
                 return {"ok": True}
         encoded = base64.b64encode(self.PNG).decode()
@@ -3730,7 +3730,7 @@ class WatchLoopTest(unittest.TestCase):
             self.said: list[str] = []
             self.broken = False
 
-        async def send_chat(self, text: str) -> dict:
+        async def send_chat(self, text: str, session_id: str | None = None) -> dict:
             if self.broken:
                 raise ConnectionError("no")
             self.said.append(text)
