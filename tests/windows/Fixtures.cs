@@ -31,6 +31,17 @@ namespace MuseWindows
         public static void LogAppError(Exception error) => throw error;
     }
 
+    // Kai: EngineClient lee estos ajustes; en las pruebas valen los de fábrica.
+    internal static class AppSettings
+    {
+        public static (string Id, string Title) CallChat { get; set; } = ("", "");
+        public static bool KeepChatTarget { get; set; }
+        public static (string Title, string Process) ScreenshotWindow { get; set; } = ("", "");
+        public static bool TenVoice { get; set; }
+        public static bool MicGate { get; set; } = true;
+        public static bool CallHeadphones { get; set; }
+    }
+
     internal static class Loc
     {
         public static string T(string value, params object[] args) => string.Format(value, args);

@@ -6700,7 +6700,7 @@ class PairAssistantTest(unittest.TestCase):
         self.assertTrue(state["just_paired"])
         self.assertIsNone(state["problem"])
         calls = self.tools.calls
-        bind, unbind = self.called(" bind --busid 1-14"), self.called(" unbind --busid 1-14")
+        bind, unbind = self.called(" bind --force --busid 1-14"), self.called(" unbind --busid 1-14")
         self.assertEqual((len(bind), len(unbind)), (1, 1))
         # Solo cuando el adaptador ya volvió a Windows.
         self.assertTrue(calls.index(bind[0]) < calls.index(self.called("detach")[0]) < calls.index(unbind[0]))
@@ -6732,7 +6732,7 @@ class PairAssistantTest(unittest.TestCase):
                 ending()
                 state = self.go(lend=True)
                 self.assertEqual(state["problem"]["code"], code)        # el motivo del fallo no se pierde
-                self.assertEqual((len(self.called(" bind --busid")), len(self.called(" unbind --busid"))), (1, 1))
+                self.assertEqual((len(self.called(" bind --force --busid")), len(self.called(" unbind --busid"))), (1, 1))
                 self.assertEqual((state["shared"], state["bluetooth"]), (False, "ok"))
                 self.assertFalse((self.folder / pair_assistant.SHARED).exists())
 
@@ -6742,7 +6742,7 @@ class PairAssistantTest(unittest.TestCase):
         self.tools.outcome = "paired"
         state = self.go(lend=True)
         self.assertTrue(state["just_paired"])
-        self.assertEqual((len(self.called(" bind --busid")), len(self.called(" unbind --busid"))), (2, 2))
+        self.assertEqual((len(self.called(" bind --force --busid")), len(self.called(" unbind --busid"))), (2, 2))
         self.assertFalse(state["shared"])
 
     def test_closing_the_app_midway_asks_windows_for_nothing_and_leaves_the_warning(self) -> None:
