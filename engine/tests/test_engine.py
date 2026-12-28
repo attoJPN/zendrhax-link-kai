@@ -496,13 +496,13 @@ class ServiceTest(unittest.TestCase):
 
         def load_json(name: str, directory=None):
             reads.append(name)
-            if len(reads) < 3:
+            if len(reads) < 6:
                 raise PermissionError("en uso")
             service.stop()
             return None
         with mock.patch.object(config, "load_json", load_json), mock.patch.object(service_win, "PAIRING_BUSY_S", 0.01):
             asyncio.run(asyncio.wait_for(service._keep_connected(), 10))
-        self.assertEqual(len(reads), 3)
+        self.assertGreaterEqual(len(reads), 6)
 
     def test_a_declined_command_never_runs_and_is_logged(self) -> None:
         log = Path(tempfile.mkdtemp()) / "activity.jsonl"

@@ -104,7 +104,7 @@ class RotationTest(unittest.TestCase):
     def test_refused_after_a_cut_is_told_apart_and_leaves_no_keys(self) -> None:
         self.assertIs(self.rotate((None, muse_api.NO_ANSWER)), Rotation.UNANSWERED)
         self.assertIs(self.rotate((None, 401)), Rotation.REFUSED_AFTER_CUT)
-        self.assertTrue(config.hold_pairing(OLD))
+        self.assertTrue(config.reject(OLD, hold=True))
         self.assertFalse(secret_store.has_pairing(config))
         self.assertEqual(sorted(config.held_pairing()), ["held_at", "node_id"])
         self.assertNotIn("inventado", self.on_disk())

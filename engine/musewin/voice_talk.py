@@ -227,6 +227,15 @@ class Heard:
     def flush(self):
         return self._audio.flush()
 
+    # Lo que tarda el sonido dentro del aparato: el SDK lo espera antes de abrir el micrófono y de colgar.
+    @property
+    def output_latency(self) -> float:
+        return getattr(self._audio, "output_latency", 0.0)
+
+    @property
+    def input_latency(self) -> float:
+        return getattr(self._audio, "input_latency", 0.0)
+
 
 def loud(pcm: bytes) -> bool:
     from musegadget.voice_call import pcm_rms

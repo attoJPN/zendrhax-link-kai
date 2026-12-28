@@ -161,6 +161,7 @@ def install(config) -> None:
     """Sustituye en ``musegadget.config`` las lecturas y escrituras de credenciales."""
     plain_token, plain_load, plain_save = config.sdk_token, config.load_json, config.save_json
     plain_is, plain_end = config.pairing_is, config.end_rotation
+    plain_state = config.pairing_state
 
     def sdk_token(directory: Path | None = None) -> str | None:
         if os.environ.get(config.SDK_TOKEN_ENV):
@@ -231,14 +232,46 @@ def install(config) -> None:
 
     def pairing_is(owner: object) -> bool:
         """El SDK lo pregunta cada segundo, antes de cada envío y de cada comando. Si el archivo no ha cambiado desde
-        que se leyó, sirve lo leído: abrirlo tanto haría que un antivirus que lo coja un momento cortara la conexión."""
-        path = config.state_dir() / config.PAIRING_FILE
+        que se leyó, sirve lo leído: abrirlo tanto haría que un antivirus que lo coja un momento cortara la conexión.
+        Lo que sí se mira siempre es la marca de que Muse la quitó (``mark_rejected``): con ella, ya no es de nadie."""
+        directory = config.state_dir()
+        path = directory / config.PAIRING_FILE
         stamp = _stamp(path)
         with _lock:
             data, seen = _waiting.get(str(path)) or _known.get(str(path)) or ({}, ())
-            if stamp and seen == stamp:
+        if stamp and seen == stamp:
+            mark = config._mark(directory)          # ``False``: no hay marca. ``None``: no se deja leer
+            if mark is False or (mark is not None and mark != config.pairing_fingerprint(data)):
                 return config.pairing_owner(data) == owner
         return plain_is(owner)
+
+    def pairing_state(directory: Path | None = None) -> tuple:
+        """Un archivo que esta cuenta de Windows no puede descifrar (otra cuenta, otro PC) es para el SDK un registro
+        que «ahora no se pudo leer», y no dejaría vincular nunca más. No hay nada que esperar: cuenta como que no están."""
+        found = plain_state(directory)
+        if found != (config.UNCLEAR, None):
+            return found
+        try:
+            saved = _parsed(read_pairing(config, directory or config.state_dir()) or b"")
+        except OSError:
+            return found
+        if _is_sealed(saved):
+            try:
+                unprotect(saved[FIELD])
+            except OSError:
+                return config.INVALID, None
+        return found
+
+    def saved_record(directory: Path) -> dict | None:
+        """Las claves guardadas, descifradas, para compararlas con las que se van a reemplazar: el SDK lee el archivo
+        tal cual, y cifrado nunca coincide. Si no se sabe qué hay, no se reemplaza nada."""
+        try:
+            saved = load_json(config.PAIRING_FILE, directory)
+            if saved is None:
+                read_pairing(config, directory)
+        except OSError:
+            raise config.PairedMeanwhile() from None
+        return saved
 
     def save_json(name: str, data: dict, directory: Path | None = None) -> None:
         if name == config._NEXT_PAIRING_FILE:
@@ -269,14 +302,14 @@ def install(config) -> None:
 
     config.sdk_token, config.load_json, config.save_json = sdk_token, load_json, save_json
     config.pairing_is, config.end_rotation = pairing_is, end_rotation
+    config.pairing_state, config._saved_record = pairing_state, saved_record
 
 
 def has_pairing(config, directory: Path | None = None) -> bool:
-    """Si hay una vinculación guardada. Un archivo que ahora mismo no se deja leer cuenta: existe."""
-    try:
-        return config.load_json(config.PAIRING_FILE, directory) is not None
-    except OSError:
-        return True
+    """Si hay una vinculación guardada. Un archivo que ahora mismo no se deja leer cuenta: existe. Una que Muse quitó
+    y aún no se ha podido borrar, no."""
+    found, saved = config.pairing_state(directory)
+    return found in (config.VALID, config.UNCLEAR) or (found == config.INVALID and saved is not None)
 
 
 def take_in(config, directory: Path, before: bytes | None) -> str:

@@ -874,6 +874,18 @@ class WindowsService(Service):
                 log.warning("the pairing cannot be read yet; trying again")
                 await self._sleep(PAIRING_BUSY_S)
 
+    async def _sleep(self, seconds: float) -> None:
+        """El SDK espera medio minuto si no pudo leer la vinculación. Aquí suele ser un antivirus o una copia de
+        seguridad que la tiene cogida un momento: se vuelve a mirar antes."""
+        if seconds > PAIRING_BUSY_S and config.pairing_state()[0] == config.UNCLEAR:
+            seconds = PAIRING_BUSY_S
+        await super()._sleep(seconds)
+
+    async def _session(self, vm: dict, pairing: dict):
+        # Al conectar, el SDK avisa de que Muse actúa sin preguntar. En este PC pregunta la app: no se dice.
+        self._warned_owner = config.pairing_owner(pairing)
+        return await super()._session(vm, pairing)
+
     async def serve(self, session, vm: dict, stop: asyncio.Event):
         self._status("connecting")
         announcer = asyncio.ensure_future(self._announce(session))

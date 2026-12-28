@@ -73,7 +73,7 @@ de Muse. Se adaptan a Windows tres piezas:
 Las aprobaciones se enganchan donde el ejemplo oficial `command_guard`
 intercepta cada comando (`Service.run_command`).
 
-La copia del SDK es del 20 de diciembre de 2026 (el commit está en
+La copia del SDK es del 28 de diciembre de 2026 (el commit está en
 `vendor/muse-gadget-sdk/VENDORED.txt`). Lo que cambia para la app:
 
 - **Nombre del PC en Muse:** una vinculación nueva usa `gadget-xxxxxx`; las de
@@ -102,15 +102,45 @@ La copia del SDK es del 20 de diciembre de 2026 (el commit está en
   - si aun así Meta rechaza la clave, quita la vinculación y deja una nota sin
     claves (`.pairing.held`, solo el id del PC). La app no enseña esa nota:
     dice que hay que vincular, como con cualquier vinculación perdida.
-- **Lo que el motor sustituye para eso** (`_bootstrap.py`, `secret_store.py`):
+- **Una vinculación que Muse quita** (copia del 28 de diciembre): antes de borrar
+  nada, el SDK deja una marca (`rejected.json`, con una huella de la vinculación,
+  nunca las claves). Si el borrado se corta o no puede, al reiniciar el motor no
+  vuelve a conectar con ella y lo termina de borrar. La app la da por no
+  vinculada desde que está la marca (`secret_store.has_pairing`).
+- **Escrituras por trozos** (`file.write`, copia del 28 de diciembre): cada una va
+  a un archivo propio de nombre al azar (`.musegadget-…`) en la carpeta de
+  destino. Un trozo que falla se deshace y se puede mandar otra vez, y al cambiar
+  de dueño las que estaban a medias se borran.
+- **Llamadas** (copia del 28 de diciembre): conectan aunque falle el DNS si el
+  servidor dio sus direcciones, descartan el vídeo dañado y cuentan lo que tarda
+  el sonido dentro del aparato antes de abrir el micrófono y de colgar.
+- **Lo que el motor sustituye para eso** (`_bootstrap.py`, `secret_store.py`,
+  `file_writes.py`, `service_win.py`):
   - `config._sync_dir`: el SDK asegura cada guardado abriendo la carpeta con
     `os.open`, que en Windows falla siempre (`PermissionError`); sin sustituirlo
     ningún guardado terminaría bien. Aquí se vacía la carpeta con
     `FlushFileBuffers` y, si Windows no deja, se sigue sin error.
   - `config.end_rotation`: no borra el apunte mientras las claves nuevas estén
     solo en memoria (cuando Windows no pudo cifrarlas o escribirlas).
-  - Pruebas: `engine/tests/test_token_rotation_win.py`, con claves inventadas y
-    sin red. No se ha probado con una renovación real cortada.
+  - `fcntl.flock`: con `LockFileEx`, que distingue un bloqueo ocupado de un fallo
+    y permite varios lectores a la vez. El SDK necesita las dos cosas para
+    comprobar el dueño justo antes de escribir.
+  - `config._saved_record` y `config.pairing_state`: el SDK compara el archivo tal
+    cual, y aquí está cifrado. Se compara descifrado, y unas claves que esta
+    cuenta de Windows no puede abrir cuentan como que no están; si no, no dejarían
+    vincular otra vez.
+  - `config.pairing_is`: sigue contestando con lo ya leído, pero mira siempre la
+    marca de vinculación quitada.
+  - `fileops.write` y `fileops.drop`: los del SDK solo funcionan en Unix.
+    `file_writes.py` hace lo mismo con lo que ofrece Windows y contesta igual.
+  - Si la vinculación no se deja leer (un antivirus), se vuelve a mirar a los 5
+    segundos; el SDK espera 30.
+  - El aviso del SDK de que Muse actúa sin preguntar no se escribe en el registro:
+    aquí pregunta la app.
+  - Pruebas: `engine/tests/test_token_rotation_win.py` y
+    `engine/tests/test_sdk_windows.py`, con claves inventadas y sin red. No se ha
+    probado con una renovación real cortada, ni la copia del 28 de diciembre con
+    una vinculación y una llamada reales.
 
 ## Uso del motor
 

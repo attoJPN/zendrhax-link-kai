@@ -18,6 +18,7 @@ comandos (bash, procesos de Unix) se sustituye aparte, en ``executor_win.py``.
 
 from __future__ import annotations
 
+import errno
 import os
 import ssl
 import sys
@@ -37,27 +38,44 @@ def default_state_dir() -> Path:
 
 
 def _fcntl_shim() -> types.ModuleType:
-    """``fcntl.flock`` con ``msvcrt.locking``: un bloqueo exclusivo que se suelta al cerrar el archivo."""
+    """``fcntl.flock`` con ``LockFileEx``: exclusivo o compartido, y se suelta al cerrar el archivo. Sin espera
+    (``LOCK_NB``), lo que otro tiene cogido es ``BlockingIOError``, que es lo que el SDK distingue de un fallo."""
+    import ctypes
     import msvcrt
+    from ctypes import wintypes
+
+    class Overlapped(ctypes.Structure):
+        _fields_ = [("internal", ctypes.c_size_t), ("internal_high", ctypes.c_size_t),
+                    ("offset", wintypes.DWORD), ("offset_high", wintypes.DWORD), ("event", wintypes.HANDLE)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.LockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                                    ctypes.POINTER(Overlapped)]
+    kernel32.UnlockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                                      ctypes.POINTER(Overlapped)]
+    kernel32.LockFileEx.restype = kernel32.UnlockFileEx.restype = wintypes.BOOL
+    at_once, exclusive = 0x1, 0x2                   # LOCKFILE_FAIL_IMMEDIATELY, LOCKFILE_EXCLUSIVE_LOCK
+    held_elsewhere, not_locked = (33, 997), 158     # ERROR_LOCK_VIOLATION o ERROR_IO_PENDING; ERROR_NOT_LOCKED
 
     module = types.ModuleType("fcntl")
     module.LOCK_SH, module.LOCK_EX, module.LOCK_NB, module.LOCK_UN = 1, 2, 4, 8
 
     def flock(fd: int, operation: int) -> None:
-        os.lseek(fd, 0, os.SEEK_SET)
+        handle = msvcrt.get_osfhandle(fd)
         if operation & module.LOCK_UN:
-            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            if not kernel32.UnlockFileEx(handle, 0, 1, 0, ctypes.byref(Overlapped())):
+                code = ctypes.get_last_error()
+                if code != not_locked:
+                    raise ctypes.WinError(code)
             return
-        if operation & module.LOCK_NB:
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            return
-        while True:
-            try:
-                # LK_LOCK reintenta diez segundos y falla; flock espera sin límite.
-                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
-                return
-            except OSError:
-                time.sleep(0.1)
+        flags = at_once if operation & module.LOCK_SH else at_once | exclusive
+        while not kernel32.LockFileEx(handle, flags, 0, 1, 0, ctypes.byref(Overlapped())):
+            code = ctypes.get_last_error()
+            if code not in held_elsewhere:
+                raise ctypes.WinError(code)
+            if operation & module.LOCK_NB:
+                raise BlockingIOError(errno.EWOULDBLOCK, "the lock is held elsewhere")
+            time.sleep(0.05)        # así Ctrl+C sigue funcionando mientras se espera
 
     module.flock = flock
     return module

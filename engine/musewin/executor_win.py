@@ -5,8 +5,8 @@ Hereda del ``Executor`` del SDK y cambia solo lo que depende de Linux:
 - ``system.run`` usa PowerShell en lugar de bash.
 - Los procesos se leen con hilos y se matan con ``taskkill`` (el SDK usa
   ``select`` sobre tuberías y grupos de procesos de Unix).
-- Los archivos se leen y escriben en este mismo proceso con ``fileops`` del
-  SDK: aquí el motor ya corre como el usuario, no hay otra cuenta a la que bajar.
+- Los archivos se leen y escriben en este mismo proceso (ver ``file_writes``):
+  aquí el motor ya corre como el usuario, no hay otra cuenta a la que bajar.
 - ``device.health`` consulta Windows en lugar de ``/proc``.
 - Cada comando tiene a mano ``muse-session`` (ver ``sessions``): terminales que
   siguen abiertas entre un comando y el siguiente.
@@ -41,10 +41,10 @@ import threading
 import time
 from pathlib import Path
 
-from musegadget import __version__, config, fileops
+from musegadget import __version__, config, reaper
 from musewin import long_commands, screen_actions
 from musewin import clipboard, container, doc_files, isolation, pc_controls, picture_files, secret_env, step_routines, window_arrange
-from musewin import desktop_input, elevated, file_backup, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
+from musewin import desktop_input, elevated, file_backup, file_writes, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -451,6 +451,10 @@ def _log_late_image(sending) -> None:
     problem = None if sending.cancelled() else sending.exception()
     if problem is not None:
         log.warning("screen.capture: the picture did not reach Muse: %s", type(problem).__name__)
+
+
+# El SDK recuerda las escrituras a medias por su ruta, y solo sabe de rutas de Unix.
+base._upload_key = file_writes.key
 
 
 class WindowsExecutor(base.Executor):
@@ -1599,11 +1603,12 @@ class WindowsExecutor(base.Executor):
         self._turn.cut = False
         return cut
 
-    def file_op(self, op: str, params: dict) -> dict:
-        try:
-            return ok(fileops.OPERATIONS[op]({**params, "op": op}))
-        except (fileops.FileOpError, OSError, ValueError, KeyError) as exc:
-            return error(str(exc) or type(exc).__name__)
+    def file_op(self, op: str, params: dict, options: dict | None = None, gate=None, timeout: float = 60) -> dict:
+        """``gate``: lo último que mira el SDK antes de escribir, si el dueño sigue siendo el mismo. ``options`` y
+        ``timeout`` son del proceso hijo que aquí no hay."""
+        if gate is not None and not gate():
+            raise reaper.SpawnRefused("the device's owner changed")
+        return file_writes.run(op, params)
 
 
 class _Head:
