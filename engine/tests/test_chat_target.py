@@ -55,6 +55,25 @@ def _stub_musegadget() -> None:
     noise = types.ModuleType("musegadget.noise")
     noise.Header = lambda name, value: (name, value)
     tls = types.ModuleType("musegadget.tls")
+    tls.distrusted_name = lambda der: None
+    # musewin._bootstrap (Windows) は musegadget.config/tls を import し、
+    # secret_store.install が config の読み書き関数を差し替える。単独実行でも
+    # 落ちないよう、差し替え対象だけを持つ config スタブを用意する。
+    config = types.ModuleType("musegadget.config")
+    config.sdk_token = lambda directory=None: None
+    config.load_json = lambda name, directory=None: None
+    config.save_json = lambda name, data, directory=None: None
+    config.pairing_is = lambda owner: False
+    config.end_rotation = lambda directory=None: None
+    config._sync_dir = lambda directory: None
+    config.SDK_TOKEN_ENV = "MUSEGADGET_SDK_TOKEN"
+    config.SDK_TOKEN_FILE = "sdk-token"
+    config.PAIRING_FILE = "pairing.json"
+    config._NEXT_PAIRING_FILE = "pairing-next.json"
+    config.state_dir = lambda: Path(tempfile.mkdtemp(prefix="zl-target-state-"))
+    config.pairing_owner = lambda data: None
+    import re
+    config._SDK_TOKEN = re.compile(r".*")
     voice_call = types.ModuleType("musegadget.voice_call")
     video_call = types.ModuleType("musegadget.video_call")
 
@@ -70,7 +89,7 @@ def _stub_musegadget() -> None:
     for name, module in (("musegadget", package), ("musegadget.link_client", link_client),
                          ("musegadget.muse_turn", muse_turn), ("musegadget.tls", tls),
                          ("musegadget.voice_call", voice_call), ("musegadget.video_call", video_call),
-                         ("musegadget.noise", noise)):
+                         ("musegadget.noise", noise), ("musegadget.config", config)):
         sys.modules.setdefault(name, module)
 
 
