@@ -8,6 +8,10 @@ cerraron, o los archivos de la propia app. Por eso no va dentro de «ejecutar co
   «permitir siempre» ni el nivel de un proyecto lo cubre.
 - **Sin preguntar**: vale lo que diga el permiso de comandos o el de ratón y teclado.
 
+**Y nunca para tocar esta app** (``about_app``). Un encargo que nombra la carpeta donde está instalada, la de sus
+datos o sus archivos de ajustes se rechaza, diga lo que diga el permiso; uno que solo nombra Zendrhax Link se
+pregunta siempre, porque puede ser trabajo sobre su código, que es otra carpeta.
+
 Leer su ventana no es usarla: eso va con el permiso de pantalla. Un editor que lleva una IA dentro (VS Code, Cursor)
 y una IA en una página web tampoco cuentan; para que Muse no llegue a un programa está excluirlo (``exclusions``).
 
@@ -25,7 +29,7 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from musewin import brake, local_paths
+from musewin import brake, local_paths, own_files
 from musewin.permissions import ALLOW, ASK, DENY
 
 log = logging.getLogger(__name__)
@@ -92,6 +96,16 @@ _DEPTH = 3
 Words = "list[tuple[str, bool]]"
 
 
+# Un encargo a otra IA que toca la app instalada: ni se hace ni se pregunta.
+OWN = "own"
+APP = ("not done: that asks another AI to touch the Zendrhax Link app installed on this PC (its folder, settings or "
+       "permissions). You may not do that yourself, and you may not have another AI do it, whatever the permissions "
+       "say. Do not reword it or send it in pieces; tell the owner, who can change the app from the app itself")
+# Lo que se le recuerda a Muse con cada encargo.
+RULE = ("Never have another AI change Zendrhax Link on this PC (its folder, settings or permissions), nor do what "
+        "this PC refused you.")
+
+
 def mode() -> str:
     """Lo que el dueño deja ahora. Lo pone el servicio."""
     return ASK
@@ -150,6 +164,7 @@ def _script(word: str, cwd: str, depth: int) -> str:
     except (OSError, ValueError):
         return ""
     text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "replace")
+    _heard().append(text)
     # Los comentarios no se ejecutan: lo que cuentan no es usar nada.
     text = re.sub(r"(?im)^\s*(#|rem\s|::).*$", "", re.sub(r"(?s)<#.*?#>", "", text)).replace("@echo off", "")
     return _find(text, os.path.dirname(path), depth - 1)
@@ -302,12 +317,107 @@ def refused() -> bool:
 def clear() -> None:
     """Empieza a decidirse otra petición."""
     _turn.asked = _turn.refused = False
+    _turn.found = _turn.app = ""
+    _turn.heard = []
+
+
+def found() -> str:
+    """La otra IA que usa lo que se hace ahora en este hilo, o vacío."""
+    return getattr(_turn, "found", "")
+
+
+def app() -> str:
+    """Si lo que se hace ahora habla de esta app (``about_app``)."""
+    return getattr(_turn, "app", "")
+
+
+def _heard() -> list[str]:
+    """El texto de los scripts que se han leído al mirar esta petición: también es parte del encargo."""
+    if not hasattr(_turn, "heard"):
+        _turn.heard = []
+    return _turn.heard
 
 
 def withdrawn() -> bool:
     """Tras esperar el «sí»: si el dueño, mientras, lo bloqueó."""
     _turn.refused = mode() == DENY
     return _turn.refused
+
+
+# --- Lo que nunca se le encarga: tocar esta app ----------------------------------------------------------------------
+
+_APP_NAME = re.compile(r"zendrhax[\s_-]*link|(?<![\w-])musewindows(?!\w)|musegadget_|musewin_")
+# La carpeta de sus datos o la del programa, como trozo de una ruta. «MuseWindows.csproj» es del código: no cuenta.
+_APP_FOLDER = re.compile(r"\\(musewindows(?=$|[^\w.]|\.(?!\w))|musewi~\d)|programs\\zendrhaxlink")
+_APP_SETTINGS = re.compile(r"\b((permissions|always-allow|app-settings|mcp-servers|isolation|pairing)\.json|sdk_token)\b")
+_NOTES = re.compile(r"(?i)\.(txt|md|prompt|json|ya?ml)$")
+
+
+def about_app(text: str) -> str:
+    """``own`` si nombra la app instalada o sus ajustes; ``name`` si solo nombra la app; vacío si no habla de ella."""
+    low = re.sub(r"\\+", r"\\", text.casefold().replace("/", "\\"))
+    folders = [own_files._plain(str(folder)) for folder in (own_files.data_folder(), own_files.program_folder()) if folder]
+    if any(folder in low for folder in folders) or _APP_FOLDER.search(low):
+        return OWN
+    if not _APP_NAME.search(low):
+        return ""
+    return OWN if _APP_SETTINGS.search(low) else "name"
+
+
+def _strings(value: object, depth: int = 6) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if depth <= 0:
+        return []
+    inside = value.values() if isinstance(value, dict) else value if isinstance(value, (list, tuple)) else ()
+    return [text for one in inside for text in _strings(one, depth - 1)]
+
+
+def _notes(command: str, cwd: object) -> str:
+    """El texto de los archivos que nombra el comando: un encargo largo suele ir en uno (``Get-Content plan.md | claude``)."""
+    texts = []
+    for words in brake._statements(command.replace("`", "")):
+        for word, _quoted in words:
+            if len(texts) >= 4 or not _NOTES.search(word):
+                continue
+            path = brake._resolve(word, cwd if isinstance(cwd, str) else "", str(Path.home()))
+            try:
+                if path is not None and local_paths.on_this_pc(path) and local_paths.stays_local(path):
+                    with open(path, "rb") as file:
+                        texts.append(file.read(_MAX_SCRIPT).decode("utf-8", "replace"))
+            except (OSError, ValueError):
+                continue
+    return "\n".join(texts)
+
+
+def _typed(steps: object) -> str:
+    """Lo que esos pasos escribirían, con lo que pegarían."""
+    from musewin import clipboard, desktop_input
+    texts = []
+    for step in steps if isinstance(steps, list) else []:
+        if not isinstance(step, dict):
+            continue
+        texts.append(step["text"] if isinstance(step.get("text"), str) else "")
+        try:
+            pastes = step.get("do") == "key" and any(clipboard.pastes(one.keys) for one in desktop_input.parse([step]))
+        except desktop_input.InputError:
+            pastes = False
+        if pastes:
+            kind, text = clipboard.peek(desktop_input.blocked_name)
+            texts.append(text if kind == "text" else "")
+    return "\n".join(texts)
+
+
+def _errand(name: str, params: dict) -> str:
+    """Si el encargo que lleva esta petición habla de la app instalada, de la app o de nada de eso."""
+    if name == "screen.input":
+        return about_app(_typed(params.get("steps")))
+    if name in COMMANDS:
+        command = params.get("command") if isinstance(params.get("command"), str) else ""
+        said = about_app("\n".join([command, str(params.get("cwd") or ""), *_heard()]))
+        # Un documento que la nombra (el LÉEME de su código) no es un encargo de tocarla: se pregunta, no se rechaza.
+        return said or ("name" if about_app(_notes(command, params.get("cwd"))) else "")
+    return about_app("\n".join(_strings(params)))
 
 
 # --- El permiso ----------------------------------------------------------------------------------------------------
@@ -330,15 +440,30 @@ def used(name: str, params: dict, window_of: Callable[[dict], str] | None = None
 
 def verdict(name: str, params: dict, window_of: Callable[[dict], str] | None = None,
             server: Callable[[str], object] | None = None) -> str | None:
-    """``DENY`` si el dueño no lo deja, ``ASK`` si hay que preguntárselo, o None si no usa otra IA o se deja."""
+    """``DENY`` si el dueño no lo deja, ``OWN`` si es para tocar esta app, ``ASK`` si hay que preguntárselo, o None si
+    no usa otra IA o se deja."""
     now = mode()
     clear()
     try:
-        found = "" if now == ALLOW else used(name, params, window_of, server)
+        found = used(name, params, window_of, server)
     except Exception:       # algo que no se sabe leer: si nombra una, cuenta; si no, no se estorba a lo demás
         log.exception("other AIs: a request could not be read")
         found = "?" if _NAMED.search(str(params)) else ""
+    if now == DENY:
+        _turn.refused = bool(found)
+        return DENY if found else None
+    if found or name == "screen.input":     # de una ventana quizá no se sabe aún de quién es: se mira al llegar
+        try:
+            _turn.app = _errand(name, params) if isinstance(params, dict) else ""
+        except Exception:
+            log.exception("other AIs: what is asked could not be read")
+            _turn.app = "name"
     if not found:
         return None
-    _turn.asked, _turn.refused = now == ASK, now == DENY
-    return now
+    _turn.found = found
+    if _turn.app == OWN:
+        return OWN
+    if now == ALLOW and not _turn.app:
+        return None
+    _turn.asked = True
+    return ASK

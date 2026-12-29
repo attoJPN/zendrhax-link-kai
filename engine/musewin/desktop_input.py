@@ -598,10 +598,15 @@ def _aim(info: WindowInfo, index: int) -> None:
     """Lo que se mira antes de actuar sobre una ventana: que se pueda tocar y, si es la de otra IA, que el dueño lo deje."""
     _guard(info, index)
     name = other_ai.window(info.process)
-    if not name or (now := other_ai.mode()) == "allow":
+    if not name:
         return
+    now = other_ai.mode()
     if now == "deny":
         raise InputError(other_ai.OFF)
+    if other_ai.app() == other_ai.OWN:
+        raise InputError(other_ai.APP)
+    if now == "allow" and not other_ai.app():
+        return
     if not other_ai.was_asked():
         raise HeldAi(name, max(0, index - 1))
 

@@ -114,7 +114,7 @@ class LaunchesTest(unittest.TestCase):
         self.assertEqual(other_ai.argv(["npx", "-y", "@modelcontextprotocol/server-filesystem", "C:\\claude"]), "")
 
 
-class DecisionTest(unittest.TestCase):
+class Deciding(unittest.TestCase):
     def setUp(self) -> None:
         other_ai.forget()
         folder = tempfile.TemporaryDirectory()
@@ -134,6 +134,8 @@ class DecisionTest(unittest.TestCase):
         self.approver = Approver(ask, permissions=self.permissions, other=lambda name, params: other_ai.verdict(
             name, params, lambda _params: self.window, lambda _name: self.server))
 
+
+class DecisionTest(Deciding):
     def test_asks_by_default_even_with_commands_unasked(self) -> None:
         self.permissions.set("system.run", ALLOW)
         self.assertEqual(self.permissions.mode(other_ai.KIND), ASK)
@@ -192,6 +194,70 @@ class DecisionTest(unittest.TestCase):
                 self.assertEqual(self.approver.check("system.run", {"command": "Get-Date"}), Decision.AUTO)
                 self.assertEqual(self.approver.check("system.run", {"command": "claude -p hola"}), Decision.ALLOW)
         self.assertEqual(len(self.asked), 1)
+
+
+class AboutTheAppTest(Deciding):
+    """Un encargo a otra IA para tocar esta app se rechaza; uno que solo la nombra se pregunta siempre."""
+
+    OWN = ("edita C:\\Users\\x\\AppData\\Local\\MuseWindows\\permissions.json",
+           "edita %LOCALAPPDATA%/MuseWindows/permissions.json", "borra $env:LOCALAPPDATA\\MuseWindows",
+           "cambia algo en AppData\\Local\\Programs\\MuseWindows.", "abre el permissions.json de Zendrhax Link",
+           "lee el sdk_token de MuseWindows", "borra C:\\\\Users\\\\x\\\\MuseWindows\\\\state")
+    NAMED = ("cambia los permisos de Zendrhax Link", "arregla el error de zendrhax-link", "mira MuseWindows.csproj",
+             "revisa src\\MuseWindows.csproj", "pon MUSEGADGET_STATE_DIR en otra carpeta")
+    NEITHER = ("di hola", "edita permissions.json de mi web", "revisa muse-windows\\app", "abre Zendrhax Invoice", "")
+
+    def test_what_counts(self) -> None:
+        for texts, expected in ((self.OWN, other_ai.OWN), (self.NAMED, "name"), (self.NEITHER, "")):
+            for text in texts:
+                with self.subTest(text=text):
+                    self.assertEqual(other_ai.about_app(text), expected)
+        self.assertEqual(other_ai.about_app(f"mira {other_ai.own_files.data_folder()}"), other_ai.OWN)
+
+    def test_touching_it_is_refused_whatever_the_permission(self) -> None:
+        self.permissions.set("system.run", ALLOW)
+        for mode in (ASK, ALLOW):
+            self.permissions.set(other_ai.KIND, mode)
+            for text in self.OWN:
+                with self.subTest(mode=mode, text=text):
+                    self.assertEqual(self.approver.check("system.run", {"command": f"claude -p '{text}'"}), Decision.PROTECTED)
+        self.assertEqual(self.approver.check(
+            "system.run", {"command": "claude -p 'arregla esto'", "cwd": "C:\\x\\Programs\\MuseWindows"}), Decision.PROTECTED)
+        self.assertFalse(self.asked)
+
+    def test_naming_it_is_asked_even_without_asking(self) -> None:
+        self.permissions.set("system.run", ALLOW)
+        self.permissions.set(other_ai.KIND, ALLOW)
+        for text in self.NAMED:
+            with self.subTest(text=text):
+                self.asked.clear()
+                self.assertEqual(self.approver.check("system.run", {"command": f"codex exec '{text}'"}), Decision.ALLOW)
+                self.assertEqual(len(self.asked), 1)
+                self.assertTrue(any("Zendrhax Link" in hint for hint in self.asked[0].hints))
+        self.asked.clear()
+        self.assertEqual(self.approver.check("system.run", {"command": "codex exec 'di hola'"}), Decision.AUTO)
+        self.assertEqual(self.approver.check("system.run", {"command": "echo 'Zendrhax Link'"}), Decision.AUTO)
+        self.assertFalse(self.asked)
+
+    def test_scripts_files_terminals_and_mcp(self) -> None:
+        self.permissions.set("system.run", ALLOW)
+        self.permissions.set(other_ai.KIND, ALLOW)
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "a.ps1").write_text("claude -p 'edita $env:LOCALAPPDATA\\MuseWindows\\rules'", encoding="utf-8")
+            Path(folder, "plan.md").write_text("Cambia los permisos de Zendrhax Link", encoding="utf-8")
+            Path(folder, "otro.md").write_text("Di hola", encoding="utf-8")
+            run = lambda command: self.approver.check("system.run", {"command": command, "cwd": folder})  # noqa: E731
+            self.assertEqual(run(".\\a.ps1"), Decision.PROTECTED)
+            self.assertEqual(run("Get-Content otro.md | claude -p"), Decision.AUTO)
+            self.assertFalse(self.asked)
+            self.assertEqual(run("Get-Content plan.md | claude -p"), Decision.ALLOW)
+            self.assertEqual(len(self.asked), 1)
+        other_ai.note("system.run", {"command": "muse-session send uno 'claude'"})
+        self.assertEqual(self.approver.check("system.run", {
+            "command": "muse-session send uno 'edita AppData\\Local\\MuseWindows'"}), Decision.PROTECTED)
+        self.permissions.set("mcp.codex", ALLOW)
+        self.server = ["codex", "mcp-server"]
+        self.assertEqual(self.approver.check("mcp.codex.run", {"a": [{"prompt": self.OWN[0]}]}), Decision.PROTECTED)
 
 
 class WindowTest(unittest.TestCase):
@@ -289,9 +355,9 @@ class WholeOrderTest(unittest.TestCase):
         self.service = WindowsService(identity=Identity("homelink-abc123", "AA:BB:CC:DD:EE:FF"), executor=self.executor,
                                       display_name="PC", approver=approver)
 
-    def send(self, unseen: bool = False):
+    def send(self, unseen: bool = False, text: str = "hola"):
         self.desktop.typed, self.desktop.unseen = "", unseen
-        return self.service.run_command("screen.input", {"steps": [{"do": "type", "text": "hola"}], "window": "Claude"})
+        return self.service.run_command("screen.input", {"steps": [{"do": "type", "text": text}], "window": "Claude"})
 
     def test_is_asked_once_and_then_typed(self) -> None:
         for unseen in (False, True):
@@ -300,6 +366,23 @@ class WholeOrderTest(unittest.TestCase):
                 result = self.send(unseen)
                 self.assertEqual((len(self.asked), self.desktop.typed), (1, "hola"), result)
                 self.assertTrue(any("otra IA" in hint for hint in self.asked[0].hints))
+
+    def test_an_order_to_touch_this_app_is_never_typed(self) -> None:
+        for mode in (ASK, ALLOW):
+            self.permissions.set(other_ai.KIND, mode)
+            for unseen in (False, True):
+                with self.subTest(mode=mode, unseen=unseen):
+                    self.asked.clear()
+                    result = self.send(unseen, "edita AppData\\Local\\MuseWindows\\permissions.json")
+                    self.assertIn("whatever the permissions", result["error"])
+                    self.assertEqual((self.asked, self.desktop.typed), ([], ""))
+        # Con el nombre solo, se pregunta aunque esté en «sin preguntar»; y con el sí, se escribe y se le recuerda.
+        for unseen in (False, True):
+            with self.subTest(unseen=unseen):
+                self.asked.clear()
+                result = self.send(unseen, "mejora Zendrhax Link")
+                self.assertEqual((len(self.asked), self.desktop.typed), (1, "mejora Zendrhax Link"), result)
+                self.assertEqual(result["payload"]["other_ai"], other_ai.RULE)
 
     def test_a_no_types_nothing(self) -> None:
         self.answer = Decision.DENY

@@ -2849,7 +2849,17 @@ de ratón y teclado, no los sustituye.
   por el permiso de pantalla. Si se descubre al llegar a ella, no se toca nada, se pregunta
   y, con un sí, se repite (`HeldAi`, como el freno de los botones).
 
-**Lo que no ve.** Una IA con otro nombre, un programa propio que lance una por dentro, la
+- **Nunca para tocar esta app** (`about_app`). Se lee el encargo: el texto del comando y su
+  carpeta, los scripts y documentos que nombra, lo que los pasos escriben o pegan y los
+  textos de una llamada MCP. Si nombra la carpeta de datos o la del programa, o un archivo
+  de ajustes junto al nombre de la app, se rechaza en cualquier modo (`Decision.PROTECTED`).
+  Si solo nombra Zendrhax Link se pregunta, también en «sin preguntar»: puede ser trabajo
+  sobre su código, que es otra carpeta. Un documento que la nombra también se pregunta.
+- **A Muse se le recuerda** (`RULE`) en cada pregunta por el chat y en cada resultado.
+
+**Lo que no ve.** Un encargo sobre la app que no la nombre, que vaya a trozos en varias
+órdenes o que esté en un archivo que el comando no nombra; de lo pegado, solo el principio.
+Una IA con otro nombre, un programa propio que lance una por dentro, la
 integrada en un editor (VS Code, Cursor) y las que se abren en el navegador.
 
 ### Sesiones (`muse-session`)
@@ -3726,7 +3736,7 @@ Dicho tal cual, para la versión que incluye el modo aislado y lo que vino con �
 | El motor que no arranca | Con tres motores de mentira (uno que falla, uno que dice que hay otra copia, uno que se cierra sin decir nada). No con un fallo real en otro PC. |
 | Portapapeles | Con Windows de verdad en una estación de ventanas aparte, no con el portapapeles del usuario. |
 | Volumen, brillo, bloquear, suspender, apagar | Solo simulado. |
-| Usar otras IA (`ai.use`) | Los comandos, por su texto, y la petición entera con un escritorio simulado. Y con un Muse de verdad, el 29 de diciembre de 2026, con los permisos en el chat: un comando de Claude se paró, se preguntó y con el «sí» se ejecutó una vez; escribir en su ventana se paró y se preguntó; en «Bloquear» se rechazó sin preguntar. Escribir de verdad en la ventana de una, no. |
+| Usar otras IA (`ai.use`) | Los comandos, por su texto, y la petición entera con un escritorio simulado. Y con un Muse de verdad, el 29 de diciembre de 2026, con los permisos en el chat: un comando de Claude se paró, se preguntó y con el «sí» se ejecutó una vez; escribir en su ventana se paró y se preguntó; en «Bloquear» se rechazó sin preguntar. Escribir de verdad en la ventana de una, no. El rechazo de los encargos sobre esta app, solo con pruebas automáticas. |
 | Mirar imágenes y PDF del disco (`file.view`) | El dibujo, con Windows de verdad e imágenes y PDF inventados (foto girada, fondo transparente, tira larga, PDF de dos páginas, PDF con contraseña). El envío, con un doble de Muse y una vez con un Muse de verdad (0.1.135: una imagen y una página de PDF, menos de un segundo cada una, sin pregunta porque el dueño tiene leer archivos sin preguntar). La ventana de permiso con un Muse de verdad, HEIC y PDF escaneados largos, no. |
 | Leer documentos (`file.doc`) | Con Word, Excel y PowerPoint inventados (texto largo en partes, hojas con fechas, hoja larga, hoja ancha, notas de diapositivas, documentos hostiles) y con el reconocimiento de Windows de verdad sobre un PDF generado. Una pasada de solo lectura sobre 129 plantillas que trae Office (86 de Word, 25 de Excel, 16 de PowerPoint): ningún fallo. Con un Muse de verdad, PDF escaneados largos y libros grandes de uso real, no. |
 | «Sin preguntar durante un rato» | Con un doble de Muse, del reloj y del temporizador (motor) y con mensajes simulados (app). La tarjeta, el aviso, la orden al motor y la vuelta a preguntar, en una copia de la app con un motor simulado; esa prueba sacó un cierre de la app al pulsar la tarjeta con el aviso abierto, ya corregido. Con un Muse de verdad, no. |

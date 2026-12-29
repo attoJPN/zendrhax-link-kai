@@ -60,7 +60,7 @@ _ADMIN_IN_CHAT = (" This one runs as administrator: say so in your question, in 
 
 # Y cuando lo que hay que pedir es usar otra IA de este PC (``other_ai``).
 _AI_IN_CHAT = (" This one uses another AI on the PC: say which one and exactly what you tell it to do, and that what it "
-               "does then follows its own permissions, not this app's.")
+               "does then follows its own permissions, not this app's. " + other_ai.RULE)
 
 # Con el ratón y el teclado en «sin preguntar», Muse podría teclear el «sí» en un chat abierto en el navegador.
 _INPUT_WAITS = ("not run: a permission is waiting for the owner's answer in the chat, and until they answer "
@@ -491,6 +491,7 @@ class WindowsService(Service):
                 self.activity.record(name, params, Decision.PROTECTED if shut else Decision.ASKED_CHAT, result,
                                      int((time.monotonic() - started) * 1000))
             return result
+        other_ai.clear()
         objection = getattr(self.executor, "objection", None)
         problem = objection(name, params) if objection is not None else None
         if problem:      # una petición mal hecha no llega a preguntarse ni se anota como negada
@@ -568,6 +569,8 @@ class WindowsService(Service):
                     self._remind(name, params, result)
                 elif decision is Decision.ALLOW_CHAT and isinstance(result.get("payload"), dict):
                     result["payload"]["go_on"] = _GO_ON
+                if other_ai.found() and decision.allowed and isinstance(result.get("payload"), dict):
+                    result["payload"]["other_ai"] = other_ai.RULE
             else:
                 log.info("%s not run: %s", name, decision.value)
                 result = error(self._refusal(decision) + self._question_reference(decision) + self._would_press(name) + self._answer_in_chat(decision) + (
@@ -585,6 +588,8 @@ class WindowsService(Service):
     @staticmethod
     def _refusal(decision: Decision) -> str:
         """Lo que se le dice a Muse. Si es porque el dueño no deja usar otras IA, eso y no otra cosa."""
+        if decision is Decision.PROTECTED:
+            return other_ai.APP
         return other_ai.OFF if decision is Decision.OFF and other_ai.refused() else _REFUSALS[decision]
 
     def _question_reference(self, decision: Decision) -> str:

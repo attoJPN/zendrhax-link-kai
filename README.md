@@ -484,6 +484,10 @@ first.
   recognizes the best known ones by name: it does not see one under another
   name, a program that starts one inside, the AI built into an editor, or an AI
   open in the browser. It is a brake, not a guarantee.
+  A task that names this app's folder or its settings is always refused, and one
+  that names Zendrhax Link is asked even if you set it to "without asking". It
+  only reads the task: one that asks for it without naming the app gets through,
+  and what the other AI does on its own is not seen.
 - **You can hide your keys from commands** (Permissions, off by default). Some
   programs keep keys in Windows environment variables (`OPENAI_API_KEY`,
   `GITHUB_TOKEN`...). When on, the commands, terminals, administrator commands

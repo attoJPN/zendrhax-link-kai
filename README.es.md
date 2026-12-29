@@ -481,6 +481,10 @@ es cuánto puede hacer sin que lo veas antes.
   más conocidas por su nombre: no ve una con otro nombre, un programa que lance
   una por dentro, la IA integrada en un editor ni una IA abierta en el
   navegador. Frena, no es una garantía.
+  Un encargo que nombre la carpeta de esta app o sus ajustes se rechaza siempre,
+  y uno que nombre Zendrhax Link se te pregunta aunque lo tengas en "sin
+  preguntar". Solo lee el encargo: uno que lo pida sin nombrarla pasa, y lo que
+  la otra IA haga por su cuenta no lo ve.
 - **Puedes ocultar tus claves a los comandos** (Permisos, apagado de fábrica).
   Hay programas que guardan claves en variables de entorno de Windows
   (`OPENAI_API_KEY`, `GITHUB_TOKEN`...). Encendido, los comandos, las

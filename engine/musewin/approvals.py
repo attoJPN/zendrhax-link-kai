@@ -146,6 +146,8 @@ _OWN_HINT = "Nombra la carpeta de la propia app, donde están tus permisos y cla
 _AI_HINT = ("Usa otra IA. Lo que haga después lo deciden los permisos de esa IA, no los de esta app: lee bien qué se le "
             "encarga")
 _AI_WINDOW_HINT = "Es la ventana de otra IA. Lo que haga con lo que se le escriba lo deciden sus permisos, no los de esta app"
+_AI_APP_HINT = ("El encargo nombra Zendrhax Link: comprueba que no le pide cambiar esta app ni sus permisos. Por eso se "
+                "pregunta siempre")
 _ASK_HERE_HINT = "Es en un proyecto tuyo en el que pediste que esto se pregunte"
 _OUTSIDE_HINT = "Es en un proyecto que trabaja sin preguntar, pero este comando puede tocar cosas de fuera: por eso se pregunta"
 _ISOLATED_HINT = "El modo aislado está encendido y esto escribe fuera de tus proyectos: por eso se pregunta siempre"
@@ -738,6 +740,8 @@ class Approver:
         ai = self._other(name, params) if self._other is not None else None
         if ai == modes.DENY:
             return Decision.OFF
+        if ai == other_ai.OWN:
+            return Decision.PROTECTED
         # Un comando que nombra la carpeta de la app se pregunta siempre, y en el PC (``own_files``).
         guarded = own_files.names(name, params)
         # Y lo que no tiene vuelta atrás, también, si el dueño no apagó el freno (``brake``).
@@ -781,6 +785,8 @@ class Approver:
             shown["hints"] = (_CHANGED_HINT, *shown["hints"])
         if ai is not None:
             shown["hints"] = (_AI_WINDOW_HINT if name == "screen.input" else _AI_HINT, *shown["hints"])
+            if other_ai.app():
+                shown["hints"] = (_AI_APP_HINT, *shown["hints"])
         if grave is not None:
             shown["hints"] = (_GRAVE_HINTS.get(grave, _GRAVE_HINTS[brake.DELETE]), *shown["hints"])
         if guarded:
