@@ -308,29 +308,44 @@ class TalkTest(unittest.TestCase):
         self.assertIn("service.talk.stop(voice_talk.PAUSED)", ops)
 
     def _capturing(self, rate48: bool = False):
-        """El adaptador de verdad sobre el ``LiveAudio`` de verdad, sin abrir ningún dispositivo de sonido."""
-        import queue
+        """El adaptador de verdad sobre el ``LiveAudio`` de verdad, también al crearlo: si el SDK cambia por dentro algo
+        que el adaptador usa, se nota aquí. Lo único de mentira es ``sounddevice``: no se abre ningún aparato."""
         import types
         from unittest import mock
 
-        from musegadget import voice_audio
+        from musegadget import voice_audio  # noqa: F401 - antes de tocar sys.modules, que luego se deja como estaba
 
-        class Deaf(voice_audio.LiveAudio):
-            def __init__(self) -> None:
-                self._capture = queue.Queue(maxsize=8)
-                self._decimator = voice_audio.Pcm48To24() if rate48 else None
-                self._input_stream = self._output_stream = types.SimpleNamespace(active=True)
+        class Stream:
+            def __init__(self, **how) -> None:
+                self.active, self.latency = False, 0.0
 
+            def start(self) -> None:
+                self.active = True
+
+            def close(self) -> None:
+                self.active = False
+
+            abort = close
+
+        fake = types.ModuleType("sounddevice")
+        fake.PortAudioError = type("PortAudioError", (Exception,), {})
+
+        def settings(samplerate=None, **how) -> None:
+            if rate48 and samplerate != 48000:
+                raise fake.PortAudioError("rate")
+
+        fake.check_input_settings = fake.check_output_settings = settings
+        fake.RawStream = fake.RawInputStream = fake.RawOutputStream = Stream
         switches = voice_talk.Switches()
-        with mock.patch.dict(_sys.modules, {"sounddevice": types.ModuleType("sounddevice")}), \
-                mock.patch.object(voice_audio, "LiveAudio", Deaf):
-            return switches, voice_talk.live_audio(switches)
+        with mock.patch.dict(_sys.modules, {"sounddevice": fake}):
+            audio = voice_talk.live_audio(switches)
+        self.assertEqual(audio._decimator is not None, rate48)
+        return switches, audio
 
     @staticmethod
     def _queued(audio) -> list[bytes]:
-        out = []
-        while not audio._capture.empty():
-            out.append(audio._capture.get_nowait())
+        out = list(audio._capture)
+        audio._capture.clear()
         return out
 
     def test_what_was_captured_while_muted_never_comes_out_after_unmuting(self) -> None:
@@ -352,6 +367,25 @@ class TalkTest(unittest.TestCase):
         switches.mic_off = True
         audio._capture_callback(b"\x12" * 4, 2, None, None)
         self.assertEqual(self._queued(audio), [bytes(4)])
+
+    def test_muting_in_the_middle_of_a_call_does_not_end_it(self) -> None:
+        """Los trozos salen por ``frames``, como en una llamada: silenciar y abrir no la corta ni deja salir nada."""
+        switches, audio = self._capturing()
+        steps = [(True, b"\x31"), (True, b"\x32"), (False, b"\x33"), (False, b"\x34")]
+
+        async def run() -> list[bytes]:
+            out, frames = [], audio.frames()
+            waiting = asyncio.ensure_future(anext(frames))
+            await asyncio.sleep(0)                      # ``frames`` empieza tirando lo de antes de la llamada
+            for off, piece in [(False, b"\x30"), *steps]:
+                switches.mic_off = off
+                audio._capture_callback(piece * 4, 2, None, None)
+                out.append(await asyncio.wait_for(waiting, 5))
+                waiting = asyncio.ensure_future(anext(frames))
+            waiting.cancel()
+            return out
+
+        self.assertEqual(asyncio.run(run()), [b"\x30" * 4, bytes(4), bytes(4), bytes(4), b"\x34" * 4])
 
     def test_a_mute_between_two_pieces_silences_the_next_one(self) -> None:
         """Silenciar y abrir entre dos trozos: el siguiente lleva dentro lo de ese rato, y sale callado."""

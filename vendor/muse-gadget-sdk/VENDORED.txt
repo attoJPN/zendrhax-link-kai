@@ -1,4 +1,4 @@
 Origen: https://github.com/meta/muse-gadget-sdk
-Commit: f93cef729423096d1888f3f2da6ba70076e4ad55 (2026-12-28)
+Commit: 3e01d76d26c3c73225dab3d0e040718e764b6bef (2026-12-29)
 Carpetas: linux/, protocols/ y LICENSE (Apache-2.0), sin modificar.
 No editar aqui: las adaptaciones a Windows van en engine/.

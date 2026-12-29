@@ -73,7 +73,7 @@ de Muse. Se adaptan a Windows tres piezas:
 Las aprobaciones se enganchan donde el ejemplo oficial `command_guard`
 intercepta cada comando (`Service.run_command`).
 
-La copia del SDK es del 28 de diciembre de 2026 (el commit está en
+La copia del SDK es del 29 de diciembre de 2026 (el commit está en
 `vendor/muse-gadget-sdk/VENDORED.txt`). Lo que cambia para la app:
 
 - **Nombre del PC en Muse:** una vinculación nueva usa `gadget-xxxxxx`; las de
@@ -102,18 +102,22 @@ La copia del SDK es del 28 de diciembre de 2026 (el commit está en
   - si aun así Meta rechaza la clave, quita la vinculación y deja una nota sin
     claves (`.pairing.held`, solo el id del PC). La app no enseña esa nota:
     dice que hay que vincular, como con cualquier vinculación perdida.
-- **Una vinculación que Muse quita** (copia del 28 de diciembre): antes de borrar
+- **Una vinculación que Muse quita** (copia del 29 de diciembre): antes de borrar
   nada, el SDK deja una marca (`rejected.json`, con una huella de la vinculación,
   nunca las claves). Si el borrado se corta o no puede, al reiniciar el motor no
   vuelve a conectar con ella y lo termina de borrar. La app la da por no
   vinculada desde que está la marca (`secret_store.has_pairing`).
-- **Escrituras por trozos** (`file.write`, copia del 28 de diciembre): cada una va
+  El motor se lo dice en cuanto lo ve (`_tell_if_unpaired`), sin que haya que
+  reiniciarla; hasta la 0.1.150 la app se quedaba en «Sin conexión; reintentando…».
+- **Escrituras por trozos** (`file.write`, copia del 29 de diciembre): cada una va
   a un archivo propio de nombre al azar (`.musegadget-…`) en la carpeta de
   destino. Un trozo que falla se deshace y se puede mandar otra vez, y al cambiar
   de dueño las que estaban a medias se borran.
-- **Llamadas** (copia del 28 de diciembre): conectan aunque falle el DNS si el
+- **Llamadas** (copia del 29 de diciembre): conectan aunque falle el DNS si el
   servidor dio sus direcciones, descartan el vídeo dañado y cuentan lo que tarda
   el sonido dentro del aparato antes de abrir el micrófono y de colgar.
+  Con el PC muy cargado ya no se pierde un trozo de micrófono de más, y si Windows
+  pierde sonido, al colgar queda la cuenta en el registro (`PortAudio reported…`).
 - **Lo que el motor sustituye para eso** (`_bootstrap.py`, `secret_store.py`,
   `file_writes.py`, `service_win.py`):
   - `config._sync_dir`: el SDK asegura cada guardado abriendo la carpeta con
@@ -139,8 +143,11 @@ La copia del SDK es del 28 de diciembre de 2026 (el commit está en
     aquí pregunta la app.
   - Pruebas: `engine/tests/test_token_rotation_win.py` y
     `engine/tests/test_sdk_windows.py`, con claves inventadas y sin red. No se ha
-    probado con una renovación real cortada, ni la copia del 28 de diciembre con
-    una vinculación y una llamada reales.
+    probado con una renovación real cortada.
+  - Con un Muse de verdad y la copia del 29 de diciembre, en el PC del autor:
+    comandos, crear un archivo, uno por trozos (tres, y llegó entero), una
+    videollamada de 45 s, silenciar y abrir el micrófono en otra, quitar el PC
+    desde Muse y volver a vincularlo.
 
 ## Uso del motor
 
@@ -3158,7 +3165,16 @@ al otro lado: cualquier aparato cercano que complete el saludo lo recibiría.
 - Un solo aparato por vinculación: hecho el vínculo no entra otro, y lo que
   escriba un aparato distinto se ignora.
 - Un móvil que ya pasó el código conserva su clave mientras exista ese Linux y no
-  ve otro. Entonces se pregunta antes de soltar el token (`ZL-CONFIRMAR <n>`).
+  ve otro. Entonces se pregunta antes de soltar el token (`ZL-CONFIRMAR <n>`), con
+  55 s para contestar. Un sí vale para ese móvil hasta que se cierre la ventana; sin
+  respuesta, el token no sale y el móvil puede volver a intentarlo.
+- El móvil espera a que el dueño conteste: `confirm_on_this_pc` usa el modo
+  `confirm_press` del protocolo (el de los aparatos con botón) en vez del
+  `confirm_app` del SDK de Linux. Tras el saludo va `confirm_required`, la app de
+  Muse espera hasta 60 s y el sí del dueño hace de botón. Con `confirm_app` apenas
+  esperaba, y había que contestar a toda prisa o repetir.
+- El código lo pide el móvil, al encontrar el servicio cerrado; si en 4 s no lo ha
+  hecho, o si ya hubo un intento, lo pide el PC con `Pair`.
   Si el dueño quitó el Linux, el móvil guarda una clave que ya nadie tiene: hay
   que olvidar el PC en los ajustes de Bluetooth del teléfono.
 - El permiso para crear vínculos (`Pairable`) se reintenta mientras BlueZ contesta
@@ -3166,8 +3182,16 @@ al otro lado: cualquier aparato cercano que complete el saludo lo recibiría.
   esperaban y la ventana se cerraba sola.
 
 Probado con un móvil y el Realtek RTL8852CE el 16 de diciembre de 2026, aceptando
-primero en el PC; al revés, ese móvil no llegó a vincularse. La pregunta a un móvil
-ya conocido no se ha probado con uno de verdad.
+primero en el PC; al revés, ese móvil no llegó a vincularse. El 29 de diciembre, con
+Python 3.14 y el SDK de ese día, se vinculó varias veces: con el código, la app de
+Muse dio error en la primera conexión y al repetir entró sin código nuevo; con el
+móvil ya conocido, entró a la primera contestando en 2 s y dio error cuando se tardó
+más. De ahí salieron `confirm_press`, dejar que el código lo pida el móvil y el aviso
+`phone_again` («Ahora termina en el móvil»). Ese mismo día, ya con
+`confirm_press`, el dueño vinculó tardando más en contestar y el móvil esperó sin dar
+error (lo cuenta él; el registro de ese intento se perdió al reiniciarse el motor).
+**Con un móvil de verdad falta ver los otros dos: que el código lo pida el móvil y el
+aviso.** `engine/tests/test_pair_wsl.py` pasa el sí del dueño con uno de mentira.
 `engine/tests/linux_pairing_check.py` pasa el resto con un BlueZ de mentira en un
 D-Bus propio (`dbus-run-session -- python3 engine/tests/linux_pairing_check.py`,
 en un Linux); no entra en las pruebas de GitHub, que corren en Windows.
@@ -3192,6 +3216,13 @@ el usuario pulsa el botón:
 - **Nada sin permiso.** El primer botón solo prepara (pasos 1 a 4). Prestar el
   Bluetooth es otro botón con su aviso: Windows se queda sin Bluetooth unos
   minutos y en algunos PC no vuelve hasta apagar del todo.
+- **Si otro programa tiene cogido el Bluetooth**, Windows no lo suelta y
+  `usbipd attach` falla. Le pasó al dueño con Steam el 2026-12-29, y la app
+  solo decía que no se pudo prestar. Windows apunta quién fue (suceso 225 de
+  `Microsoft-Windows-Kernel-PnP`, que se lee sin administrador y no depende del
+  idioma): `Tools.blockers` lo busca y la app dice qué programa cerrar
+  (`lend_blocked`). Si es una pieza de Windows (`_NOT_TO_CLOSE`), no la nombra y
+  aconseja reiniciar. La app no cierra nada por su cuenta.
 - **Por identidad, no por nombre.** La app guarda el nombre y el identificador de
   registro de su distribución en `wsl-managed.json`, y todo lo que ejecuta dentro va
   con `wsl --distribution-id`: el nombre lo puede tener cualquiera. Siguen yendo por
@@ -3618,7 +3649,7 @@ Dicho tal cual, para la versión que incluye el modo aislado y lo que vino con �
 | Qué | Cómo se ha probado |
 |---|---|
 | Motor y app | Pruebas automáticas en cada cambio, en el PC del autor y en GitHub. Cubren la lógica, no un Muse de verdad. |
-| El cambio a Python 3.14 | Todas las pruebas del motor, y consultar el adaptador Bluetooth y los aparatos de sonido, con el Python del paquete. **Vincular, el uso con un Muse de verdad y una llamada, con este Python, todavía no.** |
+| El cambio a Python 3.14 | Todas las pruebas del motor, y consultar el adaptador Bluetooth y los aparatos de sonido, con el Python del paquete. Desde el 22 de diciembre, el uso diario con un Muse de verdad; el 29, vincular desde cero, volver a vincular y una videollamada. |
 | Ajustes de la app dañados o sin poder guardarse | Con archivos inventados, y en una copia de la app: abrió con un ajuste estropeado, avisó de un cambio sin guardar y lo guardó al reintentar. Un disco lleno de verdad, no. |
 | Uso diario | Un solo PC: Windows 11, x64, adaptador Bluetooth Realtek. |
 | Actualizar desde la versión anterior | En ese PC, en cada versión, con la app en uso. Desde versiones antiguas, no. |

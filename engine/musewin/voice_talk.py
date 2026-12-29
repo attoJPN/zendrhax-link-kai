@@ -109,7 +109,7 @@ def live_audio(switches: Switches):
             if switches.mic_off or (turn is not None and turn != switches.mic_turn):
                 if not self._mic_shut:
                     self._mic_shut = True
-                    self._clear(self._capture)      # lo de antes que aún no salió, fuera: ya no se quiere mandar
+                    self._capture.clear()           # lo de antes que aún no salió, fuera: ya no se quiere mandar
                     if self._decimator is not None:
                         self._decimator = type(self._decimator)()
                 indata = bytes(len(bytes(indata)))

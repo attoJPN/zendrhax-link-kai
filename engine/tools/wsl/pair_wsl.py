@@ -17,6 +17,11 @@ lo compara con el de su móvil; el de otro aparato, o el de alguien en medio,
 no coincide. Sin ese sí no hay vínculo, y sin vínculo el servicio no acepta
 ni un byte. Un aparato que el dueño ya aceptó así otra vez conserva su clave:
 entonces no hay código nuevo y se le pregunta antes de soltar el token.
+
+El SDK de Linux da la vinculación por confirmada en el móvil, y así la app de
+Muse apenas espera. Aquí se usa el otro modo del mismo protocolo, el de los
+aparatos con botón (``confirm_press``): el móvil espera un minuto a que
+alguien confirme en el aparato, y el botón es el sí del dueño en la app.
 """
 
 from __future__ import annotations
@@ -33,13 +38,15 @@ from pathlib import Path
 
 from musegadget import config
 from musegadget import pair as pair_module
-from musegadget.ble_setup import BluetoothUnavailable
+from musegadget import pairing as pairing_module
+from musegadget.ble_setup import DISCONNECT_AFTER_ERROR_S, BluetoothUnavailable, SetupController
 from musegadget.pair import PairOutcome, pair
 from musegadget.pairing import PairingSession
 
 # El Bluetooth corta un emparejado que lleva 30 s parado: se contesta antes, o se vuelve a intentar.
 CODE_TIMEOUT_S = 27
-CONFIRM_TIMEOUT_S = 90
+CONFIRM_TIMEOUT_S = 57      # el móvil se rinde a los 60 s
+PAIR_GRACE_S = 4            # lo que se le da al móvil para pedir él el código
 CODE = "ZL-CODIGO"          # «ZL-CODIGO <n> <código>»: el asistente de Windows se lo enseña al dueño
 ASK = "ZL-CONFIRMAR"        # «ZL-CONFIRMAR <n>»: un móvil aceptado con código en otra ocasión
 AGENT_PATH = "/org/musegadget/agent0"
@@ -95,6 +102,9 @@ class Gate:
         self._bonded = False
         self.device: str | None = None
 
+    def comparing(self) -> bool:
+        return self._busy
+
     def bonded(self, device: str) -> None:
         """El vínculo con ese aparato quedó hecho: ya no se acepta otro."""
         with self._lock:
@@ -115,14 +125,19 @@ class Gate:
             _declined()
         return bool(yes)
 
-    def may_send_token(self, device: str | None) -> bool:
-        if device is None:
-            return False
-        if device == self.device:
+    def accepted(self, device: str | None) -> bool:
+        return device is not None and device == self.device
+
+    def confirm(self, device: str | None) -> bool | None:
+        """El sí del dueño para ese aparato; el que ya dio en esta ventana vale. ``None``: no contestó."""
+        if self.accepted(device):
             return True
-        if self.device is not None:     # el dueño aceptó otro
-            return False
-        return ask_owner(ASK, "", CONFIRM_TIMEOUT_S) is True
+        if device is None or self.device is not None:       # se fue, o el dueño aceptó otro
+            return False if device else None
+        yes = ask_owner(ASK, "", CONFIRM_TIMEOUT_S)
+        if yes:
+            self.device = device        # si el móvil ya se había rendido, al volver no se pregunta otra vez
+        return yes
 
 
 gate = Gate()
@@ -134,9 +149,34 @@ class _AskedSession(PairingSession):
 
     def encrypt_status(self, status: str, generation: int = 0) -> dict | None:
         if status == "pairing_confirmed" and self._sdk_token:
-            if _server is None or not gate.may_send_token(_server.device()):
-                _declined()
+            if _server is None or not gate.accepted(_server.device()):
+                return None
         return super().encrypt_status(status, generation)
+
+
+class _AskedController(SetupController):
+    """El del SDK, con el paso del botón: avisa al móvil de que espere y pregunta al dueño."""
+
+    def send_status(self, status: str, generation: int = 0) -> None:
+        if status == "pairing_confirmed":
+            super().send_status("confirm_required", generation)
+            yes = gate.confirm(_server.device() if _server is not None else None)
+            if yes is False:
+                _declined()
+            if yes is None:
+                super().send_status("pairing_confirm_timeout", generation)
+                if self._pairing.is_current(generation):        # si no, ya hay otro intento
+                    self._pairing.reset()
+                    self._transport.disconnect(DISCONNECT_AFTER_ERROR_S)
+                return
+        super().send_status(status, generation)
+
+
+def confirm_on_this_pc() -> None:
+    """El modo ``confirm_press`` del protocolo, sin tocar los archivos del SDK, que trae el otro."""
+    pairing_module.POLICY_APP = pairing_module.POLICY_BUTTON
+    pair_module.PairingSession = _AskedSession
+    pair_module.SetupController = _AskedController
 
 
 def secure_server():
@@ -202,6 +242,7 @@ def secure_server():
             super().__init__(*args, **kwargs)
             self.broken = False
             self._tries = 0
+            self._attempts = 0
             _server = self
 
         def _fatal(self, what: str, err: Exception) -> None:
@@ -255,10 +296,20 @@ def secure_server():
             if changed.get("Paired"):
                 gate.bonded(str(path))
             if changed.get("Connected"):
-                # Se pide el código al conectar, sin esperar a que el móvil tropiece con el servicio cerrado.
+                # Lo normal es que el código lo pida el móvil, al encontrar el servicio cerrado: así Android guarda lo
+                # que iba a escribir y sigue solo. Si no lo pide, o ya falló una vez, lo pide el PC.
+                self._attempts += 1
+                attempt, wait_s = self._attempts, PAIR_GRACE_S if self._attempts == 1 else 0
+                GLib.timeout_add(int(wait_s * 1000), lambda: self._ask_code(str(path), attempt))
+            elif "Connected" in changed:
+                self._attempts += 1         # el que esperaba ya no está
+
+        def _ask_code(self, path: str, attempt: int) -> bool:
+            if attempt == self._attempts and not gate.comparing():
                 device = dbus.Interface(self._bus.get_object(ble_server.BLUEZ_SERVICE, path), ble_server.DEVICE_IFACE)
                 device.Pair(timeout=60, reply_handler=lambda: log.info("the phone is bonded"),
                             error_handler=lambda err: log.info("pairing request: %s", err.get_dbus_name()))
+            return False
 
     ble_server.Characteristic = SecureCharacteristic
     ble_server.BleServer = SecureServer
@@ -292,7 +343,7 @@ def main(windows_state: Path, force: bool) -> int:
               "En la app de Muse: Ajustes > Dispositivos > Añadir dispositivo.", flush=True)
 
     threading.Thread(target=_read_answers, daemon=True).start()
-    pair_module.PairingSession = _AskedSession
+    confirm_on_this_pc()
     secure_server()
     try:
         result = pair(on_open=on_open, force=force)

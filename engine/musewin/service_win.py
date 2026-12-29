@@ -256,6 +256,9 @@ class WindowsService(Service):
     activity: ActivityLog | None = None
     # Recibe los cambios de estado de la conexión, para mostrarlos.
     on_status: Callable[[dict], None] | None = None
+    # Se llama cuando este PC deja de estar vinculado sin que lo pida la app: Muse lo quitó, o el servidor lo rechazó.
+    on_unpaired: Callable[[], None] | None = None
+    _told_unpaired: bool = field(default=False, repr=False)
     # La conexión con Muse que está en uso, para lo que el PC le manda por su cuenta.
     live: object | None = None
     # Las preguntas de permiso que también se hacen en el chat (``chat_approval``), si la app está.
@@ -879,7 +882,18 @@ class WindowsService(Service):
         seguridad que la tiene cogida un momento: se vuelve a mirar antes."""
         if seconds > PAIRING_BUSY_S and config.pairing_state()[0] == config.UNCLEAR:
             seconds = PAIRING_BUSY_S
+        self._tell_if_unpaired()
         await super()._sleep(seconds)
+
+    def _tell_if_unpaired(self) -> None:
+        """Sin vinculación, el SDK solo vuelve a mirar cada medio minuto: antes de esa espera se le dice a la app, una
+        vez, o seguiría en «reintentando» hasta reiniciarse. Manda lo que hay en disco: la app reinicia el motor al
+        saberlo, y antes tiene que estar borrada o marcada como quitada."""
+        unpaired = not secret_store.has_pairing(config)
+        if unpaired and not self._told_unpaired and self.on_unpaired is not None:
+            log.info("this PC is no longer paired; the app is told")
+            self.on_unpaired()
+        self._told_unpaired = unpaired
 
     async def _session(self, vm: dict, pairing: dict):
         # Al conectar, el SDK avisa de que Muse actúa sin preguntar. En este PC pregunta la app: no se dice.
@@ -1617,6 +1631,7 @@ def run(app: bool = False) -> int:
             writing=writing_from.WritingFrom(identity.node_id, presence.Reader().idle_s) if link is not None else None,
             activity=history,
             on_status=send,
+            on_unpaired=(lambda: link.send(first_setup.state(identity))) if link is not None else None,
             app_update=update,
             projects=listed,
             awake=keeper,

@@ -603,7 +603,9 @@ móvil (Ajustes › Dispositivos, con "Allow community devices" activado).
 Windows no puede emitir el anuncio Bluetooth que el móvil busca, así que la
 app lo hace a través de un Linux pequeño propio. El móvil y la app enseñan el
 mismo código de seis cifras: si coincide, acéptalo primero en el PC y luego en
-el móvil. Sin tu sí, el token no sale del PC.
+el móvil. Si la app de Muse da un error esa primera vez, dale a conectar otra
+vez: entra sin pedir otro código. Sin tu sí, el token no sale
+del PC.
 
 Si ya habías vinculado antes y ahora el móvil falla o no enseña el código,
 olvida este PC (`MuseGadget…`) en los ajustes de Bluetooth del teléfono e
@@ -617,6 +619,8 @@ Sobre el Linux y tu Bluetooth:
 - Le presta tu adaptador Bluetooth a ese Linux unos minutos y lo devuelve al
   terminar, al fallar o al cancelar. Mientras tanto Windows se queda sin
   Bluetooth.
+- Cierra antes Steam y los juegos: si un programa está usando el Bluetooth,
+  Windows no deja prestarlo. La app te dice cuál es, si Windows lo apuntó.
 - Comparte el adaptador solo cuando aceptas vincular, y deja de compartirlo
   al acabar el intento, salga bien o mal. Windows pide administrador las dos
   veces. Si dices que no, o cierras la app a medias, sigue compartido en tu

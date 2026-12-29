@@ -378,6 +378,9 @@ public sealed class PairingState
 
     /// <summary>El código que el móvil debe enseñar igual. Vacío: un móvil que ya lo pasó otra vez.</summary>
     public string PhoneCode { get; init; } = "";
+
+    /// <summary>El código ya se aceptó: falta que el móvil conecte otra vez, porque la app de Muse da error la primera.</summary>
+    public bool PhoneAgain { get; init; }
     public string Adapter { get; init; } = "";
 
     public string Distro { get; init; } = "";
@@ -1499,6 +1502,7 @@ public sealed class EngineClient
                         ProblemDetail = failed ? ActivityEntry.Text(pairProblem, "detail") : "",
                         PhoneName = ActivityEntry.Text(message, "phone_name"),
                         PhoneCode = ActivityEntry.Text(message, "phone_code"),
+                        PhoneAgain = Flag(message, "phone_again"),
                         Adapter = ActivityEntry.Text(message, "adapter"),
                         Bluetooth = ActivityEntry.Text(message, "bluetooth") is { Length: > 0 } bluetooth ? bluetooth : "ok",
                         Linux = Flag(message, "linux"),

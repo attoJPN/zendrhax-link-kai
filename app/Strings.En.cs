@@ -183,8 +183,8 @@ internal static class Strings
         ["Sí, es el mismo"] = "Yes, it is the same",
         ["Tu móvil debe enseñar ahora este mismo código. Si coincide, acéptalo primero aquí y luego en el móvil: tienes unos 25 segundos. Si es otro, o tu móvil no enseña ninguno, di que no."] =
             "Your phone must be showing this same code right now. If it matches, accept it here first and then on the phone: you have about 25 seconds. If it is different, or your phone shows none, say no.",
-        ["Un móvil que ya vinculaste antes con un código quiere volver a vincularse. Si dices que sí, recibe tu token de Muse. Di que sí solo si lo estás haciendo tú ahora."] =
-            "A phone you paired before with a code wants to pair again. If you say yes, it receives your Muse token. Say yes only if you are doing it right now.",
+        ["Un móvil que ya vinculaste antes con un código quiere volver a vincularse, y espera tu respuesta aquí: tienes un minuto. Si dices que sí, recibe tu token de Muse. Di que sí solo si lo estás haciendo tú ahora."] =
+            "A phone you already paired before with a code wants to pair again, and is waiting for your answer here: you have one minute. If you say yes, it receives your Muse token. Say yes only if you are doing this yourself right now.",
         ["Esperando tu respuesta: ¿es tu móvil?"] = "Waiting for your answer: is it your phone?",
         ["No se vinculó: dijiste que no era tu móvil, o no respondiste a tiempo. Tu token no salió de este PC. Vuelve a intentarlo cuando quieras."] =
             "Not paired: you said it was not your phone, or did not answer in time. Your token did not leave this PC. Try again whenever you like.",
@@ -972,7 +972,10 @@ internal static class Strings
         ["Guarda antes el token del paso 1: la vinculación lo necesita."] = "Save the token from step 1 first: pairing needs it.",
         ["Ahora, en el móvil"] = "Now, on your phone",
         ["Abre la app de Muse › Ajustes › Dispositivos › Añadir dispositivo y elige «{0}». Si no aparece, activa «Allow community devices» en esa pantalla. Tienes unos minutos. El móvil pedirá emparejarse por Bluetooth y enseñará un código: compáralo con el que saldrá aquí."] =
-            "Open the Muse app › Settings › Devices › Add device and choose “{0}”. If it does not show up, turn on “Allow community devices” on that screen. You have a few minutes.",
+            "Open the Muse app › Settings › Devices › Add device and choose “{0}”. If it does not show up, turn on “Allow community devices” on that screen. You have a few minutes. The phone will ask to pair over Bluetooth and show a code: compare it with the one that will appear here.",
+        ["Ahora termina en el móvil"] = "Now finish on your phone",
+        ["Código aceptado. Acepta también en el móvil y sigue los pasos. Si la app de Muse da un error, vuelve a elegir «{0}» y dale a conectar: no debería pedir otro código."] =
+            "Code accepted. Accept on the phone too and follow the steps. If the Muse app shows an error, choose “{0}” again and tap connect: it should not ask for another code.",
         ["El Bluetooth de este PC sigue prestado al Linux, así que Windows no lo tiene."] =
             "This PC's Bluetooth is still lent to the Linux, so Windows does not have it.",
         ["Devolverlo a Windows"] = "Give it back to Windows The phone will ask to pair over Bluetooth and show a code: compare it with the one that will appear here.",
@@ -1036,7 +1039,12 @@ internal static class Strings
             "This PC's Bluetooth is not a USB device, so it cannot be lent. Plug in a USB Bluetooth adapter and press again.",
         ["No se pudo dar permiso para prestar el Bluetooth. Mira «Detalles técnicos»."] =
             "Permission to lend Bluetooth could not be given. See “Technical details”.",
-        ["No se pudo prestar el Bluetooth al Linux. Mira «Detalles técnicos»."] = "Bluetooth could not be lent to the Linux. See “Technical details”.",
+        ["No se pudo prestar el Bluetooth al Linux. Cierra los programas que puedan estar usándolo, como Steam o los juegos, y vuelve a intentarlo. Si sigue igual, mira «Detalles técnicos»."] =
+            "Bluetooth could not be lent to the Linux. Close any programs that may be using it, such as Steam or games, and try again. If it still fails, see “Technical details”.",
+        ["El Bluetooth lo está usando otro programa: {0}. Ciérralo del todo (mira también los iconos junto al reloj) y vuelve a intentarlo. Al terminar puedes abrirlo otra vez."] =
+            "Bluetooth is being used by another program: {0}. Close it completely (also check the icons next to the clock) and try again. You can open it again afterwards.",
+        ["Algo de este PC está usando el Bluetooth y Windows no deja prestarlo. Cierra del todo Steam, los juegos y los programas de mandos o auriculares, y vuelve a intentarlo. Si sigue igual, reinicia el PC."] =
+            "Something on this PC is using Bluetooth, and Windows will not let it be lent. Completely close Steam, games and any controller or headphone programs, and try again. If it still fails, restart the PC.",
         ["El Linux de vinculación no arranca. Reinicia el PC y vuelve a intentarlo; si sigue igual, mira «Detalles técnicos»."] = "The pairing Linux does not start. Restart the PC and try again; if it still fails, see “Technical details”.",
         ["El Linux no pudo instalar lo que necesita. Comprueba la conexión a internet y vuelve a intentarlo."] =
             "The Linux could not install what it needs. Check your internet connection and try again.",
@@ -1054,8 +1062,8 @@ internal static class Strings
             "The app is in a folder the Linux cannot read. Install it on a disk of this PC.",
         ["Algo no salió bien. Mira «Detalles técnicos» y vuelve a intentarlo."] = "Something went wrong. See “Technical details” and try again. If the phone already had this PC in its Bluetooth settings, forget it there first.",
         ["¿Prestar el Bluetooth unos minutos?"] = "Lend Bluetooth for a few minutes?",
-        ["Mientras dura la vinculación, Windows se queda sin Bluetooth: un ratón, teclado o auriculares Bluetooth dejarán de funcionar hasta que termine.\n\nTen el móvil a mano, con su Bluetooth encendido y la app de Muse abierta.\n\nEn algunos PC el Bluetooth no vuelve solo al terminar. Si pasa, se arregla apagando el equipo del todo y desenchufándolo un minuto."] =
-            "While pairing lasts, Windows has no Bluetooth: a Bluetooth mouse, keyboard or headphones will stop working until it finishes.\n\nKeep your phone at hand, with its Bluetooth on and the Muse app open.\n\nOn some PCs Bluetooth does not come back by itself afterwards. If that happens, shutting the computer down completely and unplugging it for a minute fixes it.",
+        ["Mientras dura la vinculación, Windows se queda sin Bluetooth: un ratón, teclado o auriculares Bluetooth dejarán de funcionar hasta que termine.\n\nTen el móvil a mano, con su Bluetooth encendido y la app de Muse abierta.\n\nCierra antes Steam y los juegos: si están usando el Bluetooth, Windows no deja prestarlo.\n\nEn algunos PC el Bluetooth no vuelve solo al terminar. Si pasa, se arregla apagando el equipo del todo y desenchufándolo un minuto."] =
+            "While pairing lasts, Windows has no Bluetooth: a Bluetooth mouse, keyboard or headphones will stop working until it finishes.\n\nKeep your phone at hand, with its Bluetooth on and the Muse app open.\n\nClose Steam and any games first: if they are using Bluetooth, Windows will not let it be lent.\n\nOn some PCs Bluetooth does not come back by itself afterwards. If that happens, shutting the computer down completely and unplugging it for a minute fixes it.",
         ["Vincular"] = "Pair",
         ["Ahora no"] = "Not now",
         ["¿Quitar el Linux de vinculación?"] = "Remove the pairing Linux?",

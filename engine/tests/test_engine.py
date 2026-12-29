@@ -6351,6 +6351,8 @@ class FakePairTools:
         self.registry = True              # ¿deja Windows leer qué Linux hay?
         self.wsl_answers = True           # ¿responde WSL, o tarda demasiado?
         self.lent = False
+        self.lends = True                 # ¿deja Windows soltar el adaptador?
+        self.in_use_by: list[list[str]] = []    # lo que Windows apunta de quién lo tenía, en cada mirada
         self.back = "OK"                  # cómo vuelve el adaptador a Windows
         self.decline = False
         self.secrets: list[tuple[str, dict]] = []       # lo que se pasó por el entorno, y a qué programa
@@ -6401,6 +6403,10 @@ class FakePairTools:
     def radios(self) -> list[dict]:
         return [] if self.radio is None or self.lent else [dict(self.radio)]
 
+    def blockers(self, instance: str, last_s: float) -> list[str]:
+        assert instance == self.INSTANCE and last_s >= 5
+        return self.in_use_by.pop(0) if self.in_use_by else []
+
     def status(self, instance: str) -> str:
         return "Unknown" if self.lent else self.back
 
@@ -6450,6 +6456,8 @@ class FakePairTools:
             if argv[1] == "attach":
                 if not self.awake:      # como usbipd 5: solo presta a un Linux en marcha
                     return 1, "usbipd: error: The selected WSL distribution is not running."
+                if not self.lends:
+                    return 1, "usbipd: error: Failed to attach device with busid '1-14'."
                 self.lent = True
                 return 0, ""
             if argv[1] == "detach":
@@ -6570,6 +6578,37 @@ class PairAssistantTest(unittest.TestCase):
         self.assertEqual(self.called("attach"), [])         # sin el sí del dueño no se presta nada
         self.assertEqual(self.called("ADMIN"), [])
 
+    def test_it_says_which_program_is_using_the_bluetooth(self) -> None:
+        """Le pasó al dueño con Steam: «no se pudo prestar» no le decía a nadie qué hacer."""
+        for seen, code, detail in (
+                ([["steam.exe"]], "lend_blocked", "Steam"),
+                ([[], ["steam.exe"]], "lend_blocked", "Steam"),             # Windows tardó en apuntarlo
+                ([["steam.exe", "DS4Windows.exe"]], "lend_blocked", "Steam, DS4Windows"),
+                ([["svchost.exe", "steam.exe"]], "lend_blocked", "Steam"),
+                ([["explorer.exe", "System"]], "lend_blocked", ""),         # de Windows: no se le pide que lo cierre
+                ([], "lend_failed", "usbipd: error: Failed to attach device with busid '1-14'.")):
+            with self.subTest(seen=seen):
+                self.tools.lends, self.tools.in_use_by = False, [list(one) for one in seen]
+                state = self.go(lend=True)
+                self.assertEqual((state["problem"]["code"], state["problem"]["step"]), (code, "pair"))
+                self.assertTrue(state["problem"]["detail"].endswith(detail) if code == "lend_failed"
+                                else state["problem"]["detail"] == detail, state["problem"])
+                self.assertEqual(state["bluetooth"], "ok")
+                self.assertFalse(self.tools.paired)
+        self.tools.lends = True         # cerrado el programa, el siguiente intento sale sin más
+        self.assertIsNone(self.go(lend=True)["problem"])
+        self.assertTrue(self.tools.paired)
+
+    def test_what_windows_wrote_about_the_program_in_the_way(self) -> None:
+        tools, device = pair_assistant.Tools(), FakePairTools.INSTANCE
+        steam = {"device": device.lower(), "program": r"\Device\HarddiskVolume4\Program Files (x86)\Steam\steam.exe"}
+        other = {"device": "USB\\VID_0000&PID_0000\\1", "program": r"\Device\HarddiskVolume4\otro.exe"}
+        for said, names in ((json.dumps([steam, steam, other]), ["steam.exe"]), (json.dumps([other]), []),
+                            (json.dumps([{"device": device, "program": None}, "x", None]), [""]),
+                            ("", []), ("no es json", []), ("{}", []), ("null", [])):
+            with self.subTest(said=said), mock.patch.object(tools, "_powershell", return_value=said):
+                self.assertEqual(tools.blockers(device, 5), names)
+
     def test_without_the_token_it_does_not_start(self) -> None:
         self.token = False
         state = self.go(lend=True)
@@ -6627,13 +6666,21 @@ class PairAssistantTest(unittest.TestCase):
         self.assertEqual(state["phone_code"], "")
         self.assertTrue(state["paired"])
         self.assertTrue(any(seen.get("stage") == "confirm_phone" for seen in self.seen))
+        # Aceptado el código, la app pide conectar otra vez; ni antes ni después.
+        again = [seen["stage"] for seen in self.seen if seen["phone_again"]]
+        self.assertEqual(set(again), {"phone"})
+        asked = next(i for i, seen in enumerate(self.seen) if seen["stage"] == "confirm_phone")
+        self.assertFalse(any(seen["phone_again"] for seen in self.seen[:asked + 1]))
+        self.assertFalse(state["phone_again"])
+        self.seen.clear()
         self.tools.owner_says, self.tools.paired = False, False
         state = self.go(lend=True, force=True)
         self.assertEqual(self.tools.replies, ["si 1", "no 1"])
         with mock.patch.object(pair_assistant, "CODE_TIMEOUT_S", 0):
             self.assertEqual(self.assistant._ask_owner("ZL-CODIGO 3 000042"), "tarde 3")     # el móvil puede repetir
+        self.assertFalse(any(seen["phone_again"] for seen in self.seen))        # sin un sí, no
         with mock.patch.object(pair_assistant, "CONFIRM_TIMEOUT_S", 0):
-            self.assertEqual(self.assistant._ask_owner("ZL-CONFIRMAR 4"), "no 4")
+            self.assertEqual(self.assistant._ask_owner("ZL-CONFIRMAR 4"), "tarde 4")
         self.assertIsNone(self.assistant._ask_owner("ZL-CODIGO 5 12"))
         self.assertEqual(state["problem"]["code"], "phone_declined")
         self.assistant.confirm_phone(True)          # fuera de la pregunta no hace nada
@@ -7282,7 +7329,8 @@ class PairAssistantTest(unittest.TestCase):
         codes |= set(pair_assistant.VM_PROBLEMS.values())
         self.assertGreater(len(codes), 20)
         for code in sorted(codes):
-            self.assertIn(f'"{code}" => Loc.T(', shown, code)
+            text = "PairingTexts.Blocked(detail)" if code == "lend_blocked" else "Loc.T("
+            self.assertIn(f'"{code}" => {text}', shown, code)
 
     # --- Windows tiene que poder arrancar la máquina virtual de WSL 2
 

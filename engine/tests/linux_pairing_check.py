@@ -24,7 +24,7 @@ def device_side() -> None:
     """El lado de la app: el servidor del SDK con los cambios de ``pair_wsl``."""
     import pair_wsl
     from musegadget import ble_server
-    pair_wsl.CODE_TIMEOUT_S = 3
+    pair_wsl.CODE_TIMEOUT_S, pair_wsl.PAIR_GRACE_S = 3, 1
     threading.Thread(target=pair_wsl._read_answers, daemon=True).start()
     pair_wsl.secure_server()
     server = ble_server.BleServer("Muse", lambda data: print("WRITE", data.decode(), flush=True), lambda: None)
@@ -165,7 +165,12 @@ def main() -> int:
             check(f"{method} se rechaza", result.get("error") == "org.bluez.Error.Rejected")
 
         signal(A, Connected=True)
-        check("al conectar se pide el código", until(lambda: A in seen["paired"]))
+        time.sleep(0.4)
+        check("al conectar se deja que el código lo pida el móvil", A not in seen["paired"])
+        check("si no lo pide, lo pide el PC", until(lambda: seen["paired"] == [A]))
+        signal(A, Connected=False)
+        signal(A, Connected=True)
+        check("la segunda vez lo pide el PC al momento", until(lambda: seen["paired"] == [A, A], 0.7))
 
         late = later(lambda **how: agent.RequestConfirmation(A, dbus.UInt32(42), **how))
         check("el código sale con seis cifras", until(lambda: "ZL-CODIGO 1 000042" in lines))

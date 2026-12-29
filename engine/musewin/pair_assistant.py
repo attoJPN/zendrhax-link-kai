@@ -180,10 +180,23 @@ _OPEN = re.compile(r"como (MuseGadget[\w-]*)")
 _RESULT = re.compile(r"Resultado: (\w+)")
 # pair_wsl.py espera al dueño: el código que enseñan los dos aparatos, o un móvil que ya lo pasó otra vez.
 _ASK = re.compile(r"^ZL-(?:CONFIRMAR (\d+)|CODIGO (\d+) (\d{6}))$")
-CONFIRM_TIMEOUT_S = 85
+CONFIRM_TIMEOUT_S = 55          # el móvil espera 60 s
 CODE_TIMEOUT_S = 25             # el Bluetooth corta un emparejado parado 30 s
 _CONTROL = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f]")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+# Qué programa no dejó que Windows soltara un dispositivo: lo apunta el propio Windows, con campos que no cambian con
+# el idioma. Se lee sin administrador.
+_BLOCKERS_LOOK = (
+    "$since = (Get-Date).AddSeconds(-%d); ConvertTo-Json -Compress -InputObject @(Get-WinEvent -FilterHashtable "
+    "@{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-PnP'; Id = 225; StartTime = $since } "
+    "-ErrorAction SilentlyContinue | ForEach-Object { $told = @{}; "
+    "foreach ($one in ([xml]$_.ToXml()).Event.EventData.Data) { $told[$one.Name] = $one.'#text' }; "
+    "@{ device = $told.DeviceInstance; program = $told.ProcessName } })")
+# Piezas de Windows: decirle al dueño que las cierre no sirve de nada (o le deja sin escritorio).
+_NOT_TO_CLOSE = {"", "system", "svchost", "services", "wudfhost", "explorer", "dwm", "winlogon", "wininit", "csrss",
+                 "lsass", "taskhostw", "runtimebroker", "sihost", "fontdrvhost", "usbipd"}
 
 
 class Problem(Exception):
@@ -418,6 +431,16 @@ class Tools:
         quoted = instance.replace("'", "''")
         return self._powershell(f"\"$((Get-PnpDevice -InstanceId '{quoted}' -ErrorAction SilentlyContinue).Status)\"").strip()
 
+    def blockers(self, instance: str, last_s: float) -> list[str]:
+        """Los programas (``steam.exe``) que en los últimos ``last_s`` segundos impidieron soltar ese dispositivo."""
+        try:
+            found = json.loads(self._powershell(_BLOCKERS_LOOK % (int(last_s) + 1)).strip() or "[]")
+        except ValueError:
+            return []
+        names = [str(one.get("program") or "").strip().rsplit("\\", 1)[-1] for one in found if isinstance(one, dict)
+                 and str(one.get("device") or "").strip().upper() == instance.upper()] if isinstance(found, list) else []
+        return list(dict.fromkeys(names))
+
     def virtual_machine(self, full: bool = False) -> dict:
         """Lo que WSL 2 necesita para arrancar: ``feature`` (el componente de Windows: ``enabled``,
         ``disabled``, ``absent`` o ``unknown``), ``hypervisor`` y ``firmware`` (o ``None`` si no se supo).
@@ -477,6 +500,7 @@ class Assistant:
         self._ready = False
         self._restart = False
         self._phone_name = ""
+        self._code_accepted = False
         self._bluetooth = "ok"
         self._just_paired = False
         self._vm: dict | None = None        # lo último que se vio de la virtualización de Windows
@@ -511,7 +535,8 @@ class Assistant:
             "known": self._facts is not None,
             "steps": [{"id": step, "state": self._state(step)} for step in STEPS],
             "busy": self._busy, "stage": self._stage, "ready": self._ready, "problem": self._problem,
-            "phone_name": self._phone_name, "adapter": adapter.get("name") or "", "phone_code": self._code,
+            "phone_name": self._phone_name, "phone_again": self._stage == "phone" and self._code_accepted,
+            "adapter": adapter.get("name") or "", "phone_code": self._code,
             "restart": self._restart, "bluetooth": self._bluetooth, "linux": bool(facts.get("linux")),
             "wsl_current": bool(facts.get("wsl", {}).get("current")), "vm": facts.get("vm", {}).get("cause", ""),
             "paired": bool(facts.get("paired")), "just_paired": self._just_paired,
@@ -689,7 +714,7 @@ class Assistant:
             return None
         number, code = asked.group(1) or asked.group(2), asked.group(3) or ""
         with self._lock:
-            self._confirm, self._code = None, code
+            self._confirm, self._code, self._code_accepted = None, code, False
             self._confirmed.clear()
             self._stage = "confirm_phone"
         self._emit()
@@ -699,13 +724,15 @@ class Assistant:
         with self._lock:
             answer = False if self._stop.is_set() else self._confirm
             self._stage, self._confirm, self._code = "phone", None, ""
+            # La app de Muse puede dar por fallida la conexión en la que se compara el código: hay que conectar otra vez.
+            self._code_accepted = bool(answer and code)
             self._confirmed.clear()
         log.info("pairing assistant: the owner %s the phone (%s)",
                  "accepted" if answer else "did not accept" if answer is False else "did not answer about",
                  "code compared" if code else "known from before")
         self._emit()
-        # Sin respuesta al código no se da por perdido: el móvil puede volver a intentarlo.
-        return f"{'si' if answer else 'no' if answer is False or not code else 'tarde'} {number}"
+        # Sin respuesta no se da por perdido: el móvil puede volver a intentarlo.
+        return f"{'si' if answer else 'no' if answer is False else 'tarde'} {number}"
 
     def confirm_phone(self, yes: bool, code: str = "") -> None:
         """La respuesta del dueño, desde la app. ``code``: el que tenía delante; para otro no vale."""
@@ -1052,10 +1079,11 @@ class Assistant:
             adapter = current
             if not self._owned():       # usbipd solo entiende nombres: que siga siendo el de la app
                 raise Problem("linux_identity")
+            asked = time.monotonic()
             code, out = self.tools.run([usbipd, "attach", "--wsl", self.distro, "--busid", adapter["busid"]], 180)
             self._say(out)
             if code != 0:
-                raise Problem("lend_failed", self._tail())
+                raise self._not_lent(adapter["instance"], time.monotonic() - asked)
             self._check_stop()
 
             self._stage = "preparing"
@@ -1079,7 +1107,7 @@ class Assistant:
                 if result:
                     outcome = result.group(1)
 
-            self._stage = "phone"
+            self._stage, self._code_accepted = "phone", False
             self._emit()
             code = self.tools.stream(self._in_linux("sh", pair, state, *(["--force"] if force else [])), 900,
                                      on_line, self._stop, self._token_for_linux(), self._ask_owner)
@@ -1119,6 +1147,21 @@ class Assistant:
             raise Problem("no_encryption")
         if secret_store.PENDING in keys:
             raise Problem("keys_pending")
+
+    def _not_lent(self, instance: str, took_s: float) -> Problem:
+        """Por qué no se prestó: si otro programa tenía cogido el Bluetooth (Steam, con los mandos), cuál es."""
+        tail = self._tail()
+        blockers = self.tools.blockers(instance, took_s + 5)
+        if not blockers:        # Windows puede tardar un momento en apuntarlo
+            self.tools.sleep(1)
+            blockers = self.tools.blockers(instance, took_s + 10)
+        if not blockers:
+            return Problem("lend_failed", tail)
+        self._say("Windows: " + ", ".join(blockers))
+        log.info("pairing assistant: Windows did not let go of the Bluetooth adapter; in use by %s", ", ".join(blockers))
+        names = [name[:-4] if name.lower().endswith(".exe") else name for name in blockers]
+        names = [name[:1].upper() + name[1:] for name in names if name.lower() not in _NOT_TO_CLOSE]
+        return Problem("lend_blocked", ", ".join(dict.fromkeys(names)))
 
     def _keys_again(self, before: bytes | None, paired: bool) -> str:
         """Otro programa tenía cogido el archivo de las claves: se mira otra vez, y al saberlo se cuenta."""

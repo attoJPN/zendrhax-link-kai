@@ -243,18 +243,17 @@ in other words or say "no".
   shut-down controls on a real PC (simulated tests only).
 - The voice call beyond the author's PC: one real call was made from the
   app's button (about two and a half minutes, with headphones) and two from a
-  test script. The mutes and the tray's hang-up were tested only with a
-  simulated call.
+  test script. Muting and unmuting the microphone was tested in another real
+  call from the app: Muse did not hear what was said while muted. The tray's
+  hang-up was tested only with a simulated call.
 - "Act only" mode from the app: the silent call was made once for real, three
   minutes, from a test script (six requests; Muse acted on all of them and
   took a new request while working), and once from the installed app with
   its shortcut (one request). The app's button, bar, limits, and the
   microphone sign on the mascot and the pill were tested only with a
   simulated call, in a copy of the app.
-- The live mascot ("See Muse talk") in a real call from the app. One real
-  video call was made from a test script with the same SDK code and the Opus
-  library; inside the app it was tested only by replaying that saved video
-  through a simulated call. Windows editions without the H.264 decoder (the
+- The live mascot ("See Muse talk") beyond one real 45-second video call from
+  the app, on the author's PC, and another from a test script. Windows editions without the H.264 decoder (the
   N editions without the Media Feature Pack) are untested: there the call
   should stay with the animation.
 - Step routines with a real Muse beyond one trial on the author's PC: Muse
@@ -573,18 +572,18 @@ cosas, contesta con otras palabras o di «no».
   suspender y apagar en un PC de verdad (solo pruebas simuladas).
 - La llamada de voz fuera del PC del autor: se hizo una llamada real desde el
   botón de la app (unos dos minutos y medio, con auriculares) y dos desde un
-  guion de prueba. Los silencios y colgar desde la bandeja se probaron solo
-  con una llamada simulada.
+  guion de prueba. Silenciar y abrir el micrófono se probó en otra llamada
+  real desde la app: Muse no oyó lo dicho en silencio. Colgar desde la
+  bandeja se probó solo con una llamada simulada.
 - El modo «Solo actuar» desde la app: la llamada callada se hizo una vez de
   verdad, tres minutos, desde un guion de prueba (seis encargos; Muse hizo
   todos y aceptó uno nuevo mientras trabajaba), y una vez desde la app
   instalada con su atajo (un encargo). El botón, la barra, los plazos y la
   señal del micrófono en la mascota y en la pastilla se probaron solo con una
   llamada simulada, en una copia de la app.
-- La mascota en directo («Ver a Muse hablar») en una llamada real desde la
-  app. Se hizo una videollamada real desde un guion de prueba con el mismo
-  código del SDK y la biblioteca Opus; dentro de la app solo se probó
-  reproduciendo ese vídeo guardado con una llamada simulada. Las ediciones
+- La mascota en directo («Ver a Muse hablar») más allá de una videollamada
+  real de 45 segundos desde la app, en el PC del autor, y otra desde un guion
+  de prueba. Las ediciones
   de Windows sin decodificador H.264 (las N sin el Media Feature Pack) están
   sin probar: ahí la llamada debería quedarse con la animación.
 - Las rutinas de pasos con un Muse de verdad, más allá de una prueba en el PC

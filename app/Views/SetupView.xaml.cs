@@ -84,7 +84,7 @@ public sealed partial class SetupView : UserControl
             : _unshared
                 ? Loc.T("El Bluetooth de este PC ya no está compartido.")
                 : pairing.Problem is "unshare_failed" or "unshare_declined"
-                    ? ProblemText(pairing.Problem)
+                    ? ProblemText(pairing.Problem, pairing.ProblemDetail)
                     : Loc.T("El Bluetooth de este PC sigue compartido por la red local, y solo hace falta mientras se vincula. Deja de compartirlo: Windows te pedirá permiso de administrador.");
         SharedBar.Severity = unsharing ? InfoBarSeverity.Informational : _unshared ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
         UnshareButton.Visibility = ShowIf(!unsharing && !_unshared);
@@ -111,7 +111,10 @@ public sealed partial class SetupView : UserControl
         ShowSteps(pairing);
 
         var phone = pairing.Stage == "phone" && pairing.PhoneName.Length > 0;
-        PhoneBar.Message = phone
+        PhoneBar.Title = pairing.PhoneAgain ? Loc.T("Ahora termina en el móvil") : Loc.T("Ahora, en el móvil");
+        PhoneBar.Message = phone && pairing.PhoneAgain
+            ? Loc.T("Código aceptado. Acepta también en el móvil y sigue los pasos. Si la app de Muse da un error, vuelve a elegir «{0}» y dale a conectar: no debería pedir otro código.", pairing.PhoneName)
+            : phone
             ? Loc.T("Abre la app de Muse › Ajustes › Dispositivos › Añadir dispositivo y elige «{0}». Si no aparece, activa «Allow community devices» en esa pantalla. Tienes unos minutos. El móvil pedirá emparejarse por Bluetooth y enseñará un código: compáralo con el que saldrá aquí.", pairing.PhoneName)
             : "";
         Open(PhoneBar, phone);
@@ -123,11 +126,11 @@ public sealed partial class SetupView : UserControl
         PhoneIsMineButton.Content = _phoneCode.Length > 0 ? Loc.T("Sí, es el mismo") : Loc.T("Sí, lo estoy vinculando yo");
         ConfirmPhoneBar.Message = _phoneCode.Length > 0
             ? Loc.T("Tu móvil debe enseñar ahora este mismo código. Si coincide, acéptalo primero aquí y luego en el móvil: tienes unos 25 segundos. Si es otro, o tu móvil no enseña ninguno, di que no.")
-            : Loc.T("Un móvil que ya vinculaste antes con un código quiere volver a vincularse. Si dices que sí, recibe tu token de Muse. Di que sí solo si lo estás haciendo tú ahora.");
+            : Loc.T("Un móvil que ya vinculaste antes con un código quiere volver a vincularse, y espera tu respuesta aquí: tienes un minuto. Si dices que sí, recibe tu token de Muse. Di que sí solo si lo estás haciendo tú ahora.");
         Open(ConfirmPhoneBar, confirm);
 
         var problem = _pairProblem.Length > 0 ? _pairProblem : pairing.Problem is "unshare_failed" or "unshare_declined" or "cleanup_failed" ? ""     // lo dicen sus barras
-            : (_asked || pairing.Problem == "linux_identity") ? ProblemText(pairing.Problem) : "";
+            : (_asked || pairing.Problem == "linux_identity") ? ProblemText(pairing.Problem, pairing.ProblemDetail) : "";
         PairProblem.Message = problem;
         PairProblem.Severity = pairing.Problem is "declined" or "cancelled" or "restart_needed" || _pairProblem.Length > 0
             ? InfoBarSeverity.Informational
@@ -252,7 +255,7 @@ public sealed partial class SetupView : UserControl
         },
     };
 
-    private static string ProblemText(string problem) => problem switch
+    private static string ProblemText(string problem, string detail = "") => problem switch
     {
         "" => "",
         "no_token" => Loc.T("Guarda antes el token del paso 1: la vinculación lo necesita."),
@@ -283,7 +286,8 @@ public sealed partial class SetupView : UserControl
         "no_bluetooth" => Loc.T("Este PC no tiene Bluetooth, o está desactivado. Actívalo o conecta un adaptador Bluetooth USB y pulsa otra vez."),
         "not_usb" => Loc.T("El Bluetooth de este PC no va por USB, así que no se puede prestar. Conecta un adaptador Bluetooth USB y pulsa otra vez."),
         "share_failed" => Loc.T("No se pudo dar permiso para prestar el Bluetooth. Mira «Detalles técnicos»."),
-        "lend_failed" => Loc.T("No se pudo prestar el Bluetooth al Linux. Mira «Detalles técnicos»."),
+        "lend_failed" => Loc.T("No se pudo prestar el Bluetooth al Linux. Cierra los programas que puedan estar usándolo, como Steam o los juegos, y vuelve a intentarlo. Si sigue igual, mira «Detalles técnicos»."),
+        "lend_blocked" => PairingTexts.Blocked(detail),
         "linux_asleep" => Loc.T("El Linux de vinculación no arranca. Reinicia el PC y vuelve a intentarlo; si sigue igual, mira «Detalles técnicos»."),
         "packages_failed" => Loc.T("El Linux no pudo instalar lo que necesita. Comprueba la conexión a internet y vuelve a intentarlo."),
         "no_btusb" => Loc.T("El Linux integrado de este Windows no trae el controlador de Bluetooth. Actualiza WSL y vuelve a intentarlo."),
@@ -329,7 +333,7 @@ public sealed partial class SetupView : UserControl
             Title = Loc.T("¿Prestar el Bluetooth unos minutos?"),
             Content = new TextBlock
             {
-                Text = Loc.T("Mientras dura la vinculación, Windows se queda sin Bluetooth: un ratón, teclado o auriculares Bluetooth dejarán de funcionar hasta que termine.\n\nTen el móvil a mano, con su Bluetooth encendido y la app de Muse abierta.\n\nEn algunos PC el Bluetooth no vuelve solo al terminar. Si pasa, se arregla apagando el equipo del todo y desenchufándolo un minuto."),
+                Text = Loc.T("Mientras dura la vinculación, Windows se queda sin Bluetooth: un ratón, teclado o auriculares Bluetooth dejarán de funcionar hasta que termine.\n\nTen el móvil a mano, con su Bluetooth encendido y la app de Muse abierta.\n\nCierra antes Steam y los juegos: si están usando el Bluetooth, Windows no deja prestarlo.\n\nEn algunos PC el Bluetooth no vuelve solo al terminar. Si pasa, se arregla apagando el equipo del todo y desenchufándolo un minuto."),
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = Loc.T("Vincular"),

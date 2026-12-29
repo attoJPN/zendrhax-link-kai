@@ -120,6 +120,9 @@ Check(pairing.ReturnState(false) == "running", "devolución de Bluetooth en curs
 var paired = new PairingState { Known = true, Steps = new Dictionary<string,string> { ["pair"] = "done" } };
 Check(paired.ReturnState(false) == "done" && paired.ReturnState(true) == "todo", "nueva vinculación reinicia la devolución");
 Check(new PairingState { Known = true, Bluetooth = "unknown" }.ReturnState(false) == "failed", "adaptador sin verificar");
+Check(PairingTexts.Blocked("Steam").Contains("otro programa: Steam. Ciérralo") && PairingTexts.Blocked("Steam, DS4Windows").Contains("Steam, DS4Windows"),
+    "dice qué programa tiene cogido el Bluetooth");
+Check(PairingTexts.Blocked(" ").Contains("reinicia el PC") && !PairingTexts.Blocked("").Contains("{0}"), "sin nombre que dar, dice qué probar");
 // «Volver a vincular» con el PC ya vinculado: el asistente no se cierra solo hasta vincular otra vez.
 var pairSteps = new Dictionary<string, string> { ["wsl"] = "done", ["pair"] = "done" };
 var restPair = new PairingState { Known = true, Steps = pairSteps };

@@ -1,7 +1,9 @@
 """Lo que el motor sustituye del SDK del 28 de diciembre para que funcione en Windows: el bloqueo entre procesos, la
 marca de una vinculación que Muse quitó, las claves cifradas al reemplazarlas y las escrituras por trozos."""
 
+import asyncio
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -23,9 +25,11 @@ from musewin.executor_win import WindowsExecutor  # noqa: E402
 from musewin.service_win import WindowsService  # noqa: E402
 
 import fcntl  # noqa: E402  (el de ``_bootstrap``)
-from musegadget import config, fileops  # noqa: E402
+from musegadget import config, fileops, muse_api  # noqa: E402
 from musegadget.executor import ADMITTED  # noqa: E402
 from musegadget.identity import Identity  # noqa: E402
+from musegadget.link_client import Outcome  # noqa: E402
+from musegadget.service import Service  # noqa: E402
 from musegadget.voice_call import input_latency, output_latency  # noqa: E402
 
 PAIR = {"node_id": "gadget-0a1b2c", "access_token": "inventado-a1", "refresh_token": "inventado-r1",
@@ -107,6 +111,54 @@ class RemovedPairingTest(StateCase):
         self.assertFalse(secret_store.has_pairing(config))      # la app tiene que decir que hay que vincular
         self.assertNotIn("inventado", (self.state / config.REJECTED_FILE).read_text(encoding="utf-8"))
 
+    def _removed_by_muse(self, *, erased: bool = True) -> list[bool]:
+        """El bucle de verdad del SDK, con una sesión en la que Muse quita el PC. Lo que se le dice a la app."""
+        self.pair()
+        service = WindowsService(identity=Identity("AA:BB:CC:DD:EE:FF"), executor=mock.Mock(spec=[]), display_name="PC")
+        told: list[bool] = []
+        service.on_unpaired = lambda: told.append(secret_store.has_pairing(config))
+        naps = []
+
+        async def nap(_service, seconds: float) -> None:
+            naps.append(seconds)
+            await asyncio.sleep(0.05)       # el borrado va en otro hilo
+            if len(naps) == 6:
+                service.stop()
+
+        async def refresh(pairing: dict, force: bool = False) -> dict:
+            return pairing
+
+        async def session(vm: dict, pairing: dict):
+            return Outcome.UNPAIRED, 1.0
+        with contextlib.ExitStack() as patches:
+            if not erased:                  # otro programa tiene cogido el archivo: solo queda la marca
+                patches.enter_context(mock.patch.object(Path, "unlink", side_effect=PermissionError("en uso")))
+            patches.enter_context(mock.patch.object(Service, "_sleep", nap))
+            patches.enter_context(mock.patch.object(muse_api, "fetch_vms_with_status",
+                                                    return_value=([{"vm_id": "vm-1"}], 200)))
+            patches.enter_context(mock.patch.object(service, "_maybe_refresh", refresh))
+            patches.enter_context(mock.patch.object(service, "_session", session))
+            asyncio.run(asyncio.wait_for(service._keep_connected(), 20))
+        return told
+
+    def test_the_app_is_told_once_when_muse_removes_this_pc(self) -> None:
+        self.assertEqual(self._removed_by_muse(), [False])
+
+    def test_the_app_is_told_even_if_the_keys_cannot_be_erased_yet(self) -> None:
+        self.assertEqual(self._removed_by_muse(erased=False), [False])
+
+    def test_a_pc_that_is_still_paired_says_nothing_and_each_removal_is_told(self) -> None:
+        service = WindowsService(identity=Identity("AA:BB:CC:DD:EE:FF"), executor=mock.Mock(spec=[]), display_name="PC")
+        told = []
+        service.on_unpaired = lambda: told.append(1)
+        for times in (0, 1):
+            self.pair()
+            service._tell_if_unpaired()
+            self.assertEqual(len(told), times)      # vinculado: nada que decir
+            config.forget_owner()
+            service._tell_if_unpaired()
+            service._tell_if_unpaired()             # sigue sin vincular: no se repite
+            self.assertEqual(len(told), times + 1)
     def test_the_mark_of_an_earlier_pairing_does_not_touch_the_new_one(self) -> None:
         config.mark_rejected(self.pair())
         config.save_pairing({**PAIR, "refresh_token": "inventado-r2"})

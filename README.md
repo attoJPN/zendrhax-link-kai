@@ -606,8 +606,9 @@ Pairing happens once, over Bluetooth, with the Muse app on your phone
 (Settings › Devices, with "Allow community devices" on). Windows cannot send
 the Bluetooth announcement the phone looks for, so the app does it through a
 small Linux of its own. The phone and the app show the same six-digit code: if
-they match, accept on the PC first and then on the phone. Without your yes, the
-token does not leave the PC.
+they match, accept on the PC first and then on the phone. The Muse app may show
+an error that first time: tap connect again and it gets in without another code.
+Without your yes, the token does not leave the PC.
 
 If you paired before and now the phone fails or shows no code, forget this PC
 (`MuseGadget…`) in the phone's own Bluetooth settings and try again.
@@ -620,6 +621,8 @@ About the Linux and your Bluetooth:
 - It lends your Bluetooth adapter to that Linux for a few minutes and gives
   it back when it finishes, fails or is cancelled. Meanwhile Windows has no
   Bluetooth.
+- Close Steam and any games first: if a program is using Bluetooth, Windows
+  will not let it be lent. The app tells you which one, if Windows recorded it.
 - It shares the adapter only after you agree to pair, and stops sharing it
   when the attempt ends, whether it worked or not. Windows asks for
   administrator both times. If you decline, or close the app midway, it stays
