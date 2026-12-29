@@ -8,7 +8,7 @@
 1. バージョン決定: Kai方式（下記「バージョン番号」）。csproj の `<Version>`＋`<KaiVersion>` から
    `0.1.143-kai.1` を組み立てる。
 2. `dotnet publish`（self-contained、win-x64）を `build\stage` へ。
-3. Python 3.13 本体（venv の元）から必要分だけコピーし、`engine\requirements.txt`
+3. Python 3.14.11 本体（`tools\get_python.py` が公式パッケージを取得し、venv の元になる）から必要分だけコピーし、`engine\requirements.txt`
    （ハッシュ固定）と venv の実パッケージが完全一致するか検証して同梱。
 4. エンジン（`engine\musewin`）＋公式SDK（`vendor\muse-gadget-sdk\linux\src`）をコピー。
    Opus DLL と Microsoft コンテナ実行ファイルは `tools\get_opus.py` / `get_mxc.py` が
@@ -20,7 +20,7 @@
 8. 更新署名: `installer\signing-key.ps1` の ECDSA 鍵（DPAPI保存）で `.sig` を作り verify。
    アプリはこの署名が検証できるインストーラーだけを自動更新で入れる。
 
-前提ツール: .NET 10 SDK / Python 3.13（+ `engine\.venv` に requirements 導入済み）/
+前提ツール: .NET 10 SDK / Python（同梱用 3.14.11 は自動取得。+ `engine\.venv` に requirements 導入済み）/
 Inno Setup 6.5+ / PowerShell 7（署名時のみ）/ git（バージョン算出）。
 
 ## 改での変更点
@@ -43,7 +43,7 @@ Inno Setup 6.5+ / PowerShell 7（署名時のみ）/ git（バージョン算出
   タイトルが入っていたため空 `{}` にした。利用者の辞書はデータフォルダ側
   `chat-aliases.json` が正で、エンジンが活動を検知したチャットを自動追記する。
   build.ps1 の混入検査にも「例辞書にUUIDらしき値があれば失敗」を追加。
-- **ワンクリック**: `tools\build-installer.bat` が前提チェック（dotnet / py 3.13 / Inno Setup）、
+- **ワンクリック**: `tools\build-installer.bat` が前提チェック（dotnet / py / Inno Setup）、
   venv が無ければ作成＋依存導入、`build.ps1 -SkipSigning` 実行まで行う。
 
 ## バージョン番号

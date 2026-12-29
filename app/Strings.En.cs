@@ -381,8 +381,36 @@ internal static partial class Strings
         ["Sesión «{0}»"] = "Session \u201C{0}\u201D",
         ["Ejecutando: {0}"] = "Running: {0}",
         ["Lo último: {0}"] = "Last: {0}",
-        ["Las terminales que Muse dejó abiertas. No tienen ventana, pero aquí puedes ver lo que hay en cada una, escribir en ella o cerrarla."] =
-            "The terminals Muse left open. They have no window, but here you can see what is in each one, type in it or close it.",
+        // La página «En marcha»
+        ["En marcha"] = "Running",
+        ["En marcha ({0})"] = "Running ({0})",
+        ["Lo que Muse tiene funcionando en este PC sin que se vea una ventana. Toca una línea para ver más."] = "What Muse has working on this PC without a window you can see. Tap a line to see more.",
+        ["Comandos en segundo plano"] = "Background commands",
+        ["Comandos en segundo plano ({0})"] = "Background commands ({0})",
+        ["Un comando que pasa de 90 segundos sigue aquí solo, y el PC avisa a Muse cuando termina."] = "A command that goes past 90 seconds carries on here by itself, and the PC tells Muse when it ends.",
+        ["Ninguno ahora mismo."] = "None right now.",
+        ["Las que Muse dejó abiertas. Con «Ver» lees lo que hay en cada una y puedes escribir en ella."] = "The ones Muse left open. With \u201cView\u201d you read what is in each one and can type in it.",
+        ["Ver los que terminaron ({0})"] = "Show the ones that ended ({0})",
+        ["Ocultar los que terminaron"] = "Hide the ones that ended",
+        ["El comando"] = "The command",
+        ["En la carpeta"] = "In the folder",
+        ["Lo último que escribió"] = "The last thing it printed",
+        ["Lo último que ejecutó"] = "The last thing it ran",
+        ["Ejecutando"] = "Running now",
+        ["Parar"] = "Stop",
+        ["Parándose…"] = "Stopping…",
+        ["Lleva {0}"] = "Running for {0}",
+        ["como administrador"] = "as administrator",
+        ["Lo paraste tú a los {0}"] = "You stopped it after {0}",
+        ["Lo paró Muse a los {0}"] = "Muse stopped it after {0}",
+        ["Se cortó al llegar a su límite, a los {0}"] = "Cut off at its time limit, after {0}",
+        ["No se pudo hacer"] = "It could not be done",
+        ["Terminó bien en {0}"] = "Finished fine in {0}",
+        ["Terminó con un fallo (código {0}) en {1}"] = "Ended with a failure (code {0}) in {1}",
+        ["hace {0}"] = "{0} ago",
+        ["{0} min {1} s"] = "{0} min {1} s",
+        ["¿Parar este comando?"] = "Stop this command?",
+        ["Se corta donde esté, con todo lo que haya arrancado; lo que ya hizo no se deshace. El PC le dirá a Muse que lo paraste tú."] = "It is cut off wherever it is, with everything it started; what it already did is not undone. The PC will tell Muse that you stopped it.",
         ["Ninguna ahora mismo."] = "None right now.",
         ["Ver"] = "View",
         ["Cerrar"] = "Close",
@@ -460,7 +488,14 @@ internal static partial class Strings
         ["un comando puede hacer una foto de lo que haya en pantalla"] = "a command can take a picture of whatever is on screen",
         ["El modo aislado está encendido y esto escribe fuera de tus proyectos: por eso se pregunta siempre"] = "Isolated mode is on and this writes outside your projects: that is why it is always asked",
         ["Rutinas"] = "Routines",
-        ["Encargos que le repites a Muse. Guárdalos con un nombre y mándalos con un clic, o a una hora cada día. La app escribe el encargo en el chat, como si lo escribieras tú. Una rutina también puede llevar pasos que el PC hace seguidos: pídele a Muse que te guarde una y aquí la verás, paso a paso, antes de aceptarla."] = "Requests you repeat to Muse. Save them with a name and send them with one click, or at a set time every day. The app types the request in the chat, as if you wrote it. A routine can also carry steps the PC does back to back: ask Muse to save one for you and you will see it here, step by step, before you accept it.",
+        ["Encargos que le repites a Muse, con un clic o a una hora cada día. Toca una para ver qué hace."] = "Requests you repeat to Muse, with one click or at a time every day. Tap one to see what it does.",
+        ["La app escribe el encargo en el chat, como si lo escribieras tú. Una rutina también puede llevar pasos que el PC hace seguidos: pídele a Muse que te guarde una y la verás paso a paso antes de aceptarla."] = "The app writes the request in the chat, as if you had typed it. A routine can also carry steps the PC does in a row: ask Muse to save one for you and you will see it step by step before accepting it.",
+        ["Cambió por fuera de la app: ábrela y revísala"] = "It changed outside the app: open it and check it",
+        ["La última vez no llegó"] = "Last time it did not arrive",
+        ["La última vez, sin confirmar"] = "Last time, not confirmed",
+        ["1 paso"] = "1 step",
+        ["{0} pasos"] = "{0} steps",
+        ["puede lanzarse sola"] = "may run by itself",
         ["Nueva rutina"] = "New routine",
         ["Una rutina con hora se manda sola solo si esta app está abierta (también vale en la bandeja) y Muse está conectado a esa hora. Si no, ese día se salta. Los permisos son los de siempre: lo que Muse haga con el encargo te lo preguntará igual que si se lo escribes tú."] = "A routine with a time is only sent by itself if this app is open (the tray counts) and Muse is connected at that time. Otherwise that day is skipped. Permissions are the usual ones: whatever Muse does with the request, it asks you just as if you had typed it.",
         ["Solo cuando la mandes tú"] = "Only when you send it",
@@ -1057,6 +1092,7 @@ internal static partial class Strings
             "The file already exists and will be replaced. A copy of it as it is now is kept first (if it is under 100 MB)",
         ["Deshacer un cambio en un archivo"] = "Undo a change to a file",
         ["Ver las copias de archivos guardadas"] = "See the kept copies of files",
+        ["Ver cómo va un comando largo"] = "See how a long command is going",
         ["Muse quiere deshacer un cambio quitando un archivo que creó"] = "Muse wants to undo a change by removing a file it created",
         ["Muse quiere devolver un archivo a como estaba antes"] = "Muse wants to put a file back as it was before",
         ["Vuelve a como estaba el {0}"] = "It goes back to how it was on {0}",
@@ -1095,11 +1131,11 @@ internal static partial class Strings
         ["El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias, " +
          "cuelga la llamada o «Solo actuar» que hubiera y deja de escribirle, hasta que lo apagues. En pausa no se " +
          "puede llamar ni salen solas las rutinas. También está en el icono junto al reloj. Las terminales que " +
-         "Muse dejó abiertas siguen en marcha, salvo que en la pestaña «Terminales» elijas cerrarlas al pausar."] =
+         "Muse dejó abiertas siguen en marcha, salvo que en la página «En marcha» elijas cerrarlas al pausar."] =
             "The handbrake: while it is on, this PC refuses everything Muse asks for, cuts off whatever it was " +
             "in the middle of, hangs up any call or \u201cAct only\u201d and stops writing to it, until you turn it off. " +
             "While paused you cannot call and routines do not go out by themselves. It is also on the icon next to " +
-            "the clock. Terminals Muse left open keep running, unless you choose in the “Terminals” tab to " +
+            "the clock. Terminals Muse left open keep running, unless you choose on the \u201cRunning\u201d page to " +
             "close them when pausing.",
 
         // Diagnóstico
@@ -1679,7 +1715,16 @@ internal static partial class Strings
         ["1 hora"] = "1 hour",
         ["{0} horas"] = "{0} hours",
         ["{0} minutos"] = "{0} minutes",
-        ["Abierto hasta las {0}: {1}. Después vuelve a preguntarse solo."] = "Open until {0}: {1}. After that it goes back to asking by itself.",
+        ["Abierto hasta las {0} (queda: {1}). Sin preguntar: {2}. Después vuelve a preguntarse solo."] = "Open until {0} (time left: {1}). Not asked: {2}. After that it goes back to asking by itself.",
+        ["No está claro si Muse puede actuar ahora sin preguntarte. Para cerrarlo seguro, pulsa «Volver a preguntar ya»."] = "It is not clear whether Muse can act without asking you right now. To be sure it is closed, press \"Go back to asking now\".",
+        ["Se está acabando. Si no se cierra solo, pulsa «Volver a preguntar ya»."] = "It is ending. If it does not close by itself, press \"Go back to asking now\".",
+        ["1 minuto"] = "1 minute",
+        ["{0} h {1} min"] = "{0} h {1} min",
+        ["Los ajustes de la app estaban dañados"] = "The app settings were damaged",
+        ["Lo que no se pudo leer ha vuelto a lo de fábrica, y los avisos con el texto de Muse quedan apagados si no se sabe cómo los tenías. Revísalos en Configuración. Tus permisos no cambian."] = "What could not be read went back to the defaults, and notifications with what Muse writes stay off if it is not known how you had them. Check them in Settings. Your permissions do not change.",
+        ["Este cambio no se ha guardado"] = "This change was not saved",
+        ["Vale hasta que cierres la app; después volvería lo de antes. Puede que el disco esté lleno o que otro programa tenga cogido el archivo."] = "It holds until you close the app; after that the previous setting would come back. The disk may be full, or another program may be holding the file.",
+        ["Volver a intentarlo"] = "Try again",
         ["Con Muse en pausa no se puede abrir."] = "It cannot be opened while Muse is paused.",
         ["Cuánto rato"] = "How long",
         ["Después vuelve a preguntarse solo. Pausar a Muse o cerrar la app lo acaba antes."] = "After that it goes back to asking by itself. Pausing Muse or closing the app ends it sooner.",

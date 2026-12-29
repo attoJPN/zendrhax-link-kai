@@ -1,0 +1,11 @@
+# Propone, una vez al mes, las versiones nuevas de las acciones de GitHub que usan las pruebas (van fijadas por su
+# commit). Solo abre un pull request: no cambia nada por su cuenta.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      acciones:
+        patterns: ["*"]

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="MuseWindows.Controls.FoldRow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Una fila de un listado: una línea con lo justo y sus botones; al tocarla se despliega lo demás. -->
+    <Grid>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="Tones">
+                <VisualState x:Name="Quiet" />
+                <VisualState x:Name="Good">
+                    <VisualState.Setters>
+                        <Setter Target="MarkIcon.Foreground" Value="{ThemeResource LinkAccent}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Warn">
+                    <VisualState.Setters>
+                        <Setter Target="MarkIcon.Foreground" Value="{ThemeResource SystemFillColorCautionBrush}" />
+                        <Setter Target="LineText.Foreground" Value="{ThemeResource SystemFillColorCautionBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Bad">
+                    <VisualState.Setters>
+                        <Setter Target="MarkIcon.Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+                        <Setter Target="LineText.Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <Expander x:Name="Fold"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Stretch"
+                  Collapsed="OnClosed"
+                  Expanding="OnOpening"
+                  CornerRadius="10">
+            <Expander.Header>
+                <Grid Padding="0,8" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Width="18" VerticalAlignment="Center">
+                        <FontIcon x:Name="MarkIcon"
+                                  FontSize="16"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <ProgressRing x:Name="Ring"
+                                      Width="16"
+                                      Height="16"
+                                      MinWidth="16"
+                                      MinHeight="16"
+                                      IsActive="False" />
+                    </Grid>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="TitleText" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                        <TextBlock x:Name="LineText"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   TextTrimming="CharacterEllipsis"
+                                   TextWrapping="NoWrap" />
+                    </StackPanel>
+                    <StackPanel x:Name="ActionRow"
+                                Grid.Column="2"
+                                VerticalAlignment="Center"
+                                Orientation="Horizontal"
+                                Spacing="6" />
+                </Grid>
+            </Expander.Header>
+            <StackPanel x:Name="BodyPanel" Spacing="6" />
+        </Expander>
+    </Grid>
+</UserControl>

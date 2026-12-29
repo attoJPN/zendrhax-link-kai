@@ -171,9 +171,9 @@
                         <FontIcon Glyph="&#xE8B7;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem x:Name="SessionsItem" Content="Terminales" Tag="sessions">
+                <NavigationViewItem x:Name="RunningItem" Content="En marcha" Tag="running">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE756;" />
+                        <FontIcon Glyph="&#xE9F5;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem x:Name="WatchItem" Content="Vigilancia" Tag="watch">
@@ -269,6 +269,7 @@
                 <views:ActivityView x:Name="ActivityPage" Visibility="Collapsed" />
                 <views:PermissionsView x:Name="PermissionsPage" Visibility="Collapsed" />
                 <views:ProjectsView x:Name="ProjectsPage" Visibility="Collapsed" />
+                <views:RunningView x:Name="RunningPage" Visibility="Collapsed" />
                 <views:WatchView x:Name="WatchPage" Visibility="Collapsed" />
                 <views:RoutinesView x:Name="RoutinesPage" Visibility="Collapsed" />
                 <views:DiagnosisView x:Name="DiagnosisPage" Visibility="Collapsed" />

@@ -439,7 +439,16 @@ a chat), without getting lost.
   people unless the owner said you may.
 """,
     "sessions": """\
-`system.run` starts a new PowerShell each time. For work in several steps, long jobs, or a
+A `system.run` that takes over 90 seconds goes on by itself: you get `still_running` with a `job`
+id, and this PC messages you in the chat when it ends. So run a long build, test or install as it is,
+once; when you get that answer, tell the owner in a few words and end your turn. Never run it again
+because the answer was slow: it would be done twice, and the same command is refused while it runs.
+`system.job` with that `id` says how it goes (state, last lines) or, once it ended, all it returned;
+with `stop` true it stops it. It can last an hour, and it ends if the app closes or the owner pauses
+this PC.
+One long command alone does not need a session, and a session is not for waiting: do not chain `-Wait`.
+If what runs in a session is long, leave `muse-watch session <name> '<note>'` and end your turn.
+`system.run` starts a new PowerShell each time. For work in several steps, a server that stays on, or a
 program that asks questions, use `muse-session` inside it: a terminal that stays open and
 keeps its folder, variables and running programs. `muse-session help` shows every action:
 start, send, read, run (a background job), keys and -Tty (a real terminal for full-screen

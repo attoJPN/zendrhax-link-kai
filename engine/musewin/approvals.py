@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from musewin import screen_actions, step_routines
+from musewin import long_commands, screen_actions, step_routines
 from musewin import brake, clipboard, desktop_input, own_files, permissions as modes, press_brake, project_access, redact, secret_env, text_files, write_view
 from musewin.permissions import Permissions
 
@@ -473,6 +473,8 @@ def summary(name: str, params: dict) -> str:
         return f"{str(params.get('pattern', ''))[:200]} · {text_files.where(name, params)}"
     if name in ("file.edit", "file.restore", "file.create"):
         return str(params.get("path", ""))
+    if name == long_commands.COMMAND:
+        return f"{str(params.get('id') or '')[:20]}{' (stop)' if params.get('stop') is True else ''}"
     if name == "file.backups":
         return str(params.get("path") or "")
     if name in ("pc.notice", own_files.TAMPER):

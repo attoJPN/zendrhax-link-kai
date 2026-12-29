@@ -5,6 +5,7 @@ namespace MuseWindows;
 /// <summary>
 /// «Sin preguntar» durante un rato: lo que el dueño tiene en «preguntar» deja de preguntarse el tiempo que
 /// elija, y vuelve solo. Lo abre y lo cierra el dueño aquí; el reloj lo lleva el motor y no se guarda en disco.
+/// El motor dice cuánto queda, no a qué hora acaba: la hora se repite o salta con el cambio de horario.
 /// </summary>
 public static class FreeWhile
 {
@@ -18,8 +19,19 @@ public static class FreeWhile
     public static string Length(int minutes) =>
         minutes < 60 ? Loc.T("{0} minutos", minutes) : minutes == 60 ? Loc.T("1 hora") : Loc.T("{0} horas", minutes / 60);
 
-    /// <summary>Una hora del día, como se enseña al dueño.</summary>
-    public static string Hour(DateTime when) => when.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>Un instante como la hora que verá el dueño en el reloj de este PC.</summary>
+    public static string Hour(DateTimeOffset when, TimeZoneInfo? zone = null) =>
+        TimeZoneInfo.ConvertTime(when, zone ?? TimeZoneInfo.Local).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Lo que queda, en minutos hacia arriba: «1 minuto» es el último.</summary>
+    public static int MinutesLeft(TimeSpan left) => (int)Math.Ceiling(Math.Max(0, left.TotalMinutes));
+
+    public static string Remaining(TimeSpan left) => MinutesLeft(left) switch
+    {
+        <= 1 => Loc.T("1 minuto"),
+        < 60 and var minutes => Loc.T("{0} minutos", minutes),
+        var minutes => Loc.T("{0} h {1} min", minutes / 60, minutes % 60),
+    };
 
     public static string KindName(string kind) => kind switch
     {
@@ -32,30 +44,26 @@ public static class FreeWhile
     public static List<string> WouldOpen(IReadOnlyDictionary<string, string> modes) =>
         Kinds.Where(kind => (modes.TryGetValue(kind, out var mode) ? mode : kind == "screen.input" ? "deny" : "ask") == "ask").ToList();
 
+    /// <summary>Un rato abierto. Si no es seguro (<paramref name="Sure"/>), cuenta como abierto todo lo que podría estarlo.</summary>
+    public sealed record Open(TimeSpan Left, IReadOnlyList<string> Kinds, bool Sure);
+
     /// <summary>
-    /// Lo que dice el motor: hasta cuándo y qué. Sin hora, con una hora ya pasada o con algo que no se entiende,
-    /// no hay nada abierto: ante la duda la app enseña que se pregunta.
+    /// Lo que dice el motor: cuánto queda y qué abre; null si dice que no hay nada abierto. Lo que no se entiende
+    /// no se da por cerrado: la app diría que se pregunta sin saberlo, y quitaría el botón para acabarlo.
     /// </summary>
-    public static (DateTime? Until, IReadOnlyList<string> Kinds) Read(JsonElement message, DateTime now)
+    public static Open? Read(JsonElement message)
     {
-        if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("until", out var until) ||
-            until.ValueKind != JsonValueKind.Number || !until.TryGetDouble(out var seconds) ||
-            double.IsNaN(seconds) || seconds <= 0 || seconds > 4102444800)
+        var unsure = new Open(TimeSpan.Zero, Kinds, Sure: false);
+        if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("left", out var left) ||
+            left.ValueKind != JsonValueKind.Number || !left.TryGetDouble(out var seconds) ||
+            !(seconds >= 0 && seconds <= 4 * 3600 + 60))        // más de lo que el motor concede nunca no se cree
         {
-            return (null, []);
+            return unsure;
         }
-        var at = DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)).LocalDateTime;
-        // Más de lo que el motor concede nunca (4 horas) tampoco se cree.
-        if (at <= now || at > now.AddHours(4).AddMinutes(1)) return (null, []);
-        var kinds = new List<string>();
-        if (message.TryGetProperty("kinds", out var listed) && listed.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var kind in listed.EnumerateArray())
-            {
-                if (kind.ValueKind == JsonValueKind.String && Kinds.Contains(kind.GetString())) kinds.Add(kind.GetString()!);
-            }
-        }
-        return (at, kinds);
+        if (seconds == 0) return null;
+        if (!message.TryGetProperty("kinds", out var listed) || listed.ValueKind != JsonValueKind.Array) return unsure;
+        var kinds = Kinds.Where(kind => listed.EnumerateArray().Any(one => one.ValueKind == JsonValueKind.String && one.ValueEquals(kind))).ToList();
+        return new Open(TimeSpan.FromSeconds(seconds), kinds, Sure: true);
     }
 
     /// <summary>Los permisos como valen ahora: lo guardado y, con un rato abierto, lo que eso deja sin preguntar.</summary>
@@ -70,13 +78,13 @@ public static class FreeWhile
     }
 
     /// <summary>Lo que se le dice al dueño antes de empezar: hasta cuándo, qué se abre y qué no.</summary>
-    public static string Warning(IReadOnlyDictionary<string, string> modes, int minutes, DateTime now)
+    public static string Warning(IReadOnlyDictionary<string, string> modes, int minutes, DateTimeOffset now, TimeZoneInfo? zone = null)
     {
         var opens = WouldOpen(modes);
         var brake = !modes.TryGetValue("system.brake", out var braked) || braked == "allow";
         var lines = new List<string>
         {
-            Loc.T("Hasta las {0}, Muse hará esto sin preguntarte:", Hour(now.AddMinutes(minutes))),
+            Loc.T("Hasta las {0}, Muse hará esto sin preguntarte:", Hour(now.AddMinutes(minutes), zone)),
             string.Join("\n", opens.Select(kind => "•  " + KindName(kind))),
         };
         if (opens.Contains("system.run")) lines.Add(PermissionProfiles.RunRisk(brake));

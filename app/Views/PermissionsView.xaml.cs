@@ -22,15 +22,13 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, BrakeCard, SecretsCard, PressCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, ClipboardCard, ControlsCard, PowerCard, StepRoutinesCard, HealthCard, IsolatedCard, ContainerCard, PersonalLockCard, SystemLockCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
+        _cards = [RunCard, BrakeCard, SecretsCard, PressCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, ClipboardCard, ControlsCard, PowerCard, StepRoutinesCard, HealthCard, IsolatedCard, ContainerCard, PersonalLockCard, SystemLockCard, ChatCard, ChatAdminCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
         }
         RulesList.ItemsSource = engine.Rules;
         engine.Rules.CollectionChanged += (_, _) => ShowRulesHint();
-        SessionsList.ItemsSource = engine.Sessions;
-        engine.Sessions.CollectionChanged += (_, _) => ShowRulesHint();
         engine.PermissionsChanged += ShowModes;
         engine.StatusChanged += ShowAvailability;
         engine.PauseChanged += ShowPause;
@@ -43,10 +41,10 @@ public sealed partial class PermissionsView : UserControl
             FreeBox.Items.Add(new ComboBoxItem { Content = FreeWhile.Length(minutes), Tag = minutes });
         }
         FreeBox.SelectedIndex = 1;
-        // El final lo dice el motor, pero la app no espera a que avise para dejar de enseñarlo abierto.
+        // El final lo dice el motor; aquí solo se pone al día lo que queda.
         _freeClock = DispatcherQueue.CreateTimer();
         _freeClock.Interval = TimeSpan.FromSeconds(5);
-        _freeClock.Tick += (_, _) => { if (_freeShown != _engine.FreeNow) ShowFree(); };
+        _freeClock.Tick += (_, _) => { if (_freeShown != FreeWhile.MinutesLeft(_engine.FreeLeft)) ShowFree(); };
         _freeClock.Start();
         ShowFree();
         engine.ProfilesChanged += ShowProfile;
@@ -70,7 +68,7 @@ public sealed partial class PermissionsView : UserControl
     /// </summary>
     private string Saved(PermissionCard card) =>
         _engine.Permissions.TryGetValue(card.Command, out var mode) ? mode
-        : card.AlwaysAsks || card.Command is "screen.input" or "chat.approve" or "chat.approve.admin" or "pause.terminals" or "system.secrets" ? "deny"
+        : card.AlwaysAsks || card.Command is "screen.input" or "chat.approve" or "chat.approve.admin" or "system.secrets" ? "deny"
         : card.CanAsk ? "ask" : "allow";
 
     private void ShowModes()
@@ -116,19 +114,22 @@ public sealed partial class PermissionsView : UserControl
     }
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _freeClock;
-    private bool _freeShown;
+    private int _freeShown;
 
     /// <summary>La tarjeta del rato «sin preguntar»: abierto, hasta cuándo y cómo cerrarlo; cerrado, qué abriría.</summary>
     private void ShowFree()
     {
-        var free = _freeShown = _engine.FreeNow;
+        var free = _engine.FreeNow;
+        _freeShown = FreeWhile.MinutesLeft(_engine.FreeLeft);
         var opens = FreeWhile.WouldOpen(_engine.Permissions);
         FreeBox.Visibility = free ? Visibility.Collapsed : Visibility.Visible;
         FreeButton.Content = free ? Loc.T("Volver a preguntar ya") : Loc.T("Empezar");
         FreeButton.IsEnabled = _engine.CanChangePermissions && (free || (opens.Count > 0 && !_engine.Paused));
         FreeBox.IsEnabled = FreeButton.IsEnabled;
         FreeCard.Description = free
-            ? Loc.T("Abierto hasta las {0}: {1}. Después vuelve a preguntarse solo.", FreeWhile.Hour(_engine.FreeUntil!.Value),
+            ? !_engine.FreeSure ? Loc.T("No está claro si Muse puede actuar ahora sin preguntarte. Para cerrarlo seguro, pulsa «Volver a preguntar ya».")
+            : _engine.FreeUntil is not { } until ? Loc.T("Se está acabando. Si no se cierra solo, pulsa «Volver a preguntar ya».")
+            : Loc.T("Abierto hasta las {0} (queda: {1}). Sin preguntar: {2}. Después vuelve a preguntarse solo.", FreeWhile.Hour(until), FreeWhile.Remaining(_engine.FreeLeft),
                     _engine.FreeKinds.Count > 0 ? string.Join(", ", _engine.FreeKinds.Select(FreeWhile.KindName)) : Loc.T("nada"))
             : _engine.Paused ? Loc.T("Con Muse en pausa no se puede abrir.")
             : opens.Count == 0 ? Loc.T("No tienes nada en «preguntar»: no hay nada que abrir.")
@@ -151,7 +152,7 @@ public sealed partial class PermissionsView : UserControl
             Title = Loc.T("¿Dejar de preguntar durante {0}?", FreeWhile.Length(minutes)),
             Content = new ScrollViewer
             {
-                Content = new TextBlock { Text = FreeWhile.Warning(_engine.Permissions, minutes, DateTime.Now), TextWrapping = TextWrapping.Wrap },
+                Content = new TextBlock { Text = FreeWhile.Warning(_engine.Permissions, minutes, DateTimeOffset.UtcNow), TextWrapping = TextWrapping.Wrap },
             },
             PrimaryButtonText = Loc.T("Empezar"),
             CloseButtonText = Loc.T("Cancelar"),
@@ -505,7 +506,6 @@ public sealed partial class PermissionsView : UserControl
     private void ShowRulesHint()
     {
         NoRulesText.Visibility = _engine.Rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        NoSessionsText.Visibility = _engine.Sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ShowSectionNames();
     }
 
@@ -515,21 +515,11 @@ public sealed partial class PermissionsView : UserControl
         ActionsTab.Text = Loc.T("Qué puede hacer");
         ChatTab.Text = Loc.T("Desde el chat");
         McpTab.Text = _engine.McpServers.Count > 0 ? Loc.T("Servidores MCP ({0})", _engine.McpServers.Count) : Loc.T("Servidores MCP");
-        SessionsTab.Text = _engine.Sessions.Count > 0 ? Loc.T("Terminales ({0})", _engine.Sessions.Count) : Loc.T("Terminales");
         RulesTab.Text = _engine.Rules.Count > 0 ? Loc.T("Ya aceptado ({0})", _engine.Rules.Count) : Loc.T("Ya aceptado");
     }
 
-    // El acceso directo y la pestaña comparten la misma lista y sus controladores.
-    public void Open(bool sessions)
-    {
-        var general = sessions ? Visibility.Collapsed : Visibility.Visible;
-        Heading.Text = sessions ? Loc.T("Terminales") : Loc.T("Permisos");
-        Intro.Visibility = ProfileCard.Visibility = FreeCard.Visibility = PauseCard.Visibility = Sections.Visibility = general;
-        ProfileSavedBar.Visibility = RiskBar.Visibility = ProjectsBar.Visibility = general;
-        if (sessions || Sections.SelectedItem == SessionsTab)
-            Sections.SelectedItem = sessions ? SessionsTab : ActionsTab;
-        Scroller.ChangeView(null, 0, null, true);
-    }
+    /// <summary>Al entrar en la página, por el principio.</summary>
+    public void Open() => Scroller.ChangeView(null, 0, null, true);
 
     private void OnOpenIsolated(object sender, RoutedEventArgs args) => Sections.SelectedItem = IsolatedTab;
 
@@ -542,7 +532,6 @@ public sealed partial class PermissionsView : UserControl
         ExcludedPanel.Visibility = chosen == ExcludedTab ? Visibility.Visible : Visibility.Collapsed;
         FoldersPanel.Visibility = chosen == FoldersTab ? Visibility.Visible : Visibility.Collapsed;
         IsolatedPanel.Visibility = chosen == IsolatedTab ? Visibility.Visible : Visibility.Collapsed;
-        SessionsPanel.Visibility = chosen == SessionsTab ? Visibility.Visible : Visibility.Collapsed;
         RulesPanel.Visibility = chosen == RulesTab ? Visibility.Visible : Visibility.Collapsed;
         // En una ventana estrecha la pestaña elegida puede quedar a medias: se trae entera a la vista.
         chosen?.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = true });
@@ -557,22 +546,6 @@ public sealed partial class PermissionsView : UserControl
         args.Handled = true;
     }
 
-    private void OnViewSession(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is MuseSession session)
-        {
-            TerminalWindow.Show(_engine, session);
-        }
-    }
-
-    private void OnStopSession(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is MuseSession session)
-        {
-            _engine.StopSession(session.Name);
-        }
-    }
-
     private async void OnModeRequested(PermissionCard card, string mode)
     {
         var confirmed = mode switch
@@ -584,8 +557,6 @@ public sealed partial class PermissionsView : UserControl
             "deny" when card.Command == "system.vaults" => await ConfirmVaultsOff(),
             "allow" when card.Command == "chat.approve" => await ConfirmChat(),
             "allow" when card.Command == "chat.approve.admin" => await ConfirmChatAdministrator(),
-            "allow" when card.Command == "pause.terminals" && _engine.Paused && _engine.Sessions.Count > 0
-                => await ConfirmCloseTerminalsNow(),
             "allow" when card.Command == "system.secrets" && _engine.Sessions.Count > 0 => await ConfirmHideKeys(),
             "allow" when card.CanAsk => await ConfirmWithoutAsking(card),
             _ => true,
@@ -665,7 +636,6 @@ public sealed partial class PermissionsView : UserControl
         return await dialog.ShowThemed() == ContentDialogResult.Primary;
     }
 
-    /// <summary>Encenderlo ya en pausa cierra las terminales abiertas en ese momento: se avisa antes.</summary>
     /// <summary>Una terminal abierta nació con las claves: al ocultarlas se cierra.</summary>
     private async Task<bool> ConfirmHideKeys()
     {
@@ -676,24 +646,6 @@ public sealed partial class PermissionsView : UserControl
             Content = new TextBlock
             {
                 Text = Loc.T("Las terminales que Muse tiene abiertas nacieron con tus claves a la vista. Al encenderlo se cierran, con lo que esté en marcha dentro. No se puede deshacer."),
-                TextWrapping = TextWrapping.Wrap,
-            },
-            PrimaryButtonText = Loc.T("Cerrarlas"),
-            CloseButtonText = Loc.T("Cancelar"),
-            DefaultButton = ContentDialogButton.Close,
-        };
-        return await dialog.ShowThemed() == ContentDialogResult.Primary;
-    }
-
-    private async Task<bool> ConfirmCloseTerminalsNow()
-    {
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            Title = Loc.T("¿Cerrar ahora las terminales abiertas?"),
-            Content = new TextBlock
-            {
-                Text = Loc.T("Muse está en pausa, así que al encenderlo se cierran ya las terminales que dejó abiertas, con lo que esté en marcha dentro. No se puede deshacer."),
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = Loc.T("Cerrarlas"),

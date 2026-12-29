@@ -11,7 +11,7 @@ package keeps its licence file in its `.dist-info` folder under
 | Component | Licence | Source |
 |---|---|---|
 | Muse Gadget SDK (unmodified, `vendor\muse-gadget-sdk`), © Meta Platforms, Inc. and affiliates | Apache-2.0 | https://github.com/meta/muse-gadget-sdk |
-| Python 3.13 runtime and standard library (`python\LICENSE.txt`) | PSF-2.0 | https://www.python.org |
+| Python 3.14 runtime and standard library (`python\LICENSE.txt`) | PSF-2.0 | https://www.python.org |
 | cryptography | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography |
 | cffi | MIT-0 | https://github.com/python-cffi/cffi |
 | pycparser | BSD-3-Clause | https://github.com/eliben/pycparser |

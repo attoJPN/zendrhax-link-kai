@@ -69,6 +69,7 @@ public sealed partial class MainWindow : Window
         ActivityPage.Initialize(engine);
         PermissionsPage.Initialize(engine);
         ProjectsPage.Initialize(engine, this);
+        RunningPage.Initialize(engine);
         WatchPage.Initialize(engine);
         SettingsPage.Initialize(engine);
         DiagnosisPage.Initialize(engine);
@@ -84,14 +85,19 @@ public sealed partial class MainWindow : Window
         engine.PauseChanged += ShowPause;
         ShowStatus();
         ShowPause();
-        engine.Sessions.CollectionChanged += (_, _) => UpdateSessions();
-        UpdateSessions();
+        engine.Sessions.CollectionChanged += (_, _) => ShowRunning();
+        engine.JobsChanged += ShowRunning;
+        ShowRunning();
         ShowPending(0);
         Show("home");
     }
 
-    private void UpdateSessions() => SessionsItem.Content = _engine.Sessions.Count > 0
-        ? Loc.T("Terminales ({0})", _engine.Sessions.Count) : Loc.T("Terminales");
+    /// <summary>El menú dice cuántas cosas tiene Muse en marcha: comandos en segundo plano y terminales.</summary>
+    private void ShowRunning()
+    {
+        var count = _engine.Sessions.Count + _engine.Jobs.Count(job => job.IsRunning);
+        RunningItem.Content = count > 0 ? Loc.T("En marcha ({0})", count) : Loc.T("En marcha");
+    }
 
     private void OnShellSizeChanged(object sender, SizeChangedEventArgs args)
     {
@@ -200,7 +206,7 @@ public sealed partial class MainWindow : Window
         Nav.SelectedItem = page switch
         {
             "home" => HomeItem,
-            "sessions" => SessionsItem,
+            "running" => RunningItem,
             "setup" => SetupItem,
             "activity" => ActivityItem,
             "permissions" => PermissionsItem,
@@ -480,8 +486,9 @@ public sealed partial class MainWindow : Window
         HomePage.Visibility = ShowIf(page == "home");
         WebHost.Visibility = ShowIf(page == "chat");
         ActivityPage.Visibility = ShowIf(page == "activity");
-        PermissionsPage.Visibility = ShowIf(page is "permissions" or "sessions");
-        if (page is "permissions" or "sessions") PermissionsPage.Open(page == "sessions");
+        PermissionsPage.Visibility = ShowIf(page == "permissions");
+        if (page == "permissions") PermissionsPage.Open();
+        RunningPage.Visibility = ShowIf(page == "running");
         ProjectsPage.Visibility = ShowIf(page == "projects");
         WatchPage.Visibility = ShowIf(page == "watch");
         RoutinesPage.Visibility = ShowIf(page == "routines");

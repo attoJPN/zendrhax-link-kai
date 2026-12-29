@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using MuseWindows.Controls;
 
 namespace MuseWindows.Views;
 
@@ -14,109 +16,94 @@ public sealed partial class RoutinesView : UserControl
         Loaded += (_, _) => Show();
     }
 
+    // Las que el dueño tiene desplegadas: la lista se rehace al cambiar algo, y no se le recogen.
+    private readonly HashSet<string> _open = [];
+
     private void Show()
     {
         List.Children.Clear();
         var all = Routines.Load();
         AddButton.IsEnabled = all.Count < Routines.Most;
-        foreach (var routine in all)
-        {
-            var row = new Grid
-            {
-                ColumnSpacing = 8,
-                Padding = new Thickness(16, 12, 16, 12),
-                CornerRadius = new CornerRadius(6),
-                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
-            };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            for (var column = 0; column < 3; column++) row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            text.Children.Add(new TextBlock { Text = routine.Name, TextWrapping = TextWrapping.Wrap,
-                Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-            // La que cambió por fuera se enseña entera: el dueño tiene que poder leerla antes de darla por suya.
-            text.Children.Add(new TextBlock { Text = routine.Text, Opacity = .8, MaxLines = routine.Strange ? 0 : 2,
-                TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, IsTextSelectionEnabled = routine.Strange });
-            if (routine.Steps.Length > 0)
-            {
-                // Los pasos se ven siempre enteros: es lo que el PC hará cuando Muse la lance.
-                text.Children.Add(new TextBlock
-                {
-                    Text = Loc.T("Pasos que hace el PC cuando Muse la lanza:") + "\n" + string.Join("\n", RoutineSteps.Describe(routine.Steps)),
-                    TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Margin = new Thickness(0, 4, 0, 4),
-                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                });
-            }
-            if (routine.RunsAlone)
-            {
-                // Se dice en la tarjeta: es la única rutina que el PC puede hacer sin que nadie se lo pida en ese momento.
-                text.Children.Add(new TextBlock
-                {
-                    Text = Loc.T("Puede lanzarse sola: si Muse deja un aviso con esta rutina, el PC hace sus pasos cuando salte, sin esperar a que nadie se lo pida."),
-                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4),
-                    Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"],
-                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                });
-            }
-            text.Children.Add(new TextBlock
-            {
-                Text = routine.Timed ? Loc.T("Cada día a las {0}", routine.At) : Loc.T("Solo cuando la mandes tú"),
-                Opacity = .72, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            });
-            if (routine.State is Routine.Pending or Routine.Failed && routine.LastRun.Length > 0)
-            {
-                // Lo que no se sabe si llegó se dice: sola no se repite, para no pedirle a Muse lo mismo dos veces.
-                text.Children.Add(new TextBlock
-                {
-                    Text = routine.State == Routine.Failed
-                        ? Loc.T("La última vez ({0}) no llegó al chat de Muse. Puedes mandarla a mano.", routine.LastRun)
-                        : Loc.T("La última vez ({0}) se mandó, pero no llegó la confirmación de que Muse la recibió. Mira el chat antes de mandarla otra vez.", routine.LastRun),
-                    TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                    Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"],
-                });
-            }
-            if (routine.Strange)
-            {
-                text.Children.Add(new TextBlock
-                {
-                    Text = Loc.T("Esta rutina no se guardó desde la app, o cambió por fuera. No se manda a Muse hasta que la leas entera y digas que es tuya; si no la reconoces, quítala."),
-                    TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                    Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
-                });
-            }
-            row.Children.Add(text);
-            var id = routine.Id;
-            var run = new Button { Content = routine.Strange ? Loc.T("Es mía") : Loc.T("Mandar ahora"),
-                Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-            if (routine.Strange)
-            {
-                run.Click += (_, _) => { if (!Routines.Accept(id)) Tell(Loc.T("No se pudo guardar el cambio.")); };
-            }
-            else
-            {
-                run.Click += (_, _) => Tell(Routines.Run(id, DateTime.Now, byHand: true)
-                    ? Loc.T("Mandada. La respuesta de Muse llega al chat.")
-                    : Loc.T("No se pudo mandar: Muse no está conectado ahora."));
-            }
-            var edit = new Button { Content = Loc.T("Cambiar") };
-            edit.Click += async (_, _) => await Edit(routine);
-            var remove = new Button { Content = Loc.T("Quitar") };
-            remove.Click += (_, _) =>
-            {
-                if (!Routines.Save(Routines.Load().Where(other => other.Id != id))) Tell(Loc.T("No se pudo guardar el cambio."));
-            };
-            foreach (var (button, column) in new[] { (run, 1), (edit, 2), (remove, 3) })
-            {
-                button.VerticalAlignment = VerticalAlignment.Center;
-                Grid.SetColumn(button, column);
-                row.Children.Add(button);
-            }
-            List.Children.Add(row);
-        }
+        // Las que hay que revisar, arriba: con muchas, abajo no se verían.
+        foreach (var routine in all.OrderBy(routine => routine.Strange ? 0 : 1)) List.Children.Add(Row(routine));
         if (all.Count == 0)
         {
             List.Children.Add(new TextBlock { Text = Loc.T("Ninguna rutina todavía."), Opacity = .72 });
         }
     }
+
+    private FoldRow Row(Routine routine)
+    {
+        var id = routine.Id;
+        var row = new FoldRow();
+        var failed = routine.State is Routine.Pending or Routine.Failed && routine.LastRun.Length > 0;
+        row.Show(routine.Name, Routines.Line(routine),
+            routine.Strange || failed ? "\uE7BA" : routine.Timed ? "\uE823" : routine.Steps.Length > 0 ? "\uE8FD" : "\uE8BD",
+            routine.Strange ? FoldRow.Wrong : failed ? FoldRow.Caution : FoldRow.Plain);
+        Fill(row, routine);
+        // La que cambió por fuera sale ya desplegada: el dueño tiene que poder leerla entera antes de darla por suya.
+        row.IsOpen = routine.Strange || _open.Contains(id);
+        row.Folded += open => { if (open) _open.Add(id); else _open.Remove(id); };
+
+        var run = new Button { Content = routine.Strange ? Loc.T("Es mía") : Loc.T("Mandar ahora") };
+        if (routine.Strange)
+        {
+            run.Click += (_, _) => { if (!Routines.Accept(id)) Tell(Loc.T("No se pudo guardar el cambio.")); };
+        }
+        else
+        {
+            run.Click += (_, _) => Tell(Routines.Run(id, DateTime.Now, byHand: true)
+                ? Loc.T("Mandada. La respuesta de Muse llega al chat.")
+                : Loc.T("No se pudo mandar: Muse no está conectado ahora."));
+        }
+        var edit = new MenuFlyoutItem { Text = Loc.T("Cambiar") };
+        edit.Click += async (_, _) => await Edit(routine);
+        var remove = new MenuFlyoutItem { Text = Loc.T("Quitar") };
+        remove.Click += (_, _) =>
+        {
+            if (!Routines.Save(Routines.Load().Where(other => other.Id != id))) Tell(Loc.T("No se pudo guardar el cambio."));
+        };
+        var menu = new MenuFlyout();
+        menu.Items.Add(edit);
+        menu.Items.Add(remove);
+        var more = new Button { Content = new FontIcon { Glyph = "\uE712", FontSize = 14 }, Flyout = menu, Padding = new Thickness(9, 8, 9, 8) };
+        AutomationProperties.SetName(more, Loc.T("Más opciones"));
+        ToolTipService.SetToolTip(more, Loc.T("Más opciones"));
+        row.Actions.Add(run);
+        row.Actions.Add(more);
+        return row;
+    }
+
+    /// <summary>Lo que se lee al desplegar una rutina: el encargo, sus pasos y lo que haya que saber de ella, entero.</summary>
+    private static void Fill(FoldRow row, Routine routine)
+    {
+        if (routine.Strange)
+        {
+            Warn(row, Loc.T("Esta rutina no se guardó desde la app, o cambió por fuera. No se manda a Muse hasta que la leas entera y digas que es tuya; si no la reconoces, quítala."));
+        }
+        if (routine.State is Routine.Pending or Routine.Failed && routine.LastRun.Length > 0)
+        {
+            // Lo que no se sabe si llegó se dice: sola no se repite, para no pedirle a Muse lo mismo dos veces.
+            Warn(row, routine.State == Routine.Failed
+                ? Loc.T("La última vez ({0}) no llegó al chat de Muse. Puedes mandarla a mano.", routine.LastRun)
+                : Loc.T("La última vez ({0}) se mandó, pero no llegó la confirmación de que Muse la recibió. Mira el chat antes de mandarla otra vez.", routine.LastRun));
+        }
+        row.Say(routine.Text, Loc.T("Lo que se le escribe a Muse"));
+        if (routine.Steps.Length > 0)
+        {
+            row.Say(string.Join("\n", RoutineSteps.Describe(routine.Steps)), Loc.T("Pasos que hace el PC cuando Muse la lanza:"));
+        }
+        if (routine.RunsAlone)
+        {
+            // Es la única rutina que el PC puede hacer sin que nadie se lo pida en ese momento: también se dice en su línea.
+            Warn(row, Loc.T("Puede lanzarse sola: si Muse deja un aviso con esta rutina, el PC hace sus pasos cuando salte, sin esperar a que nadie se lo pida."));
+        }
+    }
+
+    private static void Warn(FoldRow row, string text) => row.Body.Add(new InfoBar
+    {
+        Message = text, IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning,
+    });
 
     private void Tell(string message)
     {

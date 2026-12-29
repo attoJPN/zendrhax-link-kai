@@ -9,6 +9,7 @@ state/
 __pycache__/
 *.py[cod]
 .venv/
+engine/.python/
 *.egg-info/
 .pytest_cache/
 

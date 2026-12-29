@@ -194,6 +194,15 @@ class Spool:
             self._closed = True
             self._close_file()
 
+    def peek(self, limit: int) -> tuple[str, int]:
+        """Lo último que ha llegado, sin cerrar nada, y cuántos bytes van en total."""
+        with self._lock:
+            kept = self.tail if self._spilled else self.head
+            last, total = bytes(kept[-limit:]), self.total
+        if total > limit and b"\n" in last[:-1]:        # empieza a mitad de una línea
+            last = last[last.index(b"\n") + 1:]
+        return last.decode("utf-8", errors="replace"), total
+
     def shown(self) -> tuple[str, bool]:
         """El texto que cabe en el mensaje y si se dejó algo fuera. Llamar después de ``close``."""
         if self.total <= MAX_SHOWN_BYTES:

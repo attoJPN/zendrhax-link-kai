@@ -1,5 +1,5 @@
 # Versiones exactas y su huella: pip rechaza cualquier archivo que no sea este mismo.
-# Son las de Python 3.13 en Windows de 64 bits. Al subir una, hay que cambiar también su
+# Son las de Python 3.14 en Windows de 64 bits (el de `.python-version`). Al subir una, hay que cambiar también su
 # huella (PyPI la da en https://pypi.org/pypi/NOMBRE/VERSION/json).
 --require-hashes
 --only-binary :all:
@@ -9,30 +9,30 @@ cryptography==51.0.1 \
     --hash=sha256:4cff43c6fde29acf0466adca952a9be5832e08fc4486d2e2bc500578b15c4854 \
     --hash=sha256:f2fba05f966c2b3e7f04b7978ffaf79c6c857d1535b8345968bd81958ff3f89b
 websockets==17.4 \
-    --hash=sha256:203e42eb77e06f85778a908b34c5ad032f34e98a68ef33920d6685c1e65a9420 \
+    --hash=sha256:70293c25d79d1f084fdd665894481547575e429d2a75e8d72caec2f6b6b07af8 \
     --hash=sha256:c6bd2c9781915592b209160d0f017d4c7c82ad53075e6b0c24d2a89299e7f9e9
 
 # Las que necesita cryptography
 cffi==2.1.1 \
-    --hash=sha256:1aa5645c30469b09530c4ebca77ebf8f17618293c58f8549cb1a543a50236e7d
+    --hash=sha256:3222ba5d678f80a030e6afbcc33dc1ae5cb45facabb61cee2c7016b8432fde48
 pycparser==3.12 \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
 
 # API de Windows (Bluetooth LE) para Python
 winrt-runtime==3.2.1 \
-    --hash=sha256:3c1fdcaeedeb2920dc3b9039db64089a6093cad2be56a3e64acc938849245a6d
+    --hash=sha256:e36e587ab5fd681ee472cd9a5995743f75107a1a84d749c64f7e490bc86bc814
 winrt-Windows.Foundation==3.2.1 \
-    --hash=sha256:6e98617c1e46665c7a56ce3f5d28e252798416d1ebfee3201267a644a4e3c479
+    --hash=sha256:a22a7ebcec0d262e60119cff728f32962a02df60471ded8b2735a655eccc0ef5
 winrt-Windows.Foundation.Collections==3.2.1 \
-    --hash=sha256:5e12a6e75036ee90484c33e204b85fb6785fcc9e7c8066ad65097301f48cdd10
+    --hash=sha256:d4cfece7e9c0ead2941e55a1da82f20d2b9c8003bb7a8853bb7f999b539f80a4
 winrt-Windows.Storage.Streams==3.2.1 \
-    --hash=sha256:202c5875606398b8bfaa2a290831458bb55f2196a39c1d4e5fa88a03d65ef915
+    --hash=sha256:3c5bf41d725369b9986e6d64bad7079372b95c329897d684f955d7028c7f27a0
 winrt-Windows.Devices.Enumeration==3.2.1 \
-    --hash=sha256:6ca40d334734829e178ad46375275c4f7b5d6d2d4fc2e8879690452cbfb36015
+    --hash=sha256:0da1ddb8285d97a6775c36265d7157acf1bbcb88bcc9a7ce9a4549906c822472
 winrt-Windows.Devices.Bluetooth==3.2.1 \
-    --hash=sha256:6703dfbe444ee22426738830fb305c96a728ea9ccce905acfdf811d81045fdb3
+    --hash=sha256:3295d932cc93259d5ccb23a41e3a3af4c78ce5d6a6223b2b7638985f604fa34c
 winrt-Windows.Devices.Bluetooth.GenericAttributeProfile==3.2.1 \
-    --hash=sha256:8d8d89f01e9b6931fb48217847caac3227a0aeb38a5b7782af71c2e7b262ec30
+    --hash=sha256:13786a5853a933de140d456cd818696e1121c7c296ae7b7af262fc5d2cffb851
 
 # Micrófono y altavoces para la llamada de voz (trae PortAudio dentro). Usa cffi, que ya está arriba.
 sounddevice==0.5.6 \

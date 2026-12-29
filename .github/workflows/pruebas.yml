@@ -1,5 +1,5 @@
 # Pruebas automáticas: corren solas en cada subida a main y en cada pull request.
-# No compilan el instalador ni publican nada, y no usan ningún secreto.
+# No crean el instalador ni publican nada, y no usan ningún secreto.
 name: Pruebas
 
 on:
@@ -15,37 +15,60 @@ concurrency:
   group: pruebas-${{ github.ref }}
   cancel-in-progress: true
 
+# Las acciones van fijadas por el commit entero (una etiqueta se puede mover); Dependabot propone las nuevas.
 jobs:
   motor:
     name: Motor (Python)
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: engine/requirements.txt
-      - name: Instalar dependencias
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: El mismo Python que va en el instalador
         run: |
-          python -m venv engine/.venv
+          python -X utf8 tools/get_python.py
+          if ($LASTEXITCODE) { exit 1 }
+          & "engine/.python/$(python tools/get_python.py --version)/python.exe" -m venv engine/.venv
           engine/.venv/Scripts/python.exe -m pip install --disable-pip-version-check -r engine/requirements.txt
-      - name: Pruebas del motor
-        run: engine/.venv/Scripts/python.exe -X utf8 -W error::SyntaxWarning -m unittest discover -s engine/tests
+      - name: Las bibliotecas que van en el instalador
+        run: |
+          engine/.venv/Scripts/python.exe -X utf8 tools/get_opus.py
+          if ($LASTEXITCODE) { exit 1 }
+          engine/.venv/Scripts/python.exe -X utf8 tools/get_mxc.py
+      - name: Pruebas del motor (las que se saltan, con su motivo, en el resumen)
+        run: engine/.venv/Scripts/python.exe -X utf8 tools/run_tests.py
       - name: Textos de la app traducidos
-        run: python -X utf8 tools/check_strings.py
+        run: engine/.venv/Scripts/python.exe -X utf8 tools/check_strings.py
 
   app:
     name: App (C#)
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: "10.0.x"
       - name: Compilar la app
         run: dotnet build app/ZendrhaxLink.csproj -c Debug -nologo
       - name: Pruebas de la app
         run: dotnet run --project tests/windows/WindowsChecks.csproj -c Release
+
+  paquete:
+    name: Lo que va en el instalador
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: "10.0.x"
+      - name: El mismo Python que va en el instalador
+        run: |
+          python -X utf8 tools/get_python.py
+          if ($LASTEXITCODE) { exit 1 }
+          & "engine/.python/$(python tools/get_python.py --version)/python.exe" -m venv engine/.venv
+          engine/.venv/Scripts/python.exe -m pip install --disable-pip-version-check -r engine/requirements.txt
+      # Monta la carpeta entera y comprueba las versiones de Python y .NET, las huellas de Opus y del ejecutor de
+      # contenedores, y que el motor arranca con ese Python. Sin instalador ni firma: la clave no está en GitHub.
+      - name: Montar el paquete y comprobarlo
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File installer/build.ps1 -SkipInstaller

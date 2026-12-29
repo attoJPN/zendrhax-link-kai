@@ -25,6 +25,7 @@ Hereda del ``Executor`` del SDK y cambia solo lo que depende de Linux:
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import ctypes
 import getpass
 import hashlib
@@ -41,7 +42,7 @@ import time
 from pathlib import Path
 
 from musegadget import __version__, config, fileops
-from musewin import screen_actions
+from musewin import long_commands, screen_actions
 from musewin import clipboard, container, doc_files, isolation, pc_controls, picture_files, secret_env, step_routines, window_arrange
 from musewin import desktop_input, elevated, file_backup, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults, window_pick
 from musegadget import executor as base
@@ -102,6 +103,13 @@ _REASON = {
     ),
 }
 
+_RUN_OPTIONS = {
+    **base.COMMAND_SPECS["system.run"]["optional"],
+    "timeout_ms": {"type": "integer", "description": (
+        f"Stop the command after this long. Default and maximum {long_commands.MAX_S * 1000} (one hour).")},
+    "reason": _REASON,
+}
+
 COMMAND_SPECS = {
     **base.COMMAND_SPECS,
     "system.run": {
@@ -109,7 +117,9 @@ COMMAND_SPECS = {
         "description": (
             "Run a PowerShell command on this Windows PC and return its stdout, "
             "stderr and exit code. The owner approves it first, unless they turned "
-            "asking off. When a stream's output is over 96 KiB you get its "
+            f"asking off. If it takes over {long_commands.HAND_OVER_S:.0f} seconds you get `still_running` and a "
+            "`job` id: it goes on by itself and this PC messages you when it ends, so do "
+            "not run it again or wait for it (`system.job` shows how it goes). When a stream's output is over 96 KiB you get its "
             "beginning and its end, and all of it is saved on the PC in "
             "`stdout_file` / `stderr_file`: read that with file.text or search "
             "it with file.grep. Each call is a fresh shell; "
@@ -124,8 +134,9 @@ COMMAND_SPECS = {
         "required": {
             "command": {"type": "string", "description": "PowerShell command line to run."},
         },
-        "optional": {**base.COMMAND_SPECS["system.run"]["optional"], "reason": _REASON},
+        "optional": _RUN_OPTIONS,
     },
+    long_commands.COMMAND: long_commands.SPEC,
     "system.admin": {
         **base.COMMAND_SPECS["system.run"],
         "description": (
@@ -133,14 +144,15 @@ COMMAND_SPECS = {
             "unless the owner turned it on in the app. The owner approves every "
             "command in the app and then in Windows' own prompt, so expect a "
             "wait. Use it only for what needs administrator rights. Returns "
-            "stdout, stderr and exit code like system.run; no muse-session. Runs in "
+            "stdout, stderr and exit code like system.run, also in the background if it takes long; no "
+            "muse-session. Runs in "
             "Windows PowerShell 5.1 unless PowerShell 7 is installed in Program Files, "
             "with only the system's modules."
         ),
         "required": {
             "command": {"type": "string", "description": "PowerShell command line to run, 6000 characters at most."},
         },
-        "optional": {**base.COMMAND_SPECS["system.run"]["optional"], "reason": _REASON},
+        "optional": _RUN_OPTIONS,
     },
     "screen.capture": {
         "description": (
@@ -487,6 +499,8 @@ class WindowsExecutor(base.Executor):
         self._cut: set[int] = set()
         self._children_lock = threading.Lock()
         self._turn = threading.local()
+        # Lo pone el servicio: lo que tarda sigue en segundo plano y Muse no lo espera (``long_commands.Jobs``).
+        self.jobs = None
         # Lo pone el servicio: dónde se guarda entera la salida que no cabe en un mensaje (``long_output``).
         self.outputs = None
         # Lo pone el servicio: las herramientas de los servidores MCP del dueño (``mcp_servers.Hub``).
@@ -544,6 +558,8 @@ class WindowsExecutor(base.Executor):
             except Exception as exc:
                 log.exception("device.health failed")
                 return error(f"{type(exc).__name__}: {exc}")
+        if command == long_commands.COMMAND:
+            return self.jobs.answer(params) if self.jobs is not None else error("no command runs in the background here")
         if command == "system.admin":
             try:
                 return self.system_admin(params, timeout_ms)
@@ -669,6 +685,8 @@ class WindowsExecutor(base.Executor):
                 not isinstance(cwd, str) or not os.path.isabs(cwd) or own_files.stream(cwd)):
             # Relativa, se juzgaría desde la carpeta del usuario y se ejecutaría desde la del motor.
             return "cwd must be a full Windows path (like C:\\Users\\...\\project), not a relative one"
+        if command in long_commands.KINDS and self.jobs is not None and isinstance(params, dict):
+            return self.jobs.already(command, params, self.account.home)
         if command == "screen.input":
             try:
                 steps = desktop_input.parse(params.get("steps"))
@@ -736,8 +754,7 @@ class WindowsExecutor(base.Executor):
             return error("command is required")
         if len(command) > MAX_COMMAND_CHARS:
             return error(f"command is over {MAX_COMMAND_CHARS} characters; write a script file and run it")
-        requested = params.get("timeout_ms") or timeout_ms
-        timeout_s = min(int(requested) / 1000 if requested else base.DEFAULT_TIMEOUT_S, base.MAX_TIMEOUT_S)
+        timeout_s = self._limit(params, timeout_ms)
         cwd = params.get("cwd") or self.account.home
         # Con el modo aislado nada sale hasta que las carpetas están cerradas con los permisos de ahora.
         isolated = isolation.enabled()
@@ -747,14 +764,55 @@ class WindowsExecutor(base.Executor):
         if isolated and container.active():
             self.hosts.ensure()     # por si el comando pide una terminal: dentro del contenedor no puede arrancarla
         log.info("system.run as %s (timeout %ss)", self.account.name, timeout_s)
-        started = time.monotonic()
         streams = (long_output.Spool(self.outputs, "stdout"), long_output.Spool(self.outputs, "stderr"))
+        return self._patiently("system.run", command, cwd, timeout_s, lambda job: self._shell_run(
+            command, cwd, timeout_s, streams, isolated, job), streams)
+
+    @contextlib.contextmanager
+    def to_the_end(self):
+        """Dentro, lo que lance este hilo se espera entero: un paso de una rutina necesita su resultado."""
+        self._turn.whole = True
+        try:
+            yield
+        finally:
+            self._turn.whole = False
+
+    def _backgrounds(self) -> bool:
+        return self.jobs is not None and not getattr(self._turn, "whole", False)
+
+    def _limit(self, params: dict, timeout_ms: int | None) -> float:
+        """Cuánto puede durar, en segundos. Más si puede seguir en segundo plano: nadie se queda esperándolo."""
+        if self._backgrounds():
+            asked = params.get("timeout_ms")
+            return min(int(asked) / 1000 if asked else long_commands.MAX_S, long_commands.MAX_S)
+        requested = params.get("timeout_ms") or timeout_ms
+        return min(int(requested) / 1000 if requested else base.DEFAULT_TIMEOUT_S, base.MAX_TIMEOUT_S)
+
+    def _patiently(self, kind: str, command: str, cwd: str, limit_s: float, work, streams: tuple | None = None) -> dict:
+        """``work`` y, si tarda y se puede, que siga en segundo plano (``long_commands``)."""
+        if not self._backgrounds():
+            return work(None)
+        job = self.jobs.new(kind, command, cwd, limit_s, streams)
+
+        def there(job):         # en el hilo que lo lanza, que es donde queda si la pausa lo cortó
+            try:
+                return work(job)
+            finally:
+                job.cut = self.was_cut() or job.cut
+
+        result = self.jobs.run(job, there)
+        self._turn.cut = job.cut and not job.id
+        return result
+
+    def _shell_run(self, command: str, cwd: str, timeout_s: float, streams: tuple, isolated: bool, job) -> dict:
+        started = time.monotonic()
+        noted = {"job": job} if job is not None else {}
         try:
             # Con el modo aislado, el comando y todo lo que arranque nacen con el nivel Bajo de Windows, o dentro
             # de un contenedor de Microsoft si el dueño pidió el nivel estricto (``container``).
             _stdout, _stderr, exit_code, timed_out = self._run_child(
                 [self.shell, *_SHELL_FLAGS, _PRELUDE + command], cwd, timeout_s, sinks=streams,
-                isolated=isolated)
+                isolated=isolated, **noted)
         except OSError as exc:
             return error(f"could not start command: {exc}")
         finally:
@@ -784,17 +842,25 @@ class WindowsExecutor(base.Executor):
         command = params.get("command")
         if not isinstance(command, str) or not command.strip():
             return error("command is required")
-        requested = params.get("timeout_ms") or timeout_ms
-        timeout_s = min(int(requested) / 1000 if requested else base.DEFAULT_TIMEOUT_S, base.MAX_TIMEOUT_S)
+        timeout_s = self._limit(params, timeout_ms)
         cwd = params.get("cwd") or self.account.home
         log.info("system.admin (timeout %ss): waiting for the Windows prompt", timeout_s)
+        return self._patiently("system.admin", command, cwd, timeout_s,
+                               lambda job: self._admin_run(command, cwd, timeout_s, job))
+
+    def _admin_run(self, command: str, cwd: str, timeout_s: float, job) -> dict:
         started = time.monotonic()
+        self._turn.job = job            # para que ``_elevate`` sepa si el dueño lo paró
         try:
             result = self._elevate(_ENCODING + "\n" + command, cwd, timeout_s)
         except elevated.Declined:
             return error("the owner declined the Windows administrator prompt; "
                          "do not retry it, ask them first")
         except elevated.Failed as exc:
+            if job is not None and str(exc) == elevated.STOPPED:
+                if job.by_owner:
+                    return error(elevated.STOPPED_BY_OWNER)
+                job.cut = True
             return error(str(exc))
         return ok({
             "stdout": result.get("stdout", ""),
@@ -1514,10 +1580,12 @@ class WindowsExecutor(base.Executor):
         return screen_text.page(window, wait, self._desktop(), run)
 
     def _elevate(self, command: str, cwd: str, timeout_s: float) -> dict:
-        return elevated.run(command, cwd, timeout_s, self.shell, stoppable=True)
+        job = getattr(self._turn, "job", None)
+        return elevated.run(command, cwd, timeout_s, self.shell, stoppable=True,
+                            unwanted=lambda: job is not None and job.by_owner)
 
     def _run_child(self, argv: list, cwd: str, timeout_s: float, stdin: bytes | None = None,
-                   sinks: tuple | None = None, isolated: bool = False) -> tuple[bytes, bytes, int, bool]:
+                   sinks: tuple | None = None, isolated: bool = False, job=None) -> tuple[bytes, bytes, int, bool]:
         """Ejecuta ``argv``. Devuelve stdout, stderr, código de salida y si agotó el tiempo.
 
         Al agotar el tiempo se mata el árbol de procesos entero. Un nieto que
@@ -1533,6 +1601,8 @@ class WindowsExecutor(base.Executor):
         )
         with self._children_lock:
             self._children[proc.pid] = proc
+        if job is not None:
+            job.proc = proc
         # Por defecto solo se guarda lo que cabe en un mensaje; ``sinks`` recoge además el resto.
         out, err = sinks if sinks is not None else (_Head(), _Head())
         threads = [
@@ -1548,9 +1618,9 @@ class WindowsExecutor(base.Executor):
             proc.wait(timeout=timeout_s)
         except subprocess.TimeoutExpired:
             timed_out = True
-            _kill_tree(proc)
+            kill_tree(proc)
         except BaseException:
-            _kill_tree(proc)
+            kill_tree(proc)
             raise
         finally:
             with self._children_lock:
@@ -1572,7 +1642,7 @@ class WindowsExecutor(base.Executor):
             running = list(self._children.values())
             self._cut.update(proc.pid for proc in running)
         for proc in running:
-            _kill_tree(proc)
+            kill_tree(proc)
         return len(running)
 
     def was_cut(self) -> bool:
@@ -1665,7 +1735,7 @@ def _feed(pipe, data: bytes) -> None:
         pass
 
 
-def _kill_tree(proc: subprocess.Popen) -> None:
+def kill_tree(proc: subprocess.Popen) -> None:
     try:
         subprocess.run(
             [os.path.join(elevated.system_folder(), "taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"],

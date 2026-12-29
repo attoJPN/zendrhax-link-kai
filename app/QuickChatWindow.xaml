@@ -374,17 +374,6 @@
                             Grid.Column="2"
                             VerticalAlignment="Bottom"
                             Orientation="Horizontal">
-                    <!--  Cambiar de chat también sin llamada: el destino del chat rápido
-                          y las capturas se mueve al momento. En llamada lo lleva su barra.  -->
-                    <Button x:Name="SwitchChatIdleButton"
-                            Width="34"
-                            Height="34"
-                            Padding="0"
-                            AutomationProperties.Name="Cambiar de chat"
-                            Click="OnSwitchChat"
-                            Style="{StaticResource SubtleButtonStyle}">
-                        <FontIcon FontSize="14" Glyph="&#xE8AB;" />
-                    </Button>
                     <Button x:Name="ActButton"
                             Width="34"
                             Height="34"
@@ -405,6 +394,17 @@
                             Style="{StaticResource SubtleButtonStyle}"
                             Visibility="Collapsed">
                         <FontIcon FontSize="15" Glyph="&#xE717;" />
+                    </Button>
+                    <!--  Cambiar de chat también sin llamada: el destino del chat rápido
+                          y las capturas se mueve al momento. En llamada lo lleva su barra.  -->
+                    <Button x:Name="SwitchChatIdleButton"
+                            Width="34"
+                            Height="34"
+                            Padding="0"
+                            AutomationProperties.Name="Cambiar de chat"
+                            Click="OnSwitchChat"
+                            Style="{StaticResource SubtleButtonStyle}">
+                        <FontIcon FontSize="14" Glyph="&#xE8AB;" />
                     </Button>
                 </StackPanel>
                 <Button x:Name="SendButton"

@@ -164,7 +164,7 @@ class ExecutorTest(unittest.TestCase):
             "clipboard.read", "clipboard.write", "device.health", "device.help", "device.presence", "file.backups", "file.create", "file.doc", "file.edit",
             "file.glob", "file.grep", "file.read", "file.restore", "file.text", "file.view", "file.write", "pc.brightness", "pc.lock", "pc.power", "pc.volume",
             "routine.list", "routine.run", "routine.save",
-            "screen.arrange", "screen.capture", "screen.input", "screen.point", "screen.read", "screen.windows", "system.admin", "system.run"])
+            "screen.arrange", "screen.capture", "screen.input", "screen.point", "screen.read", "screen.windows", "system.admin", "system.job", "system.run"])
         self.assertIn("PowerShell", specs["system.run"]["description"])
         self.assertIn("cwd", specs["system.run"]["optional"])
 

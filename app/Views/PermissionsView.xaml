@@ -101,7 +101,6 @@
                     <SelectorBarItem x:Name="ExcludedTab" />
                     <SelectorBarItem x:Name="FoldersTab" />
                     <SelectorBarItem x:Name="IsolatedTab" />
-                    <SelectorBarItem x:Name="SessionsTab" />
                     <SelectorBarItem x:Name="RulesTab" />
                 </SelectorBar>
             </ScrollViewer>
@@ -371,57 +370,6 @@
                            TextWrapping="Wrap" />
             </StackPanel>
 
-            <StackPanel x:Name="SessionsPanel" Spacing="8" Visibility="Collapsed">
-                <TextBlock Margin="0,0,0,4"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           Text="Las terminales que Muse dejó abiertas. No tienen ventana, pero aquí puedes ver lo que hay en cada una, escribir en ella o cerrarla."
-                           TextWrapping="Wrap" />
-                <controls:PermissionCard x:Name="PauseTerminalsCard"
-                                         CanAsk="False"
-                                         Command="pause.terminals"
-                                         Description="Al pausar a Muse se cierran también estas terminales, con lo que esté en marcha dentro (una compilación, un servidor). Viene apagado: sin esto, la pausa las deja seguir."
-                                         Glyph="&#xE769;"
-                                         Header="Cerrarlas al pausar a Muse" />
-                <TextBlock x:Name="NoSessionsText" Text="Ninguna ahora mismo." />
-                <ItemsControl x:Name="SessionsList">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="app:MuseSession">
-                            <Border Margin="0,0,0,4"
-                                    Padding="16,12,12,12"
-                                    Background="{ThemeResource LinkSurface}"
-                                    BorderBrush="{ThemeResource LinkStroke}"
-                                    BorderThickness="1"
-                                    CornerRadius="12">
-                                <Grid ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Spacing="2">
-                                        <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" />
-                                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                   MaxLines="2"
-                                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                                   Text="{x:Bind Subtitle}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <Button Grid.Column="1"
-                                            VerticalAlignment="Center"
-                                            Click="OnViewSession"
-                                            Content="{x:Bind ViewLabel}" />
-                                    <Button Grid.Column="2"
-                                            VerticalAlignment="Center"
-                                            Click="OnStopSession"
-                                            Content="{x:Bind CloseLabel}" />
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-
             <StackPanel x:Name="RulesPanel" Spacing="8" Visibility="Collapsed">
                 <TextBlock Margin="0,0,0,4"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -469,7 +417,7 @@
                 </ItemsControl>
             </StackPanel>
             <controls:SettingCard x:Name="PauseCard" Margin="0,10,0,0"
-                                  Description="El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias, cuelga la llamada o «Solo actuar» que hubiera y deja de escribirle, hasta que lo apagues. En pausa no se puede llamar ni salen solas las rutinas. También está en el icono junto al reloj. Las terminales que Muse dejó abiertas siguen en marcha, salvo que en la pestaña «Terminales» elijas cerrarlas al pausar."
+                                  Description="El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias, cuelga la llamada o «Solo actuar» que hubiera y deja de escribirle, hasta que lo apagues. En pausa no se puede llamar ni salen solas las rutinas. También está en el icono junto al reloj. Las terminales que Muse dejó abiertas siguen en marcha, salvo que en la página «En marcha» elijas cerrarlas al pausar."
                                   Glyph="&#xE769;"
                                   Header="Pausar a Muse">
                 <ToggleSwitch x:Name="PauseSwitch"

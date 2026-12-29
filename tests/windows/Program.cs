@@ -896,6 +896,39 @@ Check(routinesBack.Count == 2 && routinesBack[0] == morning && routinesBack[1] =
     (Routines.Reader, Routines.Writer, Routines.Runner) = (keptReader, keptWriter, keptRunner);
     Routines.Forget();
 }
+// La línea de cada rutina en el listado: lo que falla va primero y entero lo demás.
+{
+    const string twoSteps = """[{"command":"app.open","params":{"name":"x"}},{"command":"screen.read","params":{}}]""";
+    Check(Routines.Line(morning) == "Cada día a las 08:30" && Routines.Line(byHand) == "Solo cuando la mandes tú", "la línea dice cuándo sale");
+    Check(Routines.Line(byHand with { Steps = twoSteps, Alone = true }) == "Solo cuando la mandes tú · 2 pasos · puede lanzarse sola", "y cuántos pasos lleva y si puede salir sola");
+    Check(Routines.Line(byHand with { Alone = true }) == "Solo cuando la mandes tú", "sin pasos no puede lanzarse sola: no se dice");
+    Check(Routines.Line(morning with { LastRun = "2026-12-17", State = Routine.Failed }).StartsWith("La última vez no llegó · ")
+        && Routines.Line(morning with { LastRun = "2026-12-17", State = Routine.Pending }).StartsWith("La última vez, sin confirmar · ")
+        && Routines.Line(morning with { LastRun = "2026-12-17", State = Routine.Sent }) == "Cada día a las 08:30", "si la última no llegó, es lo primero que se lee");
+    Check(Routines.Line(morning with { Strange = true, State = Routine.Failed, LastRun = "x" }) == "Cambió por fuera de la app: ábrela y revísala", "la que cambió por fuera solo dice eso");
+}
+// Los comandos en segundo plano: lo que cuenta el motor, y lo que lee el dueño.
+{
+    var jobChanges = 0;
+    void Changed() => jobChanges++;
+    engine.JobsChanged += Changed;
+    engine.Handle("""{"event":"jobs","jobs":[{"id":"j-1","kind":"system.admin","state":"running","command":"winget  upgrade\n --all","cwd":"D:\\x","stopping":false,"running_s":125,"last":"50 %"},{"id":"j-2","kind":"system.run","state":"finished","command":"npm test","cwd":"","running_s":3700,"ended_s_ago":30,"exit_code":2,"timed_out":false,"last":"mal"},{"id":"j-3","kind":"system.run","state":"finished","command":"x","running_s":20,"ended_s_ago":0,"last":"error"}]}""");
+    Check(jobChanges == 1 && engine.Jobs.Count == 3 && engine.Jobs[0] is { IsRunning: true, AsAdministrator: true, Title: "winget upgrade --all", Folder: "D:\\x", Last: "50 %", ExitCode: null }, "comandos en segundo plano recibidos");
+    var told = engine.Jobs[0].Told;
+    Check(engine.Jobs[0].Line(told.AddSeconds(8)) == "Lleva 2 min 13 s · como administrador", "el reloj sigue contando sin que el motor lo repita");
+    Check((engine.Jobs[0] with { Stopping = true }).Line(told).StartsWith("Parándose…"), "al pararlo se dice");
+    Check(engine.Jobs[1].WentWrong && engine.Jobs[1].Line(engine.Jobs[1].Told.AddSeconds(5)) == "Terminó con un fallo (código 2) en 1 h 1 min · hace 35 s", "uno que falló dice con qué código");
+    Check(engine.Jobs[2].Line(engine.Jobs[2].Told).StartsWith("No se pudo hacer"), "uno que no llegó a hacerse no dice que terminó");
+    var one = engine.Jobs[1] with { ExitCode = 0 };
+    Check(!one.WentWrong && one.Line(one.Told).StartsWith("Terminó bien en 1 h 1 min"), "uno que acabó bien lo dice");
+    Check((one with { TimedOut = true }).WentWrong && (one with { TimedOut = true, ExitCode = -1 }).Line(one.Told).StartsWith("Se cortó al llegar a su límite"), "el cortado por tiempo no pasa por bueno");
+    Check((one with { State = BackgroundJob.StoppedByOwner }).Line(one.Told).StartsWith("Lo paraste tú") && !(one with { State = BackgroundJob.StoppedByOwner, ExitCode = -1 }).WentWrong, "el que paró el dueño no es un fallo");
+    Check((one with { State = BackgroundJob.StoppedByMuse }).Line(one.Told).StartsWith("Lo paró Muse"), "ni el que paró Muse");
+    engine.Handle("""{"event":"jobs","jobs":[]}""");
+    engine.Handle("""{"event":"jobs"}""");
+    Check(engine.Jobs.Count == 0, "sin comandos no queda ninguno");
+    engine.JobsChanged -= Changed;
+}
 // El archivo de las rutinas, en una carpeta de usar y tirar: nunca queda media lista.
 {
     var tempFolder = Directory.CreateTempSubdirectory("zl-rutinas-").FullName;
@@ -1371,37 +1404,120 @@ Check(new MuseWindows.ActivityEntry { Command = "file.text", Summary = @"C:\nota
     var freeOpened = FreeWhile.Effective(freeAsked, ["system.run", "file.write", "screen.input", "system.admin"]);
     Check(freeOpened["system.run"] == "allow" && freeOpened["file.write"] == "deny" && freeOpened["screen.input"] == "deny" && freeOpened["system.admin"] == "ask" && freeOpened["screen.capture"] == "ask", "lo que vale durante el rato: solo se abre lo que el motor dice y estaba en preguntar");
     Check(FreeWhile.Length(15) == "15 minutos" && FreeWhile.Length(60) == "1 hora" && FreeWhile.Length(120) == "2 horas", "los ratos, con sus nombres");
-    var freeNoon = new DateTime(2026, 12, 21, 12, 0, 0);
-    double Unix(DateTime local) => new DateTimeOffset(local).ToUnixTimeMilliseconds() / 1000.0;
-    string Free(string until, string kinds = """["system.run","file.read","otra.cosa",7]""") => $$"""{"event":"free","until":{{until}},"kinds":{{kinds}}}""";
-    (DateTime? Until, IReadOnlyList<string> Kinds) Reading(string json) { using var doc = JsonDocument.Parse(json); return FreeWhile.Read(doc.RootElement, freeNoon); }
-    var freeHalf = Reading(Free(Unix(freeNoon.AddMinutes(30)).ToString(System.Globalization.CultureInfo.InvariantCulture)));
-    Check(freeHalf.Until == freeNoon.AddMinutes(30) && freeHalf.Kinds.SequenceEqual(["system.run", "file.read"]), "lo que dice el motor: hasta cuándo y qué; lo que no es un permiso de los suyos no se cree");
-    foreach (var freeBad in new[] { "0", "-5", "\"1800\"", "null", "true", "1e300", Unix(freeNoon.AddMinutes(-1)).ToString(System.Globalization.CultureInfo.InvariantCulture), Unix(freeNoon.AddHours(9)).ToString(System.Globalization.CultureInfo.InvariantCulture) })
+    var freeNoon = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+    string Free(string left, string kinds = """["system.run","file.read","otra.cosa",7]""") => $$"""{"event":"free","left":{{left}},"kinds":{{kinds}}}""";
+    FreeWhile.Open? Reading(string json) { using var doc = JsonDocument.Parse(json); return FreeWhile.Read(doc.RootElement); }
+    var freeHalf = Reading(Free("1799.5"));
+    Check(freeHalf is { Sure: true } && freeHalf.Left == TimeSpan.FromSeconds(1799.5) && freeHalf.Kinds.SequenceEqual(["system.run", "file.read"]), "lo que dice el motor: cuánto queda y qué; lo que no es un permiso de los suyos no se cree");
+    Check(Reading(Free("0", "[]")) is null && Reading(Free("0.0")) is null, "solo un cero del motor dice que está cerrado");
+    foreach (var freeBad in new[] { Free("-5"), Free("\"1800\""), Free("null"), Free("true"), Free("1e300"), Free("14461"), Free("1800", "7"), """{"event":"free"}""", """{"event":"free","left":1800}""", "[1]" })
     {
-        Check(Reading(Free(freeBad)).Until is null && Reading(Free(freeBad)).Kinds.Count == 0, $"una hora que no vale ({freeBad}) no enseña nada abierto");
+        Check(Reading(freeBad) is { Sure: false } unsure && unsure.Left == TimeSpan.Zero && unsure.Kinds.SequenceEqual(FreeWhile.Kinds), $"lo que no se entiende ({freeBad}) no se da por cerrado: podría estar todo abierto");
     }
-    Check(Reading("""{"event":"free"}""").Until is null && Reading("""[1]""").Until is null, "un aviso sin hora tampoco");
-    var freeWarned = FreeWhile.Warning(freeAsked, 30, freeNoon);
+    Check(FreeWhile.Remaining(TimeSpan.FromSeconds(1799)) == "30 minutos" && FreeWhile.Remaining(TimeSpan.FromSeconds(20)) == "1 minuto" && FreeWhile.Remaining(TimeSpan.FromMinutes(75)) == "1 h 15 min" && FreeWhile.Remaining(TimeSpan.FromMinutes(120)) == "2 h 0 min", "lo que queda, en minutos hacia arriba");
+    // El cambio de horario del este de EE. UU.: el final es un instante, y su hora es la que tendrá el reloj entonces.
+    var freeEast = TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time");
+    string EndsAt(DateTimeOffset from) => FreeWhile.Warning(freeAsked, 30, from, freeEast).Split('\n')[0];
+    Check(EndsAt(new(2026, 11, 1, 1, 50, 0, TimeSpan.FromHours(-4))).Contains("01:20"), "en otoño la hora se repite: de la 01:50 a la segunda 01:20");
+    Check(EndsAt(new(2026, 11, 2, 0, 50, 0, TimeSpan.FromHours(-5))).Contains("01:20"), "un día corriente, lo de siempre");
+    Check(EndsAt(new(2026, 3, 8, 1, 50, 0, TimeSpan.FromHours(-5))).Contains("03:20"), "en primavera la hora salta: de la 01:50 a las 03:20");
+    var freeWarned = FreeWhile.Warning(freeAsked, 30, freeNoon, TimeZoneInfo.Utc);
     Check(freeWarned.Contains("12:30") && freeWarned.Contains("•  Ejecutar comandos") && freeWarned.Contains("•  Usar el portapapeles") && !freeWarned.Contains("•  Leer archivos") && !freeWarned.Contains("•  Usar el ratón"), "antes de empezar se dice hasta cuándo y qué se abre, y nada más");
     Check(freeWarned.Contains("Lo que borra un comando no tiene copia") && freeWarned.Contains("se te sigue preguntando") && freeWarned.Contains("administrador"), "y el riesgo de los comandos, con el freno y lo que se pregunta igual");
     Check(!FreeWhile.Warning(new Dictionary<string, string> { ["system.run"] = "allow", ["screen.capture"] = "ask" }, 15, freeNoon).Contains("no tiene copia"), "si los comandos no se abren, no se habla de ellos");
 
     var freeWire = new List<string>();
-    var freeClient = new EngineClient(new()) { Wire = line => { freeWire.Add(line); return true; } };
+    var freeTicks = 1_000_000L;
+    var freeClient = new EngineClient(new()) { Wire = line => { freeWire.Add(line); return true; }, Ticks = () => freeTicks };
     var freeTold = 0;
     freeClient.FreeChanged += () => freeTold++;
-    Check(!freeClient.FreeNow && freeClient.FreeUntil is null, "al arrancar no hay ningún rato abierto");
+    Check(!freeClient.FreeNow && freeClient.FreeUntil is null && freeClient.FreeSure, "al arrancar no hay ningún rato abierto");
     freeClient.SetFree(30);
     freeClient.SetFree(0);
     Check(freeWire.SequenceEqual(["""{"op":"set_free","minutes":30}""", """{"op":"set_free","minutes":0}"""]), "la app pide el rato al motor, y volver a preguntar ya");
     Check(!freeClient.FreeNow, "pedirlo no lo da por abierto: vale cuando el motor lo confirma");
-    freeClient.Handle(Free(Unix(DateTime.Now.AddMinutes(15)).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    freeClient.Handle(Free("900"));
     Check(freeClient.FreeNow && freeClient.FreeKinds.SequenceEqual(["system.run", "file.read"]) && freeTold == 1, "el motor lo confirma: abierto, con lo que deja sin preguntar");
+    freeTicks += 600_000;
+    Check(freeClient.FreeLeft == TimeSpan.FromMinutes(5) && freeClient.FreeUntil - DateTimeOffset.UtcNow is { } freeGap && Math.Abs(freeGap.TotalSeconds - 300) < 5, "lo que queda baja con un reloj que no depende de la hora de Windows");
+    freeTicks += 600_000;
+    Check(freeClient.FreeNow && freeClient.FreeLeft == TimeSpan.Zero && freeClient.FreeUntil is null, "agotado el tiempo sigue enseñándose, para poder cerrarlo, hasta que el motor diga que acabó");
     freeClient.Handle(Free("0", "[]"));
     Check(!freeClient.FreeNow && freeClient.FreeKinds.Count == 0 && freeTold == 2, "y cuando dice que se acabó, se acabó");
-    freeClient.Handle(Free(Unix(DateTime.Now.AddSeconds(-2)).ToString(System.Globalization.CultureInfo.InvariantCulture)));
-    Check(!freeClient.FreeNow, "una hora ya pasada no se enseña abierta");
+    freeClient.Handle(Free("null"));
+    Check(freeClient.FreeNow && !freeClient.FreeSure && freeClient.FreeUntil is null && freeClient.FreeKinds.Count == FreeWhile.Kinds.Length, "un aviso que no se entiende deja a mano el botón de volver a preguntar");
+}
+
+// Los ajustes de la app: uno estropeado no se lleva a los demás ni impide abrir, y guardar no deja medio archivo.
+{
+    var home = Directory.CreateTempSubdirectory("zl-ajustes-").FullName;
+    try
+    {
+        var path = Path.Combine(home, "app-settings.json");
+        var errors = 0;
+        SettingsFile OpenWith(string? text) { File.Delete(path); if (text is not null) File.WriteAllText(path, text); return SettingsFile.Open(path, _ => errors++); }
+        bool Notifies(SettingsFile file) => file.Flag("notify_messages", true, damaged: false);
+        string Tongue(SettingsFile file) => file.Text("language", "auto", value => value is "es" or "en");
+
+        var first = OpenWith(null);
+        Check(first.State == SettingsFile.Condition.New && Notifies(first) && first.Flag("keep_in_tray", true) && errors == 0, "la primera vez vale lo de fábrica, avisos incluidos");
+        var fine = OpenWith("""{"keep_in_tray":false,"notify_messages":false,"language":"en","mascot_left":null}""");
+        Check(!fine.Flag("keep_in_tray", true) && !Notifies(fine) && Tongue(fine) == "en" && fine.Number("mascot_left") is null && fine.State == SettingsFile.Condition.Good, "un archivo bueno se lee entero");
+        var older = OpenWith("""{"keep_in_tray":false}""");
+        Check(Notifies(older) && older.State == SettingsFile.Condition.Good, "a un archivo de una versión anterior le puede faltar un ajuste: no está dañado");
+        foreach (var broken in new[] { "[]", "null", "7", "\"hola\"", "", "{\"keep_in_tray\":fal", new string('[', 200), """{"\ud800":1}""" })
+        {
+            var read = OpenWith(broken);
+            Check(!Notifies(read) && read.Flag("keep_in_tray", true) && Tongue(read) == "auto" && read.State == SettingsFile.Condition.Damaged, $"«{(broken.Length > 30 ? broken[..30] : broken)}» no impide abrir, y no vuelve a encender los avisos con texto de Muse");
+        }
+        foreach (var wrong in new[] { "7", "null", "[]", "{}", "true", "\"\\ud800\"" })
+        {
+            var read = OpenWith($$"""{"language":{{wrong}},"keep_in_tray":false,"mascot_left":12}""");
+            Check(Tongue(read) == "auto" && !read.Flag("keep_in_tray", true) && read.Number("mascot_left") == 12 && read.State == SettingsFile.Condition.Damaged && !Notifies(read), $"un idioma que es {wrong} se descarta, y lo demás se conserva");
+        }
+        var kept = OpenWith("""{"language":7,"notify_messages":true}""");
+        Check(Tongue(kept) == "auto" && Notifies(kept), "si se sabe que el dueño quería los avisos, siguen");
+        var spoiledFlag = OpenWith("""{"notify_messages":"no","mascot_left":1.5}""");
+        Check(!Notifies(spoiledFlag) && spoiledFlag.Number("mascot_left") is null, "un aviso que no es un sí o no queda apagado");
+
+        var saving = OpenWith("""{"notify_messages":true}""");
+        Check(saving.Save("""{"notify_messages":false}""") && !saving.Unsaved && !Notifies(SettingsFile.Open(path, _ => errors++)), "lo guardado sigue al volver a abrir");
+        Check(Directory.GetFiles(home).Length == 1, "sin dejar archivos a medias, ni copia si el de antes estaba bien");
+        errors = 0;
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Check(!saving.Save("""{"notify_messages":true}""") && saving.Unsaved && errors == 1, "con el archivo cogido por otro programa no se guarda, y se sabe");
+        }
+        Check(File.ReadAllText(path) == """{"notify_messages":false}""" && Directory.GetFiles(home).Length == 1, "el archivo sigue como estaba, sin restos");
+        Check(saving.Save("""{"notify_messages":true}""") && !saving.Unsaved, "volver a intentarlo lo guarda");
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        Check(!saving.Save("{}") && saving.Unsaved, "un archivo de solo lectura tampoco se da por guardado");
+        File.SetAttributes(path, FileAttributes.Normal);
+        Directory.CreateDirectory(path + ".tmp");       // no se puede ni empezar a escribir (disco lleno, carpeta sin permiso)
+        Check(!saving.Save("{}") && File.ReadAllText(path) == """{"notify_messages":true}""", "si no se puede escribir, lo de antes sigue entero");
+        Directory.Delete(path + ".tmp");
+        File.WriteAllText(path + ".tmp", "{\"notify_mess");       // la app se cerró a mitad de guardar
+        Check(Notifies(SettingsFile.Open(path, _ => errors++)) && saving.Save("{}"), "un guardado a medias de otra vez no se lee ni estorba");
+
+        var rescued = OpenWith("[1,2]");
+        Check(rescued.Save("{}") && File.ReadAllText(path + ".damaged") == "[1,2]", "el archivo estropeado se aparta antes de escribir el nuevo");
+        File.SetAttributes(path, FileAttributes.Normal);
+        var locked = OpenWith("[3]");
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        Check(!locked.Save("{}") && !File.GetAttributes(path + ".damaged").HasFlag(FileAttributes.ReadOnly) && !locked.Save("{}"), "la copia apartada no hereda «solo lectura»: estorbaría la vez siguiente");
+        File.SetAttributes(path, FileAttributes.Normal);
+        Check(locked.Save("{}") && File.ReadAllText(path + ".damaged") == "[3]", "y al poder guardar, queda la última estropeada");
+        OpenWith("""{"notify_messages":false}""");
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var held = SettingsFile.Open(path, _ => errors++);
+            Check(held.State == SettingsFile.Condition.Unreadable && !Notifies(held), "un archivo que no se deja leer no vuelve a encender los avisos");
+        }
+    }
+    finally
+    {
+        Directory.Delete(home, recursive: true);
+    }
 }
 
 // El resumen que encabeza Permisos: en qué punto está el PC y qué tocar para dejarle menos.
@@ -1421,7 +1537,7 @@ Check(new MuseWindows.ActivityEntry { Command = "file.text", Summary = @"C:\nota
     Check(postureNothing.Level == "off" && postureNothing.Title == "Muse no puede hacer nada en este PC", "todo apagado: también se dice");
     Check(PermissionProfiles.PostureOf(new Dictionary<string, string> { ["chat.approve"] = "allow" }).Message.Contains("desde el chat") && !postureFactory.Message.Contains("desde el chat"), "contestar desde el chat cuenta en el resumen");
     Check(PermissionProfiles.PostureOf(new Dictionary<string, string> { ["chat.approve"] = "allow", ["chat.approve.admin"] = "allow" }).Message.Contains("incluidas las de administrador"), "y si vale también para administrador");
-    var postureFree = PermissionProfiles.PostureOf(FreeWhile.Effective(new Dictionary<string, string>(), ["system.run", "file.read"]), new DateTime(2026, 12, 21, 12, 30, 0));
+    var postureFree = PermissionProfiles.PostureOf(FreeWhile.Effective(new Dictionary<string, string>(), ["system.run", "file.read"]), new DateTimeOffset(new DateTime(2026, 12, 21, 12, 30, 0)));
     Check(postureFree.Level == "open" && postureFree.Message.StartsWith("Hasta las 12:30 no se pregunta"), "con un rato abierto el resumen es el de lo que vale ahora, y dice hasta cuándo");
 }
 

@@ -56,7 +56,9 @@ MAX_CLOSED_KEPT = 20
 PRINT_LIMIT = 64 * 1024             # system.run corta la salida a los 96 KiB
 LOG_LIMIT = 64 * 1024 * 1024
 DEFAULT_WAIT_S = 15
-MAX_WAIT_S = 580                    # system.run dura 600 s como mucho
+# Menos de lo que tarda system.run en pasar a segundo plano (long_commands.HAND_OVER_S): lo largo no se espera
+# mirando, lo avisa el PC con muse-watch.
+MAX_WAIT_S = 75
 QUIET_S = 1.5
 START_TIMEOUT_S = 15
 POLL_S = 0.1
@@ -117,9 +119,10 @@ muse-session: PowerShell sessions that stay open between commands.
   muse-session stop <name> | -All
       Stop a session and everything it started, and forget it.
 
--Wait is 15 seconds by default and 580 at most; the system.run that carries it
-needs a timeout at least that long. The last line always says whether the
-session is ready, still running or closed.
+-Wait is 15 seconds by default and 75 at most. The last line always says whether
+the session is ready, still running or closed. For something longer, do not keep
+waiting: muse-watch session <name> '<note>' makes this PC message you when it
+ends, so you can end your turn.
 
 A real terminal, for full-screen programs (editors, menus, installers that
 use the arrow keys) and for programs that read from the console:
@@ -591,8 +594,9 @@ class State:
             return (f"[muse-session {self.name}: terminal open. Type: muse-session send {self.name} '<text>'. "
                     f"Keys: muse-session keys {self.name} enter]")
         if self.kind == "busy":
-            return (f"[muse-session {self.name}: still running. "
-                    f"More output: muse-session read {self.name} -Wait 60]")
+            return (f"[muse-session {self.name}: still running. If it will take long, do not keep waiting: "
+                    f"muse-watch session {self.name} '<note>' makes this PC message you when it ends. "
+                    f"Output so far: muse-session read {self.name}]")
         if self.result is None:
             return f"[muse-session {self.name}: ready]"
         fine, code = self.result

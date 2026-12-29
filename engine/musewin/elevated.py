@@ -301,11 +301,15 @@ hide: Callable[[], tuple[str, str] | None] = lambda: None
 
 STOPPED = ("stopped: the owner paused Zendrhax Link, so this administrator command did not run or was cut. "
            "Do not run it again until they resume")
+STOPPED_BY_OWNER = ("stopped: the owner stopped this administrator command from the app. "
+                    "Do not run it again unless they ask for it")
 
 
 def run(command: str, cwd: str, timeout_s: float, shell: str, *, verb: str = "runas",
-        stoppable: bool = False) -> dict:
+        stoppable: bool = False, unwanted: Callable[[], bool] = lambda: False) -> dict:
     """Ejecuta ``command`` elevado y devuelve stdout, stderr y código de salida.
+
+    ``stoppable``: la pausa del dueño lo corta. ``unwanted``: si el dueño paró este en concreto.
 
     ``Declined`` si el dueño rechaza el aviso de Windows; ``Failed`` si algo no
     funciona. ``verb="open"`` lo lanza sin elevar: solo para las pruebas.
@@ -329,7 +333,7 @@ def run(command: str, cwd: str, timeout_s: float, shell: str, *, verb: str = "ru
         arguments = f"-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}"
         if len(arguments) > MAX_LINE_CHARS:
             raise Failed("that administrator command is too long for Windows; write a script file and run that")
-        stop = halted if stoppable else (lambda: False)
+        stop = (lambda: halted() or unwanted()) if stoppable else (lambda: False)
         if stop():
             raise Failed(STOPPED)
         process = _launch(launcher, arguments, verb)

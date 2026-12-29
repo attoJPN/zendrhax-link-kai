@@ -217,6 +217,18 @@ public partial class App : Application
         DressMascot();
         ShowMascot();
         WatchUpdates();
+        if (AppSettings.Recovered) TellRecovered();
+    }
+
+    /// <summary>Los ajustes venían estropeados: se dice, porque algunos ya no son los que el dueño eligió.</summary>
+    private void TellRecovered()
+    {
+        var title = Loc.T("Los ajustes de la app estaban dañados");
+        var text = Loc.T("Lo que no se pudo leer ha vuelto a lo de fábrica, y los avisos con el texto de Muse quedan apagados si no se sabe cómo los tenías. Revísalos en Configuración. Tus permisos no cambian.");
+        if (_toasts?.Show(title, text, () => _ui.TryEnqueue(ShowMain)) != true)
+        {
+            _tray.Notify(title, text);
+        }
     }
 
     /// <summary>Una vez al día, si el usuario no lo apagó, pregunta a GitHub si hay una versión nueva.</summary>
@@ -938,6 +950,7 @@ public partial class App : Application
     private async Task ShutdownAsync()
     {
         _quitting = true;
+        if (AppSettings.Unsaved) AppSettings.Save();       // la última oportunidad de lo que no se pudo guardar
         EndLive();
         _main.ShowShutdown();
         _borderTimer.Stop();

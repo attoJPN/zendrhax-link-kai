@@ -192,7 +192,6 @@ class Permissions:
         self._tightened: dict[str, int] = {}        # cuántas veces el dueño apretó cada permiso esta sesión
         # «Sin preguntar» durante un rato. Solo en memoria: no se guarda, y al cerrar la app se acaba.
         self._free_until = 0.0      # reloj que no salta (``time.monotonic``); 0 si no hay
-        self._free_wall = 0.0       # la misma hora en el reloj de pared, para enseñarla
         # El archivo no es el que la app guardó: se cambió con la app cerrada. Se vuelve a lo de fábrica.
         state = own_files.seal_state(path)
         self.tampered = state in (own_files.BROKEN, own_files.UNREADABLE)
@@ -285,8 +284,7 @@ class Permissions:
             return 0.0
         with self._lock:
             self._free_until = time.monotonic() + seconds
-            self._free_wall = time.time() + seconds
-            return self._free_wall
+            return time.time() + seconds
 
     def free_end(self) -> bool:
         """Se vuelve a preguntar ya. True si había un rato abierto."""
@@ -294,9 +292,17 @@ class Permissions:
             return self._end_free()
 
     def free_until(self) -> float:
-        """La hora de reloj a la que se vuelve a preguntar; 0 si no hay nada abierto (o ya se acabó)."""
+        """La hora de reloj a la que se vuelve a preguntar; 0 si no hay nada abierto (o ya se acabó).
+
+        Se calcula al pedirla con lo que queda de verdad: si alguien cambió la hora de Windows a mitad, sigue bien.
+        """
+        left = self.free_left()
+        return time.time() + left if left else 0.0
+
+    def free_left(self) -> float:
+        """Los segundos que le quedan; 0 si no hay nada abierto. Es lo que decide: no depende de la hora de Windows."""
         with self._lock:
-            return self._free_wall if self._free_now() else 0.0
+            return self._free_until - time.monotonic() if self._free_now() else 0.0
 
     def free_kinds(self) -> list[str]:
         """Lo que ese rato deja sin preguntar ahora: lo que el dueño tiene en «preguntar»."""
@@ -312,7 +318,7 @@ class Permissions:
     def _end_free(self) -> bool:
         if not self._free_until:
             return False
-        self._free_until = self._free_wall = 0.0
+        self._free_until = 0.0
         # A Muse se le deja menos que hace un momento: lo que empezó con el rato abierto no sigue (``tightened``).
         for kind in FREE_KINDS:
             if self._modes.get(kind, ASK) == ASK:

@@ -154,6 +154,17 @@ class FreeForAWhileTest(unittest.TestCase):
                 clock.now += 601
                 self.assertEqual(ASK, self.permissions.mode("system.run"))
 
+    def test_what_is_left_ignores_the_wall_clock_and_the_hour_follows_it(self) -> None:
+        with Clock() as clock:
+            self.assertTrue(self.permissions.free_for(1800))
+            clock.now += 600
+            self.assertEqual(1200.0, self.permissions.free_left())
+            with mock.patch.object(permissions.time, "time", lambda: 9_000.0):      # cambió la hora de Windows
+                self.assertEqual(1200.0, self.permissions.free_left())
+                self.assertEqual(9_000.0 + 1200.0, self.permissions.free_until())
+            clock.now += 1200
+            self.assertEqual((0.0, 0.0), (self.permissions.free_left(), self.permissions.free_until()))
+
     def test_muse_is_told_it_is_temporary(self) -> None:
         with Clock():
             until = self.permissions.free_for(1800)
@@ -195,7 +206,8 @@ class OwnerOrderTest(unittest.TestCase):
         with Clock():
             self.free.take({"op": "set_free", "minutes": 30})
             self.assertEqual("free", self.sent[-1]["event"])
-            self.assertEqual(5_000_000.0 + 1000.0 + 1800, self.sent[-1]["until"])
+            self.assertEqual(1800.0, self.sent[-1]["left"])
+            self.assertNotIn("until", self.sent[-1])    # la hora se repite o salta con el cambio de horario
             self.assertIn("system.run", self.sent[-1]["kinds"])
             self.assertNotIn("screen.input", self.sent[-1]["kinds"])    # apagado de fábrica: sigue apagado
             self.assertTrue(FakeTimer.made[-1].started)
@@ -207,8 +219,32 @@ class OwnerOrderTest(unittest.TestCase):
             clock.now += 15 * 60 + 1
             FakeTimer.made[-1].call()
             self.assertEqual(["the time without asking is up"], self.forgotten)
-            self.assertEqual({"event": "free", "until": 0.0, "kinds": []}, self.sent[-1])
+            self.assertEqual({"event": "free", "left": 0.0, "kinds": []}, self.sent[-1])
             self.assertEqual(ASK, self.permissions.mode("system.run"))
+
+    def test_it_looks_often_so_a_suspended_pc_does_not_leave_it_open_on_screen(self) -> None:
+        # Suspendido, el temporizador se para y el reloj no: al despertar tiene que enterarse enseguida.
+        with Clock() as clock:
+            self.free.take({"minutes": 60})
+            self.assertLessEqual(FakeTimer.made[-1].seconds, 31)
+            sent = len(self.sent)
+            FakeTimer.made[-1].call()                   # aún queda: vuelve a mirar, sin decir nada
+            self.assertEqual((2, sent), (len(FakeTimer.made), len(self.sent)))
+            self.assertTrue(FakeTimer.made[-1].started)
+            clock.now += 3 * 3600                       # tres horas suspendido
+            FakeTimer.made[-1].call()
+            self.assertEqual(0.0, self.sent[-1]["left"])
+            self.assertEqual(["the time without asking is up"], self.forgotten)
+            self.assertEqual(2, len(FakeTimer.made))    # cerrado: ya no mira más
+
+    def test_a_timer_that_fires_after_the_owner_closed_it_says_nothing(self) -> None:
+        with Clock() as clock:
+            self.free.take({"minutes": 15})
+            self.free.take({"minutes": 0})
+            sent = len(self.sent)
+            clock.now += 20 * 60
+            FakeTimer.made[-1].call()
+            self.assertEqual((1, sent), (len(self.forgotten), len(self.sent)))
 
     def test_an_old_timer_does_not_end_a_newer_while(self) -> None:
         with Clock() as clock:
@@ -231,7 +267,7 @@ class OwnerOrderTest(unittest.TestCase):
                 self.assertEqual(ALLOW, self.permissions.mode("system.run"))
                 self.free.take({"minutes": bad})
                 self.assertEqual(ASK, self.permissions.mode("system.run"), repr(bad))
-                self.assertEqual(0.0, self.sent[-1]["until"])
+                self.assertEqual(0.0, self.sent[-1]["left"])
             self.assertEqual(8, len(self.forgotten))    # cada cierre olvida lo que iba a medias
 
     def test_pausing_ends_it_and_nothing_opens_while_paused(self) -> None:
@@ -241,11 +277,11 @@ class OwnerOrderTest(unittest.TestCase):
             self.free.paused()
             self.assertEqual(ASK, self.permissions.mode("system.run"))
             self.assertEqual(["the owner paused Muse"], self.forgotten)
-            self.assertEqual(0.0, self.sent[-1]["until"])
+            self.assertEqual(0.0, self.sent[-1]["left"])
             self.assertTrue(FakeTimer.made[-1].cancelled)
             self.free.take({"minutes": 30})             # en pausa no se abre
             self.assertEqual(ASK, self.permissions.mode("system.run"))
-            self.assertEqual(0.0, self.sent[-1]["until"])
+            self.assertEqual(0.0, self.sent[-1]["left"])
             sent = len(self.sent)
             self.free.paused()                          # sin nada abierto, la pausa no cuenta nada a la app
             self.assertEqual(sent, len(self.sent))

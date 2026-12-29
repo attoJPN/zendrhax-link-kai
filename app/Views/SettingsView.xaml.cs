@@ -94,6 +94,8 @@ public sealed partial class SettingsView : UserControl
             box.SelectedItem = box.Items.OfType<ComboBoxItem>().First(item => (string)item.Tag == keys);
         }
         ShowHotKeys();
+        AppSettings.SavedChanged += () => DispatcherQueue.TryEnqueue(ShowUnsaved);
+        ShowUnsaved();
         LanguageBox.SelectedItem = LanguageBox.Items.OfType<ComboBoxItem>()
             .First(item => (string)item.Tag == AppSettings.Language);
         _showing = false;
@@ -144,6 +146,10 @@ public sealed partial class SettingsView : UserControl
         Updater.Changed += () => DispatcherQueue.TryEnqueue(ShowUpdate);
         ShowUpdate();
     }
+
+    private void ShowUnsaved() => UnsavedBar.IsOpen = AppSettings.Unsaved;
+
+    private void OnSaveAgain(object sender, RoutedEventArgs e) => AppSettings.Save();
 
     private void ShowTheme() => ThemeBox.SelectedItem = ThemeBox.Items.OfType<ComboBoxItem>()
         .First(item => (string)item.Tag == AppSettings.Theme);

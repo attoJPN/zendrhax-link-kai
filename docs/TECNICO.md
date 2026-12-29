@@ -160,6 +160,7 @@ sustituye lo que depende de Linux:
 | `pc_help.py` | No sustituye nada: `device.help`, lo que Muse puede hacer en este PC ahora mismo y cómo |
 | `app_update.py` | No sustituye nada: lo que la app cuenta de su versión, para que Muse lo sepa y avise de una nueva |
 | `file_backup.py` | No sustituye nada: guarda cada archivo antes de que `file.create`, `file.write` o `file.edit` lo cambien, y añade `file.backups` y `file.restore` para deshacer |
+| `long_commands.py` | No sustituye nada: un comando que tarda sigue en segundo plano, y añade `system.job` para ver cómo va o pararlo |
 | `long_output.py` | No sustituye nada: guarda entera la salida de un comando que no cabe en un mensaje y devuelve su principio, su final y dónde está |
 | `projects.py` | No sustituye nada: la lista de carpetas de trabajo del dueño, que Muse ve en `device.help` con sus notas y el estado de git |
 | `quick_chat.py` | No sustituye nada: manda lo que el dueño escribe en el chat rápido y cuenta a la app qué hace y dice Muse |
@@ -1229,7 +1230,9 @@ lista corta de combinaciones con dos teclas de control: abrir el chat rápido
 ### Rutinas (`Routines.cs`, `RoutinesView.xaml`)
 
 Encargos del dueño guardados con nombre: hasta 30, de 4000 caracteres, con una
-hora «HH:mm» opcional.
+hora «HH:mm» opcional. La página las lista en una fila cada una (nombre, cuándo sale
+y si la última no llegó); el texto y los pasos se ven al tocarla. Las que cambiaron
+por fuera van primero y siempre abiertas.
 
 - Están en `routines.json`, en la carpeta de datos de la app. Los comandos de
   archivos de Muse rechazan esa carpeta y un comando que la nombre se pregunta
@@ -1797,6 +1800,56 @@ siempre, sin «permitir siempre» (`secret_env.asks`, motivo `secrets` en
 un programa puede leer el entorno de otro proceso del dueño. El registro solo
 dice cuántas variables parecen una clave, nunca sus nombres.
 
+### Los comandos que tardan (`long_commands.py`)
+
+**Por qué.** En una prueba con un Muse de verdad (23-12-2026), un `system.run` de
+145 segundos terminó bien, pero a los 128 Muse ya había dejado de esperarlo y lo
+lanzó otra vez. Es una sola observación; en otra, a los 100 segundos, sí esperó.
+Repetir una compilación solo pierde tiempo; repetir algo que instala, publica o
+borra, no.
+
+**Qué hace.** A los 90 segundos (`HAND_OVER_S`), `system.run` y `system.admin`
+contestan `still_running` con un identificador (`j-` y seis cifras al azar), lo
+último que escribió y que no lo repita. El comando sigue en su hilo, con el mismo
+aislamiento, y puede durar una hora (`MAX_S`) o lo que Muse pidiera en
+`timeout_ms`. Si por ese límite se iba a cortar en los 15 segundos siguientes, se
+le espera. Caben 8 a la vez; con más, el siguiente se espera entero, como antes.
+
+- **Al terminar**, `service_win.tell_long_commands` se lo escribe a Muse en el
+  chat: cuánto duró y el código de salida. **No lo que imprimió:** es texto de
+  fuera y en el chat llegaría como si lo dijera el dueño. Eso lo lee con
+  `system.job`. Cuentan 20 avisos por hora, como los de `muse-watch`; los demás
+  esperan. Si Muse ya leyó el resultado, no se le avisa. Va siempre al chat
+  principal: la orden no dice desde qué chat se dio.
+- **`system.job`** da el estado y lo último que escribió o, si acabó, todo lo que
+  habría devuelto; con `stop`, lo para (los de administrador, no). No pregunta: es
+  un comando que ya se dejó ejecutar. Con el permiso de comandos apagado, o en
+  pausa, no contesta. Se recuerdan los 20 últimos, en memoria.
+- **No se repite.** El mismo comando en la misma carpeta, mientras sigue en
+  marcha, se rechaza antes de preguntar al dueño (`WindowsExecutor.objection`). Se
+  compara el texto: uno escrito de otra forma pasa.
+- **La pausa lo corta** y no se avisa después; `system.job` dice que lo paró el
+  dueño. Al cerrar el motor también se corta. Mientras dura, el PC no se suspende.
+- **Con «Avisar a Muse de lo que pasa en el PC» apagado** sigue igual en segundo plano, pero se le
+  dice a Muse que no habrá aviso y que pregunte él.
+- **Dentro de una terminal** el fallo volvía: con el Muse del autor (23-12-2026), un
+  comando de 150 segundos se lanzó una sola vez, pasó a segundo plano y el aviso
+  llegó, pero Muse lo hizo con `muse-session … -Wait 100` y después gastó otra orden
+  en esperar un minuto más. Desde entonces `-Wait` tiene un tope de 75 segundos
+  (`sessions.MAX_WAIT_S`) y la guía, la ayuda y el propio mensaje de «sigue en
+  marcha» le dicen que deje un `muse-watch session` y cierre el turno. Repetida
+  la prueba ese día con la 0.1.146, Muse usó `system.run` sin terminal: una orden, el
+  paso a segundo plano a los 90 segundos, el aviso a los 150 y `system.job` para leer
+  el resultado, sin nada en medio. El tope dentro de una terminal no se ha visto
+  todavía con un Muse de verdad.
+- **En una rutina de pasos** no se aplica: cada paso espera su resultado, con los
+  límites de siempre (`WindowsExecutor.to_the_end`). Las herramientas MCP que
+  tardan tampoco pasan a segundo plano.
+
+El registro lleva el identificador, los segundos y el código de salida; nunca el
+comando ni su salida. Se prueba con PowerShell de verdad y un doble de Muse
+(`tests/test_long_commands.py`).
+
 ### La salida larga de un comando (`long_output.py`)
 
 Un mensaje a Muse lleva como mucho 96 KiB por flujo (es el límite del SDK).
@@ -2205,8 +2258,8 @@ el menú del icono junto al reloj ("Pausar a Muse" / "Reanudar a Muse").
   páginas, y el estado de la cabecera y del icono dice "En pausa".
 
 - Las terminales de `muse-session` que Muse dejó abiertas: de fábrica la pausa
-  no las toca (no es Muse actuando) y se cierran a mano en Permisos ›
-  Terminales. Con el interruptor "Cerrarlas al pausar a Muse" de esa pestaña
+  no las toca (no es Muse actuando) y se cierran a mano en la
+  página «En marcha». Con el interruptor "Cerrarlas al pausar a Muse" de esa página
   (`pause.terminals`, apagado de fábrica), la pausa las cierra también, con lo
   que corra dentro: se les pide a todas que cierren, se espera 3 s una sola
   vez y a la que siga abierta se le mata el árbol de procesos
@@ -2238,12 +2291,28 @@ se busque en su sitio y no en una lista larga:
 | Apps excluidas | Las apps que Muse no puede tocar y los gestores de contraseñas |
 | Carpetas cerradas (n) | Las carpetas personales, las del sistema y las que elija el dueño (`folder_lock.py`) |
 | Modo aislado | El interruptor `lock.isolated`, lo que cierra y lo que no (`isolation.py`), y su nivel estricto `lock.container`, con el aviso si este Windows no tiene el contenedor (`container.py`) |
-| Terminales (n) | Las terminales que Muse dejó abiertas: verlas, escribir en ellas o cerrarlas. También tiene su entrada en el menú |
 | Ya aceptado (n) | Lo que se marcó con «No volver a preguntarme por esto mismo», para quitarlo |
 
-Las dos últimas dicen en su nombre cuántas cosas hay, para no tener que entrar
-a mirar. Con la ventana estrecha, la fila de pestañas se desliza de lado (rueda
+«Carpetas cerradas» y «Ya aceptado» dicen en su nombre cuántas cosas hay, para no
+tener que entrar a mirar. Las terminales no están aquí: no llevan permiso y tienen
+su sitio en «En marcha». Con la ventana estrecha, la fila de pestañas se desliza de lado (rueda
 del ratón o arrastre) y la elegida se pone a la vista.
+
+### La página «En marcha» (`RunningView.xaml`, `BackgroundJob.cs`)
+
+Lo que Muse tiene funcionando sin que se vea una ventana. El menú dice cuántas
+cosas hay.
+
+- **Comandos en segundo plano** (los que pasaron de 90 segundos): qué es, cuánto
+  lleva y si va como administrador. Al tocar uno se ve el comando entero, la
+  carpeta y lo último que escribió. «Parar» pide confirmación y corta también los
+  de administrador. Los que terminaron quedan detrás de un enlace.
+- **Terminales:** ver, escribir o cerrar, y el interruptor «Cerrarlas al pausar».
+- El motor manda el evento `jobs` solo cuando cambia algo que no sea el reloj; los
+  segundos los cuenta la app. «Parar» es la orden `job_stop`, del dueño: Muse
+  recibe después un aviso que dice que lo paró él y que no lo repita.
+
+Las filas son `Controls/FoldRow`, el mismo listado que usa la página Rutinas.
 
 La ventana de la app no se deja encoger por debajo de 560 × 760 (píxeles
 independientes de la escala; `Win32.KeepAtLeast`, con el tamaño mínimo del
@@ -2301,7 +2370,7 @@ abre para una tarea y lo cierra solo.
   servidores MCP y todas las protecciones (frenos, carpetas, apps excluidas,
   modo aislado) quedan como están.
 - **Dónde vive:** en la memoria del motor (`Permissions._free_until`, con el
-  reloj monótono, para que cambiar la hora del PC no lo alargue). No se
+  reloj monótono, para que cambiar la hora del PC no lo alargue ni lo acorte). No se
   escribe en disco: `as_dict()` sigue devolviendo lo guardado y
   `effective()` lo que rige. Cerrar la app lo acaba.
 - **Cómo acaba:** al pasar el tiempo, cuando el dueño pulsa «Volver a
@@ -2314,9 +2383,18 @@ abre para una tarea y lo cierra solo.
   en pausa no se abre.
 - **Lo que sabe Muse:** `device.help` le dice que es temporal, hasta qué hora,
   y que no pida alargarlo.
-- **Lo que ve el dueño:** la tarjeta de Permisos con la hora a la que acaba y
-  lo que está abierto, y antes de abrirlo un aviso con la lista exacta. No se
-  enseña en la mascota ni en la bandeja.
+- **Lo que ve el dueño:** la tarjeta de Permisos con la hora a la que acaba,
+  cuánto queda y lo que está abierto, y antes de abrirlo un aviso con la lista
+  exacta. No se enseña en la mascota ni en la bandeja.
+- **Motor y app no se contradicen.** El motor manda los segundos que quedan
+  (`left`), no la hora, y la app los descuenta con un reloj que no cambia con
+  la hora de Windows; la hora solo se calcula para enseñarla. Hasta la 0.1.143
+  la app comparaba horas de pared, y en la madrugada en que se atrasa el reloj
+  daba por cerrado un rato que seguía abierto y quitaba el botón de acabarlo
+  (el motor respetaba el plazo). Ahora solo el motor lo da por cerrado: con el
+  tiempo agotado, o si no se entiende lo que dice, la tarjeta lo cuenta y deja
+  «Volver a preguntar ya». El motor mira cada 30 segundos si se acabó, para
+  avisar enseguida cuando el PC vuelve de estar suspendido.
 
 ### Enseñarle un archivo a Muse (`ShowToMuse.cs`)
 
@@ -2772,8 +2850,7 @@ dentro de una pseudoconsola de Windows (ConPTY, Windows 10 1809 o posterior):
   guarda qué texto está resaltado (vídeo inverso o color de fondo), que es
   como un menú marca la opción elegida; va debajo de la pantalla como
   `highlighted: line 3 "Guardar"`. No hay ratón: se maneja con teclas.
-- **El dueño la ve desde la app:** Permisos › "Terminales que Muse tiene
-  abiertas" lista las sesiones (el motor manda el evento `sessions` cuando
+- **El dueño la ve desde la app:** la página «En marcha» lista las sesiones (el motor manda el evento `sessions` cuando
   cambian) con "Ver" y "Cerrar". "Ver" abre `TerminalWindow`: la misma
   pantalla que lee Muse, refrescada cada 0,7 s (`session_screen`), una caja
   para escribir (`session_type`), "Parar (Ctrl+C)" y cerrar (`session_stop`).
@@ -2856,7 +2933,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `MainWindow.xaml` | Barra de título, menú lateral y el chat |
 | `Views/` | Las páginas Inicio, Conexión, la guía de vinculación, Actividad, Permisos, Proyectos, Vigilancia y Configuración |
 | `Controls/` | `SettingCard` (una fila de ajustes) y `PermissionCard` (un permiso con su selector) |
-| `AppSettings.cs` | Inicio con Windows, segundo plano, avisos, idioma y actualizaciones |
+| `AppSettings.cs`, `SettingsFile.cs` | Inicio con Windows, segundo plano, avisos, idioma y actualizaciones; cómo se lee y se guarda su archivo |
 | `Updater.cs` | Actualizaciones: consulta la última versión publicada en GitHub, baja su instalador, comprueba su huella y lo ejecuta |
 | `Loc.cs`, `Strings.En.cs` | El idioma: los textos se escriben en español y `Strings.En.cs` los traduce |
 | `Toasts.cs` | Notificaciones de Windows |
@@ -2877,6 +2954,15 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 se añade su traducción en `Strings.En.cs`. `python tools/check_strings.py`
 (en la raíz) avisa de los que falten o sobren.
 
+**Los ajustes de la app (`app-settings.json`).** Cada uno se lee por separado: uno
+con un tipo que no es el suyo vuelve a lo de fábrica y los demás se conservan.
+Un archivo dañado, o que no se deja leer, no impide abrir la app; se dice con un
+aviso, y los avisos con el texto de Muse quedan apagados si no se sabe cómo
+estaban. El archivo dañado se aparta en `app-settings.json.damaged`. Se guarda
+escribiendo aparte y cambiando el archivo de una vez; si no se puede, Configuración
+dice que el cambio vale solo hasta cerrar la app y deja volver a intentarlo, y
+al cerrar se intenta una vez más. Los permisos no están aquí: los guarda el motor.
+
 **Probar sin tocar la instalación.** Con `MUSEWIN_DATA_DIR` la app usa otra
 carpeta de datos (ajustes, sesión del chat, registros) y puede abrirse junto a
 la instalada.
@@ -2887,11 +2973,26 @@ la instalada.
 
 Deja `dist/ZendrhaxLink-Setup-<versión>.exe` (unos 70 MB). La versión es `0.1.N`: los dos
 primeros números salen de `app/ZendrhaxLink.csproj` y `N` es el número de commits (uno más si hay
-cambios sin confirmar). Configuración enseña además cuándo se compiló. No descarga nada:
-publica la app con .NET incluido, copia el Python con el que se creó
+cambios sin confirmar). Configuración enseña además cuándo se compiló.
+Publica la app con .NET incluido, copia el Python con el que se creó
 `engine/.venv` (sin pip, pruebas ni Tk), las bibliotecas que el motor usa, el
 motor y el SDK oficial, comprueba que el motor arranca con ese Python y
-compila `ZendrhaxLink.iss` con Inno Setup 6.
+compila `ZendrhaxLink.iss` con Inno Setup 6. Lo que falte (el .NET que se
+reparte, Opus y el ejecutor de contenedores) se baja de su sitio oficial.
+
+**Python y .NET van dentro, así que sus parches de seguridad llegan solo con una
+versión nueva de la app**: actualizar Windows no los cambia. Los dos están
+fijados, y el instalador no se genera si lo que quedó dentro es otra cosa:
+
+| Qué | Dónde se fija | Cómo se sube |
+|---|---|---|
+| Python | `engine/.python-version` y la huella de `tools/get_python.py` | Cambiar los dos y volver a crear `engine/.venv` |
+| .NET | `ShippedNetVersion` en `app/ZendrhaxLink.csproj` | Cambiarlo |
+
+Hasta la 0.1.143 se repartía el Python que hubiera en el PC (3.13.6) y el último
+.NET que conociera el SDK instalado (10.0.9), los dos con meses de retraso. Se
+pasó a Python 3.14 porque la rama 3.13 ya solo publica código fuente, sin
+versión para Windows. Conviene mirarlo cada mes: .NET saca parches el segundo martes.
 
 - Se instala para el usuario actual, sin administrador, en la carpeta
   `Programs/ZendrhaxLink` de `%LOCALAPPDATA%`. Instalar encima actualiza; una
@@ -3264,7 +3365,14 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 ## Requisitos
 
 - Windows 11 con Bluetooth LE en rol de periférico.
-- Python 3.13 (el motor) y el SDK de .NET 10 (la app).
+- El SDK de .NET 10 (la app) y Python 3.14 (el motor). El Python exacto lo pone
+  `tools/get_python.py` en `engine/.python`, sin instalar nada en el PC:
+
+  ```powershell
+  $python = python tools/get_python.py
+  & "$python\python.exe" -m venv engine/.venv
+  engine\.venv\Scripts\python.exe -m pip install -r engine/requirements.txt
+  ```
 - Un token SDK de <https://gadgets.muse.ai/settings/sdk-tokens>. Es una
   credencial: no se guarda en el repositorio.
 - La app de Muse en el móvil, para emparejar.
@@ -3411,8 +3519,15 @@ y en cada pull request, en un Windows de GitHub recién creado:
 
 | Trabajo | Qué hace |
 |---|---|
-| Motor (Python) | Instala `engine/requirements.txt` en un entorno nuevo, pasa `engine/tests` y comprueba con `tools/check_strings.py` que cada texto de la app tiene traducción |
+| Motor (Python) | Con el mismo Python que se reparte, Opus y el ejecutor de contenedores, instala `engine/requirements.txt` en un entorno nuevo, pasa `engine/tests` y comprueba con `tools/check_strings.py` que cada texto de la app tiene traducción |
 | App (C#) | Compila `app/` y pasa `tests/windows` |
+| Lo que va en el instalador | Monta el paquete entero (`build.ps1 -SkipInstaller`): versiones de Python y .NET, huellas, y que el motor arranca. Sin instalador ni firma |
+
+- **Verde no es lo mismo que todo probado.** `tools/run_tests.py` enseña cada
+  prueba saltada con su motivo y deja la cuenta por archivo en el resumen de la
+  ejecución. Las del contenedor de Microsoft solo corren donde Windows lo tiene.
+- Las acciones de GitHub van fijadas por su commit entero, y
+  `.github/dependabot.yml` propone las nuevas una vez al mes en un pull request.
 
 - `engine/requirements.txt` fija cada biblioteca a una versión exacta y a la
   huella de su archivo (`--require-hashes`): pip rechaza cualquier otro, aquí y
@@ -3445,7 +3560,7 @@ Desde la raíz, con el entorno de Python preparado y el SDK de .NET 10 instalado
 ejecuta en PowerShell
 
 ```powershell
-engine\.venv\Scripts\python.exe -m unittest discover -s engine/tests
+engine\.venv\Scripts\python.exe -X utf8 tools/run_tests.py
 engine\.venv\Scripts\python.exe tools/check_strings.py
 dotnet run --project tests/windows/WindowsChecks.csproj -c Release
 dotnet build app/ZendrhaxLink.csproj -c Release -p:Platform=x64
@@ -3473,6 +3588,8 @@ Dicho tal cual, para la versión que incluye el modo aislado y lo que vino con �
 | Qué | Cómo se ha probado |
 |---|---|
 | Motor y app | Pruebas automáticas en cada cambio, en el PC del autor y en GitHub. Cubren la lógica, no un Muse de verdad. |
+| El cambio a Python 3.14 | Todas las pruebas del motor, y consultar el adaptador Bluetooth y los aparatos de sonido, con el Python del paquete. **Vincular, el uso con un Muse de verdad y una llamada, con este Python, todavía no.** |
+| Ajustes de la app dañados o sin poder guardarse | Con archivos inventados, y en una copia de la app: abrió con un ajuste estropeado, avisó de un cambio sin guardar y lo guardó al reintentar. Un disco lleno de verdad, no. |
 | Uso diario | Un solo PC: Windows 11, x64, adaptador Bluetooth Realtek. |
 | Actualizar desde la versión anterior | En ese PC, en cada versión, con la app en uso. Desde versiones antiguas, no. |
 | Vinculación | A mano en ese PC, varias veces, hasta la serie 0.1.8x. No se repite en cada versión, ni se ha hecho en un PC limpio o con otros adaptadores. |

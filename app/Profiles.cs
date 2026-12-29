@@ -116,7 +116,7 @@ public static class PermissionProfiles
     /// y qué tocar para bajarlo. ``modes`` son los permisos como valen ahora (con un rato «sin preguntar» ya contado);
     /// ``freeUntil`` dice que parte de eso es de un rato y hasta cuándo.
     /// </summary>
-    public static Posture PostureOf(IReadOnlyDictionary<string, string> modes, DateTime? freeUntil = null)
+    public static Posture PostureOf(IReadOnlyDictionary<string, string> modes, DateTimeOffset? freeUntil = null)
     {
         string Now(string command, string unset) => modes.TryGetValue(command, out var now) ? now : unset;
         bool On(string command, string unset = "deny") => Now(command, unset) == "allow";

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="MuseWindows.Views.RunningView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:MuseWindows.Controls">
+    <ScrollViewer>
+        <StackPanel MaxWidth="1150" Padding="32,18,32,40" Spacing="8">
+            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="En marcha" />
+            <TextBlock Margin="0,0,0,12"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="Lo que Muse tiene funcionando en este PC sin que se vea una ventana. Toca una línea para ver más."
+                       TextWrapping="Wrap" />
+
+            <TextBlock x:Name="JobsHeading" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <TextBlock Margin="0,0,0,4"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Text="Un comando que pasa de 90 segundos sigue aquí solo, y el PC avisa a Muse cuando termina."
+                       TextWrapping="Wrap" />
+            <TextBlock x:Name="NoJobsText" Text="Ninguno ahora mismo." />
+            <StackPanel x:Name="JobsList" Spacing="4" />
+            <HyperlinkButton x:Name="EndedButton"
+                             Margin="0,2,0,0"
+                             Padding="0,4"
+                             Click="OnEnded"
+                             Visibility="Collapsed" />
+            <StackPanel x:Name="EndedList" Spacing="4" Visibility="Collapsed" />
+
+            <TextBlock x:Name="SessionsHeading" Margin="0,24,0,0" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <TextBlock Margin="0,0,0,4"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Text="Las que Muse dejó abiertas. Con «Ver» lees lo que hay en cada una y puedes escribir en ella."
+                       TextWrapping="Wrap" />
+            <TextBlock x:Name="NoSessionsText" Text="Ninguna ahora mismo." />
+            <StackPanel x:Name="SessionsList" Spacing="4" />
+            <controls:PermissionCard x:Name="PauseTerminalsCard"
+                                     Margin="0,8,0,0"
+                                     CanAsk="False"
+                                     Command="pause.terminals"
+                                     Description="Al pausar a Muse se cierran también estas terminales, con lo que esté en marcha dentro (una compilación, un servidor). Viene apagado: sin esto, la pausa las deja seguir."
+                                     Glyph="&#xE769;"
+                                     Header="Cerrarlas al pausar a Muse" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -138,6 +138,9 @@ _SAY = {
         "time": lambda a, l: f"es la hora del recordatorio de las {clock(a['when'], l)}{_late(a.get('late'), l)}",
         "session_done": lambda a, l: f"terminó el comando de la terminal «{clean(a['target'])}»{_result(a.get('result'), l)}",
         "session_ended": lambda a, l: f"lo que corría en la terminal «{clean(a['target'])}» terminó{_result(a.get('result'), l)}",
+        "job_done": lambda a, l: f"terminó un comando largo de Muse, tras {span(a['took'], l)}{_result(a.get('result'), l)}",
+        "job_late": lambda a, l: f"un comando largo de Muse se cortó al llegar a su límite, tras {span(a['took'], l)}",
+        "job_stopped": lambda a, l: f"el dueño paró desde la app un comando largo de Muse, tras {span(a['took'], l)}",
         "closed": lambda a, l: f"el programa «{clean(a['target'])}» ya no está abierto",
         "window_still": lambda a, l: f"cambió lo que pone la ventana «{clean(a['target'])}» y ya está quieta",
         "window_moving": lambda a, l: f"la ventana «{clean(a['target'])}» lleva media hora cambiando sin parar",
@@ -163,6 +166,9 @@ _SAY = {
         "time": lambda a, l: f"it is time for the {clock(a['when'], l)} reminder{_late(a.get('late'), l)}",
         "session_done": lambda a, l: f"the command in the terminal \"{clean(a['target'])}\" finished{_result(a.get('result'), l)}",
         "session_ended": lambda a, l: f"what ran in the terminal \"{clean(a['target'])}\" ended{_result(a.get('result'), l)}",
+        "job_done": lambda a, l: f"a long command of Muse's ended after {span(a['took'], l)}{_result(a.get('result'), l)}",
+        "job_late": lambda a, l: f"a long command of Muse's was stopped at its time limit, after {span(a['took'], l)}",
+        "job_stopped": lambda a, l: f"the owner stopped a long command of Muse's from the app, after {span(a['took'], l)}",
         "closed": lambda a, l: f"the program \"{clean(a['target'])}\" is no longer running",
         "window_still": lambda a, l: f"what the window \"{clean(a['target'])}\" says changed, and it is still now",
         "window_moving": lambda a, l: f"the window \"{clean(a['target'])}\" has kept changing for half an hour",
@@ -195,6 +201,12 @@ _TEXT = {
             "breve, en su idioma, qué pasó y qué hiciste."),
         "asked": "Tú pediste este aviso (muse-watch {id}).",
         "note": "Tu nota: {note}",
+        "job": (
+            "Es el comando {id}, que lanzaste tú y siguió en segundo plano. No lo lances otra vez: lee lo que devolvió "
+            "con system.job e id {id}, sigue con lo que estabas haciendo y cuéntaselo al dueño breve, en su idioma."),
+        "job_stopped": (
+            "Es el comando {id}, que lanzaste tú. No lo lances otra vez salvo que el dueño te lo pida; hasta dónde llegó "
+            "lo dice system.job con id {id}. No hace falta que se lo cuentes: fue él."),
         "keeps": "Sigue vigilando; `muse-watch cancel {id}` lo para.",
         "with_note": "Haz lo que dice tu nota y cuéntaselo al dueño breve, en su idioma.",
         "without_note": "Cuéntaselo al dueño breve, en su idioma.",
@@ -235,6 +247,13 @@ _TEXT = {
             "in their language, what happened and what you did."),
         "asked": "You asked for this (muse-watch {id}).",
         "note": "Your note: {note}",
+        "job": (
+            "It is the command {id}, which you ran and went on in the background. Do not run it again: read what it "
+            "returned with system.job and id {id}, go on with what you were doing and tell the owner briefly, in "
+            "their language."),
+        "job_stopped": (
+            "It is the command {id}, which you ran. Do not run it again unless the owner asks; system.job with id {id} "
+            "says how far it got. No need to tell them: it was them."),
         "keeps": "It keeps watching; `muse-watch cancel {id}` stops it.",
         "with_note": "Do what your note says and tell the owner briefly, in their language.",
         "without_note": "Tell the owner briefly, in their language.",
@@ -324,6 +343,12 @@ def for_watch(lang: str, pc_name: str, what: str, watch_id: str, note: str, repe
         guidance.append(text["keeps"].format(id=clean(watch_id)))
     guidance.append(text["with_note" if note else "without_note"])
     return compose(lang, pc_name, [what], guidance)
+
+
+def for_job(lang: str, pc_name: str, fact: object, job_id: str) -> str:
+    """Terminó un comando que había pasado a segundo plano (``long_commands``)."""
+    guidance = "job_stopped" if getattr(fact, "key", "") == "job_stopped" else "job"
+    return compose(lang, pc_name, [sentence(fact, lang)], [_TEXT[_lang(lang)][guidance].format(id=clean(job_id))])
 
 
 def with_routine(lang: str, text: str, name: str, how: dict) -> str:

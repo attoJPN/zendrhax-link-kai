@@ -52,16 +52,16 @@ the chat first. Afterwards, say what you changed.
 
 ## Sessions: a terminal that stays open
 
-`system.run` starts a new PowerShell each time and forgets everything. For
-several steps, long jobs, or a program that asks questions, use
-`muse-session` inside it:
+`system.run` starts a new PowerShell each time and forgets all. For
+several steps, or a program that asks questions, use `muse-session`:
 
 - `muse-session start build -Cwd C:\proj` opens a session called `build`. It
   keeps its folder, variables and running programs between commands.
-- `muse-session send build 'npm test' -Wait 120` runs a command in it and
-  prints its output. If it is not done after `-Wait` seconds (15 by default,
-  580 at most) it keeps running: `muse-session read build -Wait 120` prints
-  what came next. Give `system.run` a `timeout_ms` longer than the wait.
+- `muse-session send build 'npm test' -Wait 30` runs a command in it and
+  prints its output. Not done after `-Wait` seconds (75 at most)? It goes on:
+  leave `muse-watch session build '<note>'` and end your turn, do not wait.
+- One long command needs no session: past 90 s `system.run` goes on by
+  itself and this PC messages you.
 - Also `run` (a background job), `list`, `stop build` and `help`.
 
 Quote the command in single quotes (double a `'` inside).

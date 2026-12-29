@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextlib
 import ctypes
 import functools
 import hashlib
@@ -34,14 +35,14 @@ from musegadget.link_client import Outcome, acknowledgement
 from musegadget.muse_turn import Reply, _bare_message_id, _update_reply
 from musegadget.service import Service
 
-from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects, writing_from
+from musewin import app_update, awake, caution, file_backup, first_setup, long_commands, long_output, mcp_servers, pc_help, presence, projects, writing_from
 from musewin import approvals, container, exclusions, folder_lock, free_while, isolation, local_paths, screen_text, secret_env, vaults, write_view
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, elevated, notices, own_files, pair_assistant, pause, profiles, senses
 from musewin import chat_extras, chat_shapes, muse_picture, pointing, press_brake, quick_chat, project_access, screen, screen_use, secret_store, sessions, step_routines, ten_voice as ten_voice_mod, text_files, voice_talk, watches, window_pick, window_watch
-from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
+from musewin.executor_win import WindowsExecutor, kill_tree, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
 
@@ -563,6 +564,15 @@ class WindowsService(Service):
             if self.activity is not None:
                 self.activity.record(name, params, decision, result, int((time.monotonic() - started) * 1000))
             return result
+        if name == long_commands.COMMAND:   # cómo va, o parar, lo que ya se le dejó ejecutar: no se pregunta
+            jobs = getattr(self.executor, "jobs", None)
+            needs = jobs.kind(params) if jobs is not None else long_commands.KINDS[0]
+            off = self.approver.off(needs) if self.approver is not None else None
+            result = error(_REFUSALS[off]) if off else self.executor.run(name, params, timeout_ms)
+            if self.activity is not None:
+                self.activity.record(name, params if isinstance(params, dict) else {}, off or Decision.AUTO, result,
+                                     int((time.monotonic() - started) * 1000))
+            return result
         refused = self._network(name, params)
         if refused is not None:         # lleva a otro equipo, y el dueño no lo ha aceptado: no se toca nada más
             decision, result = refused
@@ -637,7 +647,9 @@ class WindowsService(Service):
                 log.info("%s not run: protected while its permission was awaited", name)
             elif decision.allowed:
                 began_ms = int(time.time() * 1000)
-                with self.screen_use.during(name):
+                # Un paso de una rutina espera su resultado; lo demás, si tarda, sigue en segundo plano.
+                whole = getattr(self.executor, "to_the_end", None) if withdrawn is not None else None
+                with self.screen_use.during(name), (whole() if whole is not None else contextlib.nullcontext()):
                     result = self.executor.run(name, self._to_its_chat(name, params, decision), timeout_ms)
                 if name == "screen.input" and self.approver is not None and self.executor.asks_first():
                     # Vio qué iba a pulsar y no lo pulsó: se pregunta ahora, y solo con un sí se hace.
@@ -2070,6 +2082,23 @@ async def watch_sessions(send: Callable[[dict], None], poll_s: float = 1.0) -> N
         await asyncio.sleep(poll_s)
 
 
+async def watch_jobs(send: Callable[[dict], None], jobs: long_commands.Jobs, poll_s: float = 1.0) -> None:
+    """Le cuenta a la app los comandos que siguen en segundo plano, cuando cambia algo más que el reloj."""
+    shown: list | None = None
+    while True:
+        try:
+            listing = await asyncio.to_thread(jobs.for_owner)
+            now = [{**job, "running_s": 0, "ended_s_ago": 0} for job in listing]
+            if now != shown:
+                shown = now
+                send({"event": "jobs", "jobs": listing})
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("could not list the background commands")
+        await asyncio.sleep(poll_s)
+
+
 async def keep_awake(keeper: awake.Awake, poll_s: float = 20.0) -> None:
     """Suelta el PC cuando Muse deja de trabajar, y lo retoma si una sesión suya sigue ocupada."""
     while True:
@@ -2218,6 +2247,49 @@ async def guard_settings(kept: dict, activity: ActivityLog | None, send: Callabl
         await asyncio.sleep(poll_s)
 
 
+async def tell_long_commands(service: WindowsService, jobs: long_commands.Jobs, allowed: Callable[[], bool],
+                             activity: ActivityLog | None, language: Callable[[], str], pc_name: str = "PC",
+                             poll_s: float = 1.0) -> None:
+    """Le dice a Muse que terminó un comando que siguió en segundo plano. Cómo acabó, nunca lo que imprimió.
+
+    Lo que no puede salir (sin conexión, o demasiados avisos en una hora) espera a la pasada siguiente.
+    """
+    recent: collections.deque[float] = collections.deque()
+    failing = False
+    while True:
+        await asyncio.sleep(poll_s)
+        try:
+            session = service.live
+            if not allowed() or session is None or not session.registered.is_set():
+                continue
+            for job in jobs.unsaid():
+                now = time.monotonic()
+                while recent and now - recent[0] > 3600:
+                    recent.popleft()
+                if len(recent) >= watches.MAX_PER_HOUR:
+                    break
+                fact, lang = jobs.fact(job), language()
+                try:
+                    await session.send_chat(notices.for_job(lang, pc_name, fact, job.id))
+                except Exception as exc:
+                    if not failing:
+                        log.warning("long command %s: the message could not be sent, will keep trying: %s",
+                                    job.id, type(exc).__name__)
+                    failing = True
+                    break
+                failing = False
+                job.told = True
+                recent.append(now)
+                log.info("long command %s: told the Muse it ended", job.id)
+                if activity is not None:
+                    activity.record("pc.notice", {"what": notices.said(fact, lang)}, Decision.AUTO, {"ok": True},
+                                    int((time.monotonic() - now) * 1000))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("telling the Muse about a long command failed")
+
+
 async def tell_update(service: WindowsService, update: app_update.AppUpdate, allowed: Callable[[], bool],
                       activity: ActivityLog | None, poll_s: float = 20.0) -> None:
     """Le dice a Muse, una vez por versión, que hay una versión nueva de la app.
@@ -2332,6 +2404,8 @@ def run(app: bool = False) -> int:
     # El PC solo le escribe a Muse por su cuenta si el dueño lo deja.
     may_notify = lambda: permissions.mode("pc.notice") != "deny" and not brake.active     # noqa: E731
     executor.may_notify = may_notify
+    # Lo que tarda sigue solo, y al terminar se le dice a Muse en el chat (``tell_long_commands``).
+    executor.jobs = long_commands.Jobs(kill_tree, may_notify)
     probes = watches.Probes(sessions_dir(), window_watch.Windows(
         lambda: permissions.mode("screen.capture") == "allow", executor.last_read))
     # Lo que el PC le escribe a Muse sale en el chat: la frase para el dueño va en el idioma de la app.
@@ -2373,6 +2447,8 @@ def run(app: bool = False) -> int:
         lambda: any(item.get("busy") for item in sessions.listing(sessions_dir())),
         on_change=(lambda holding, reason: link.send({"event": "awake", "holding": holding, "reason": reason}))
         if link else None)
+    # Un comando en segundo plano también es una orden de Muse en marcha: el PC no se suspende a la mitad.
+    executor.jobs.on_begin, executor.jobs.on_end = keeper.begin, keeper.end
     # Con la app, el dueño puede responder a los permisos desde el chat cuando no está en el PC.
     chat = ChatApprovals(link, lambda: permissions.mode("chat.approve") == "allow", identity.node_id,
                          admin=lambda: permissions.mode("chat.approve.admin") == "allow") if link else None
@@ -2606,6 +2682,13 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "session_stop":
                     sessions.stop(sessions_dir(), message.get("name"))
                     link.send({"event": "sessions", "sessions": sessions.listing(sessions_dir())})
+                elif message.get("op") == "job_stop":
+                    # Solo lo manda la app, por un clic del dueño. En un hilo: matar el árbol puede tardar.
+                    def stop_job(asked=message.get("id")) -> None:
+                        executor.jobs.stop_by_owner(asked)
+                        link.send({"event": "jobs", "jobs": executor.jobs.for_owner()})
+
+                    threading.Thread(target=stop_job, name="musewin-job-stop", daemon=True).start()
                 elif message.get("op") == "set_token":
                     # Solo se responde si quedó guardado: el token no vuelve a salir de aquí.
                     problem = first_setup.save_token(message.get("token"))
@@ -2849,10 +2932,13 @@ def run(app: bool = False) -> int:
         tasks = [asyncio.ensure_future(guard_settings(kept, activity, send)),
                  asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send)),
                  asyncio.ensure_future(sense_pc(service, watching, may_notify, activity)),
+                 asyncio.ensure_future(tell_long_commands(service, executor.jobs, may_notify, activity, spoken,
+                                                          platform.node() or "PC")),
                  asyncio.ensure_future(tell_update(service, update, may_notify, activity)),
                  asyncio.ensure_future(keep_awake(keeper))]
         if send is not None:
             tasks.append(asyncio.ensure_future(watch_sessions(send)))
+            tasks.append(asyncio.ensure_future(watch_jobs(send, executor.jobs)))
         try:
             await service.run()
         finally:
@@ -2878,5 +2964,6 @@ def run(app: bool = False) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        executor.interrupt()        # un comando en segundo plano no se queda sin nadie que lo siga
         sessions.stop_all(sessions_dir())
     return 0

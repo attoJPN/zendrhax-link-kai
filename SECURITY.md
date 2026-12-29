@@ -277,6 +277,11 @@ in other words or say "no".
   real notice. The rest was
   tested with a stand-in for Muse and for the screen, and the proposal window
   in a copy of the app with a simulated engine.
+- That a long command goes on in the background and Muse waits for the message
+  instead of running it again (`system.job`): seen twice with a real Muse. It did
+  not repeat it and the message arrived; the first time it spent a turn waiting
+  in a terminal, the second time none. Stopping one, from the app or by Muse, was
+  tried only with stand-ins.
 - Pairing on a clean PC and with Bluetooth adapters other than the author's.
 - Muse looking at a picture or a PDF page on disk (`file.view`): seen once
   with a real Muse on the author's PC (one picture and one PDF page, under a
@@ -289,7 +294,14 @@ in other words or say "no".
   by the app.
 - "No questions for a while": tested with a stand-in for Muse and for the
   clock, and seen in a copy of the app with a simulated engine. Not with a
-  real Muse.
+  real Muse. Up to 0.1.143, on the night the clocks go back, the app could say
+  that Muse was asking again while the period was still open, and take away the
+  button to end it; the period itself never lasted longer than chosen. Now the
+  app shows what the engine says is left, and only the engine closes it.
+- Python and .NET come inside the installer, so their security fixes reach you
+  only with a new version of this app: updating Windows does not change them.
+  Up to 0.1.143 they were several months behind. Now the versions are fixed in
+  the repository, and the installer is not built with any others.
 - Reading documents (`file.doc`): tested with made-up Word, Excel and
   PowerPoint files, with the templates Office ships, and with a generated PDF
   read by Windows' real text recognition. Not tested: a real Muse, large
@@ -605,6 +617,10 @@ cosas, contesta con otras palabras o di «no».
   rutina lanzada sola por un aviso, se probaron solo con dobles, no con un
   Muse, una lista ni un aviso de verdad. El resto se probó con un doble de Muse y de la pantalla, y la ventana
   de la propuesta en una copia de la app con un motor simulado.
+- Que un comando largo siga en segundo plano y Muse espere el aviso en vez de
+  repetirlo (`system.job`): visto dos veces con un Muse de verdad. No lo repitió y
+  el aviso llegó; la primera gastó un turno esperando en una terminal y la segunda,
+  ninguno. Pararlo, desde la app o por orden de Muse, se probó solo con dobles.
 - La vinculación en un PC limpio y con adaptadores Bluetooth distintos del del
   autor.
 - Que Muse mire una imagen o una página de PDF del disco (`file.view`):
@@ -618,7 +634,14 @@ cosas, contesta con otras palabras o di «no».
   esos componentes no lo contendría la app.
 - «Sin preguntar durante un rato»: probado con un doble de Muse y del
   reloj, y visto en una copia de la app con un motor simulado. Con un Muse
-  de verdad, no.
+  de verdad, no. Hasta la 0.1.143, en la madrugada en que se atrasa el reloj la
+  app podía decir que ya se preguntaba con el rato todavía abierto, y quitar el
+  botón para acabarlo; el rato nunca duró más de lo elegido. Ahora la app
+  enseña lo que el motor dice que queda, y solo el motor lo cierra.
+- Python y .NET van dentro del instalador, así que sus arreglos de seguridad te
+  llegan solo con una versión nueva de esta app: actualizar Windows no los
+  cambia. Hasta la 0.1.143 llevaban varios meses de retraso. Ahora las versiones
+  están fijadas en el repositorio, y el instalador no se genera con otras.
 - Leer documentos (`file.doc`): probado con Word, Excel y PowerPoint
   inventados, con las plantillas que trae Office y con un PDF generado que
   lee el reconocimiento de texto de Windows de verdad. Sin probar: un Muse de

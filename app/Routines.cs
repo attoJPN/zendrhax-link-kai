@@ -459,6 +459,20 @@ public static class Routines
         Save(all);
     }
 
+    /// <summary>La línea de una rutina en el listado: lo que falla primero y, si no falla nada, cuándo sale y qué hace.</summary>
+    public static string Line(Routine routine)
+    {
+        if (routine.Strange) return Loc.T("Cambió por fuera de la app: ábrela y revísala");
+        var parts = new List<string>();
+        if (routine.LastRun.Length > 0 && routine.State == Routine.Failed) parts.Add(Loc.T("La última vez no llegó"));
+        if (routine.LastRun.Length > 0 && routine.State == Routine.Pending) parts.Add(Loc.T("La última vez, sin confirmar"));
+        parts.Add(routine.Timed ? Loc.T("Cada día a las {0}", routine.At) : Loc.T("Solo cuando la mandes tú"));
+        var steps = RoutineSteps.Count(routine.Steps);
+        if (steps > 0) parts.Add(steps == 1 ? Loc.T("1 paso") : Loc.T("{0} pasos", steps));
+        if (routine.RunsAlone) parts.Add(Loc.T("puede lanzarse sola"));
+        return string.Join(" · ", parts);
+    }
+
     /// <summary>Solo para las comprobaciones: como una app recién abierta.</summary>
     public static void Forget()
     {

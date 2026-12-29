@@ -162,6 +162,7 @@ public sealed class ActivityEntry
         "file.create" => Loc.T("Crear un archivo de texto"),
         "file.restore" => Loc.T("Deshacer un cambio en un archivo"),
         "file.backups" => Loc.T("Ver las copias de archivos guardadas"),
+        "system.job" => Loc.T("Ver cómo va un comando largo"),
         "device.health" => Loc.T("Ver el estado del PC"),
         "device.help" => Loc.T("Consultar qué puede hacer en este PC"),
         "device.presence" => Loc.T("Ver si estás en el PC"),
@@ -324,10 +325,6 @@ public sealed class AllowRule
 /// <summary>Una terminal o sesión que Muse tiene abierta en el PC (muse-session).</summary>
 public sealed class MuseSession
 {
-    public string ViewLabel => Loc.T("Ver");
-
-    public string CloseLabel => Loc.T("Cerrar");
-
     public string Name { get; init; } = "";
 
     /// <summary>"terminal", "session" o "job".</summary>
@@ -351,7 +348,7 @@ public sealed class MuseSession
         {
             var where = Cwd.Length > 0 ? Loc.T("En {0}", Cwd) : "";
             var what = Last.Length == 0 ? "" : Busy ? Loc.T("Ejecutando: {0}", Last) : Loc.T("Lo último: {0}", Last);
-            return where.Length > 0 && what.Length > 0 ? where + " · " + what : where + what;
+            return where.Length > 0 && what.Length > 0 ? what + " · " + where : where + what;     // qué hace, antes que dónde
         }
     }
 }
@@ -706,6 +703,10 @@ public sealed class EngineClient
     public event Action<string, bool, string, IReadOnlyList<McpTool>>? McpTested;
     public ObservableCollection<MuseSession> Sessions { get; } = new();
 
+    /// <summary>Los comandos que siguen en segundo plano y los que acabaron hace poco; el más reciente primero.</summary>
+    public IReadOnlyList<BackgroundJob> Jobs { get; private set; } = [];
+    public event Action? JobsChanged;
+
     /// <summary>La respuesta a <see cref="RequestSessionScreen"/>.</summary>
     public event Action<SessionScreen>? SessionScreenArrived;
 
@@ -769,14 +770,30 @@ public sealed class EngineClient
     public bool Paused { get; private set; }
     public event Action? PauseChanged;
 
-    /// <summary>Hasta cuándo no se pregunta lo que el dueño normalmente pregunta (<see cref="FreeWhile"/>); null si no hay rato abierto.</summary>
-    public DateTime? FreeUntil { get; private set; }
+    private FreeWhile.Open? _free;
+    private long _freeHeard;
+
+    /// <summary>El reloj de lo que queda: no cambia con la hora de Windows y sigue contando con el PC suspendido.</summary>
+    internal Func<long> Ticks { get; init; } = () => Environment.TickCount64;
+
+    /// <summary>
+    /// Hay un rato «sin preguntar» (<see cref="FreeWhile"/>) abierto, o no está claro que se haya cerrado. Lo cierra
+    /// solo el motor: mientras no lo diga, se enseña abierto y se puede acabar.
+    /// </summary>
+    public bool FreeNow => _free is not null;
+
+    /// <summary>Se entendió lo que dijo el motor.</summary>
+    public bool FreeSure => _free?.Sure != false;
+
+    /// <summary>Lo que le queda; cero si se está acabando o no se sabe.</summary>
+    public TimeSpan FreeLeft => _free is { Sure: true } free && free.Left - TimeSpan.FromMilliseconds(Ticks() - _freeHeard) is var left && left > TimeSpan.Zero
+        ? left : TimeSpan.Zero;
+
+    /// <summary>El instante en que se vuelve a preguntar; null si no hay rato abierto o no se sabe.</summary>
+    public DateTimeOffset? FreeUntil => FreeLeft > TimeSpan.Zero ? DateTimeOffset.UtcNow + FreeLeft : null;
 
     /// <summary>Lo que ese rato deja sin preguntar.</summary>
-    public IReadOnlyList<string> FreeKinds { get; private set; } = [];
-
-    /// <summary>El rato sigue abierto: la app no se fía solo de que el motor avise del final.</summary>
-    public bool FreeNow => FreeUntil is { } until && until > DateTime.Now;
+    public IReadOnlyList<string> FreeKinds => _free?.Kinds ?? [];
 
     public event Action? FreeChanged;
 
@@ -1518,7 +1535,7 @@ public sealed class EngineClient
         Permissions.Clear();
         PermissionsChanged?.Invoke();
         // El rato «sin preguntar» vive en el motor: sin él, se acabó.
-        (FreeUntil, FreeKinds) = (null, []);
+        _free = null;
         FreeChanged?.Invoke();
         Profiles.Clear();
         Profile = "";
@@ -1526,6 +1543,8 @@ public sealed class EngineClient
         _restartPending = false;
         Pairing = new();
         PairingChanged?.Invoke();
+        Jobs = [];          // viven lo que el motor: con él se cortaron
+        JobsChanged?.Invoke();
         ScreenInUse = false;
         ScreenUseChanged?.Invoke();
         Mark = null;
@@ -1959,7 +1978,7 @@ public sealed class EngineClient
                     PermissionsChanged?.Invoke();
                     break;
                 case "free":
-                    (FreeUntil, FreeKinds) = FreeWhile.Read(message, DateTime.Now);
+                    (_free, _freeHeard) = (FreeWhile.Read(message), Ticks());
                     FreeChanged?.Invoke();
                     break;
                 case "profiles":
@@ -2009,6 +2028,32 @@ public sealed class EngineClient
                             });
                         }
                     }
+                    break;
+                case "jobs":
+                    var jobs = new List<BackgroundJob>();
+                    if (message.TryGetProperty("jobs", out var jobListed) && jobListed.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var job in jobListed.EnumerateArray())
+                        {
+                            jobs.Add(new BackgroundJob
+                            {
+                                Id = ActivityEntry.Text(job, "id"),
+                                Kind = ActivityEntry.Text(job, "kind"),
+                                State = ActivityEntry.Text(job, "state"),
+                                Command = ActivityEntry.Text(job, "command"),
+                                Folder = ActivityEntry.Text(job, "cwd"),
+                                Last = ActivityEntry.Text(job, "last"),
+                                Stopping = Flag(job, "stopping"),
+                                TimedOut = Flag(job, "timed_out"),
+                                ExitCode = job.TryGetProperty("exit_code", out var exited) && exited.ValueKind == JsonValueKind.Number ? exited.GetInt32() : null,
+                                Took = TimeSpan.FromSeconds(Number(job, "running_s")),
+                                EndedAgo = TimeSpan.FromSeconds(Number(job, "ended_s_ago")),
+                                Told = DateTimeOffset.UtcNow,
+                            });
+                        }
+                    }
+                    Jobs = jobs;
+                    JobsChanged?.Invoke();
                     break;
                 case "session_screen":
                     var lines = message.TryGetProperty("lines", out var rows) && rows.ValueKind == JsonValueKind.Array
@@ -2355,6 +2400,9 @@ public sealed class EngineClient
 
     /// <summary>El dueño escribe en una sesión de Muse. El motor no lo guarda en ningún registro.</summary>
     public void TypeInSession(string name, string text, bool enter) => Send(new { op = "session_type", name, text, enter });
+
+    /// <summary>Para un comando que sigue en segundo plano, sin pausar a Muse.</summary>
+    public void StopJob(string id) => Send(new { op = "job_stop", id });
 
     public void StopSession(string name) => Send(new { op = "session_stop", name });
 

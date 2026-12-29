@@ -33,18 +33,28 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <!-- Kai: Version = versión base de vanilla sobre la que está hecho el fork;
-         KaiVersion = número de serie de Kai. La versión visible es
-         "<Version>-kai.<KaiVersion>" (p. ej. 0.1.143-kai.1). Al rebasar sobre
-         una vanilla nueva se actualiza Version y KaiVersion vuelve a 1;
-         en una publicación solo de Kai se sube KaiVersion. -->
-    <Version>0.1.143</Version>
+    <!-- Kai: Version = base upstream; KaiVersion = serie Kai. Visible: "<Version>-kai.<KaiVersion>".
+         Al rebasar se actualiza Version y KaiVersion vuelve a 1. -->
+    <Version>0.1.146</Version>
     <KaiVersion>1</KaiVersion>
     <InformationalVersion>$(Version)-kai.$(KaiVersion)</InformationalVersion>
-    <!-- AssemblyVersion/FileVersion quedan numéricas: base + serie Kai. -->
     <AssemblyVersion>$(Version).$(KaiVersion)</AssemblyVersion>
     <FileVersion>$(Version).$(KaiVersion)</FileVersion>
+    <!-- El .NET que va dentro del instalador, fijado (upstream). -->
+    <ShippedNetVersion>10.0.16</ShippedNetVersion>
   </PropertyGroup>
+
+  <!-- Solo .NET y el .exe que lo arranca: RuntimeFrameworkVersion cambiaría también el paquete del SDK de Windows. -->
+  <Target Name="ShipThisNet" BeforeTargets="ProcessFrameworkReferences" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <KnownFrameworkReference Condition="'%(Identity)' == 'Microsoft.NETCore.App' and '%(TargetFramework)' == 'net10.0'">
+        <LatestRuntimeFrameworkVersion>$(ShippedNetVersion)</LatestRuntimeFrameworkVersion>
+      </KnownFrameworkReference>
+      <KnownAppHostPack Condition="'%(Identity)' == 'Microsoft.NETCore.App' and '%(TargetFramework)' == 'net10.0'">
+        <AppHostPackVersion>$(ShippedNetVersion)</AppHostPackVersion>
+      </KnownAppHostPack>
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <!-- Cuándo se compiló: la app lo enseña junto a la versión, para distinguir dos compilaciones. -->

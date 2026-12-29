@@ -8,7 +8,7 @@
             <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Rutinas" />
             <TextBlock Margin="0,0,0,12"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="Encargos que le repites a Muse. Guárdalos con un nombre y mándalos con un clic, o a una hora cada día. La app escribe el encargo en el chat, como si lo escribieras tú. Una rutina también puede llevar pasos que el PC hace seguidos: pídele a Muse que te guarde una y aquí la verás, paso a paso, antes de aceptarla."
+                       Text="Encargos que le repites a Muse, con un clic o a una hora cada día. Toca una para ver qué hace."
                        TextWrapping="Wrap" />
             <Button x:Name="AddButton"
                     Click="OnAdd"
@@ -18,8 +18,13 @@
                      IsClosable="True"
                      IsOpen="False"
                      Severity="Informational" />
-            <StackPanel x:Name="List" Margin="0,8,0,0" Spacing="8" />
-            <TextBlock Margin="0,8,0,0"
+            <StackPanel x:Name="List" Margin="0,8,0,0" Spacing="4" />
+            <TextBlock Margin="0,12,0,0"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Text="La app escribe el encargo en el chat, como si lo escribieras tú. Una rutina también puede llevar pasos que el PC hace seguidos: pídele a Muse que te guarde una y la verás paso a paso antes de aceptarla."
+                       TextWrapping="Wrap" />
+            <TextBlock Margin="0,4,0,0"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Text="Una rutina con hora se manda sola solo si esta app está abierta (también vale en la bandeja) y Muse está conectado a esa hora. Si no, ese día se salta. Los permisos son los de siempre: lo que Muse haga con el encargo te lo preguntará igual que si se lo escribes tú."
