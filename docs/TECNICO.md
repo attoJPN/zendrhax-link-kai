@@ -2403,7 +2403,7 @@ abre para una tarea y lo cierra solo.
 
 - **Qué abre:** solo lo que está en «preguntar», y solo de `FREE_KINDS`
   (comandos, pantalla, ratón y teclado, leer, escribir, portapapeles, mandos
-  del PC). Lo apagado sigue apagado. `system.admin`, `pc.power`, los
+  del PC). Lo apagado sigue apagado. `system.admin`, `pc.power`, `ai.use`, los
   servidores MCP y todas las protecciones (frenos, carpetas, apps excluidas,
   modo aislado) quedan como están.
 - **Dónde vive:** en la memoria del motor (`Permissions._free_until`, con el
@@ -2826,6 +2826,31 @@ tiene que quitar el otro. Ningún perfil lo toca.
 **Lo que no ve.** Otro idioma, un icono sin nombre, un atajo, un Intro que envía un
 mensaje, o un clic dado desde un comando. Y necesita el permiso de ver la pantalla: si está
 desactivado, no mira. Frena el error, no a quien quiera saltárselo.
+
+### Usar otras IA (`other_ai.py`)
+
+Muse puede lanzar `claude`, `codex` u `ollama run`, o escribir en la ventana de una de
+ellas. Lo que esa IA haga después no pasa por aquí, así que tiene su propio permiso,
+`ai.use`: preguntar (de fábrica), sin preguntar o bloqueado. Se suma al de comandos y al
+de ratón y teclado, no los sustituye.
+
+- **En preguntar**, se pregunta cada vez, aunque el permiso de abajo esté en «sin
+  preguntar»: no lo cubren «permitir siempre», el rato sin preguntar ni un proyecto libre.
+- **Bloqueado** se rechaza sin preguntar y a Muse se le dice por qué. También no arranca
+  un servidor MCP cuyo programa sea otra IA (`Hub.program`).
+- **En un comando** se mira qué programa arranca cada instrucción (`brake._statements`),
+  también dentro de `cmd /c`, `powershell -Command`, `wsl`, `Start-Process`, `npx`, `uvx`,
+  `docker`, un enlace (`claude://`), una llamada a su dirección y un script local que
+  nombre (hasta 64 KB). `CLAUDE.md`, `claude --version` o un mensaje de commit que la
+  nombre no cuentan.
+- **En una terminal** (`muse-session`) donde quedó una abierta, lo que se le envía cuenta.
+  Se recuerda en memoria: reiniciar el motor lo olvida.
+- **En una ventana** cuenta por su programa y solo al actuar: leerla o fotografiarla va
+  por el permiso de pantalla. Si se descubre al llegar a ella, no se toca nada, se pregunta
+  y, con un sí, se repite (`HeldAi`, como el freno de los botones).
+
+**Lo que no ve.** Una IA con otro nombre, un programa propio que lance una por dentro, la
+integrada en un editor (VS Code, Cursor) y las que se abren en el navegador.
 
 ### Sesiones (`muse-session`)
 
@@ -3701,6 +3726,7 @@ Dicho tal cual, para la versión que incluye el modo aislado y lo que vino con �
 | El motor que no arranca | Con tres motores de mentira (uno que falla, uno que dice que hay otra copia, uno que se cierra sin decir nada). No con un fallo real en otro PC. |
 | Portapapeles | Con Windows de verdad en una estación de ventanas aparte, no con el portapapeles del usuario. |
 | Volumen, brillo, bloquear, suspender, apagar | Solo simulado. |
+| Usar otras IA (`ai.use`) | Los comandos, por su texto, y la petición entera con un escritorio simulado. Sin lanzar ninguna IA real ni escribir en su ventana. |
 | Mirar imágenes y PDF del disco (`file.view`) | El dibujo, con Windows de verdad e imágenes y PDF inventados (foto girada, fondo transparente, tira larga, PDF de dos páginas, PDF con contraseña). El envío, con un doble de Muse y una vez con un Muse de verdad (0.1.135: una imagen y una página de PDF, menos de un segundo cada una, sin pregunta porque el dueño tiene leer archivos sin preguntar). La ventana de permiso con un Muse de verdad, HEIC y PDF escaneados largos, no. |
 | Leer documentos (`file.doc`) | Con Word, Excel y PowerPoint inventados (texto largo en partes, hojas con fechas, hoja larga, hoja ancha, notas de diapositivas, documentos hostiles) y con el reconocimiento de Windows de verdad sobre un PDF generado. Una pasada de solo lectura sobre 129 plantillas que trae Office (86 de Word, 25 de Excel, 16 de PowerPoint): ningún fallo. Con un Muse de verdad, PDF escaneados largos y libros grandes de uso real, no. |
 | «Sin preguntar durante un rato» | Con un doble de Muse, del reloj y del temporizador (motor) y con mensajes simulados (app). La tarjeta, el aviso, la orden al motor y la vuelta a preguntar, en una copia de la app con un motor simulado; esa prueba sacó un cierre de la app al pulsar la tarjeta con el aviso abierto, ya corregido. Con un Muse de verdad, no. |

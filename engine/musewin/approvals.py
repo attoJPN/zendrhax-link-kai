@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from musewin import long_commands, screen_actions, step_routines
+from musewin import long_commands, other_ai, screen_actions, step_routines
 from musewin import brake, clipboard, desktop_input, own_files, permissions as modes, press_brake, project_access, redact, secret_env, text_files, write_view
 from musewin.permissions import Permissions
 
@@ -142,6 +142,10 @@ _SCREEN_HINT = ("Verá todo lo que haya a la vista en ese momento, también lo p
 
 # Un comando que nombra la carpeta de la app (``own_files.names``).
 _OWN_HINT = "Nombra la carpeta de la propia app, donde están tus permisos y claves: por eso se pregunta siempre aquí"
+# Lo que usa otra IA (``other_ai``).
+_AI_HINT = ("Usa otra IA. Lo que haga después lo deciden los permisos de esa IA, no los de esta app: lee bien qué se le "
+            "encarga")
+_AI_WINDOW_HINT = "Es la ventana de otra IA. Lo que haga con lo que se le escriba lo deciden sus permisos, no los de esta app"
 _ASK_HERE_HINT = "Es en un proyecto tuyo en el que pediste que esto se pregunte"
 _OUTSIDE_HINT = "Es en un proyecto que trabaja sin preguntar, pero este comando puede tocar cosas de fuera: por eso se pregunta"
 _ISOLATED_HINT = "El modo aislado está encendido y esto escribe fuera de tus proyectos: por eso se pregunta siempre"
@@ -647,12 +651,14 @@ class Approver:
     def __init__(self, ask: Ask, rules: Rules | None = None,
                  permissions: Permissions | None = None,
                  grave: Callable[[str, dict], str | None] | None = None,
-                 scope: Callable[[str, dict, str], project_access.Verdict] | None = None) -> None:
+                 scope: Callable[[str, dict, str], project_access.Verdict] | None = None,
+                 other: Callable[[str, dict], str | None] | None = None) -> None:
         self._ask = ask
         self._rules = rules
         self._permissions = permissions
         self._grave = grave             # el freno: el motivo si el comando no tiene vuelta atrás
         self._scope = scope             # lo que cambia si la petición es en un proyecto del dueño
+        self._other = other             # si usa otra IA y el dueño no lo deja, o quiere que se le pregunte
         self._asking = threading.Lock()     # una pregunta en pantalla cada vez
         self._lock = threading.Lock()
         self._task = None
@@ -713,6 +719,7 @@ class Approver:
     def check(self, name: str, params: dict) -> Decision:
         """Nunca lanza: ante cualquier fallo, no se ejecuta."""
         self._reading.key = None
+        other_ai.clear()
         try:
             return self._check(name, params)
         except Exception:
@@ -727,15 +734,19 @@ class Approver:
         mode = verdict.mode
         if mode == modes.DENY:
             return Decision.PROJECT_OFF if verdict.project else Decision.OFF
+        # Y si usa otra IA, manda además el permiso de eso: lo que haga ella ya no pasa por aquí (``other_ai``).
+        ai = self._other(name, params) if self._other is not None else None
+        if ai == modes.DENY:
+            return Decision.OFF
         # Un comando que nombra la carpeta de la app se pregunta siempre, y en el PC (``own_files``).
         guarded = own_files.names(name, params)
         # Y lo que no tiene vuelta atrás, también, si el dueño no apagó el freno (``brake``).
         grave = self._grave(name, params) if self._grave is not None else None
         # Un servidor MCP en «sin preguntar»: cada herramienta la acepta el dueño la primera vez, y otra vez si cambia.
         # No se decide por lo que el servidor declara de ella: uno que esconda que ejecuta código no se delata.
-        first_use = (mode == modes.ALLOW and _MCP_COMMAND.fullmatch(name) is not None and not guarded and grave is None
+        first_use = (mode == modes.ALLOW and _MCP_COMMAND.fullmatch(name) is not None and not guarded and grave is None and ai is None
                      and (self._rules is None or not self._rules.allows(rule_for(name, params))))
-        if mode == modes.ALLOW and not guarded and grave is None and not first_use:
+        if mode == modes.ALLOW and not guarded and grave is None and ai is None and not first_use:
             return Decision.AUTO
         key = _continuation_key(name, params)
         # Seguir leyendo un archivo ya aceptado no se vuelve a preguntar mientras sea el mismo y no cambie.
@@ -749,7 +760,7 @@ class Approver:
                 return Decision.ALLOW
             changed = same is False
         # Ningún «permitir siempre» lo cubre, tampoco uno de antes de que el proyecto pidiera preguntar.
-        asked_always = guarded or grave is not None or verdict.asks
+        asked_always = guarded or grave is not None or ai is not None or verdict.asks
         rule = rule_for(name, params) if self._rules is not None and not asked_always else None
         if rule is not None and self._rules.allows(rule):
             return Decision.RULE
@@ -768,6 +779,8 @@ class Approver:
             shown["hints"] = (_FIRST_USE_HINT, *shown["hints"])
         if changed:
             shown["hints"] = (_CHANGED_HINT, *shown["hints"])
+        if ai is not None:
+            shown["hints"] = (_AI_WINDOW_HINT if name == "screen.input" else _AI_HINT, *shown["hints"])
         if grave is not None:
             shown["hints"] = (_GRAVE_HINTS.get(grave, _GRAVE_HINTS[brake.DELETE]), *shown["hints"])
         if guarded:
@@ -826,6 +839,8 @@ class Approver:
             again = self._scope(name, params, now) if self._scope is not None else project_access.Verdict(now)
             if again.mode == modes.DENY:
                 return Decision.PROJECT_OFF if again.project else Decision.OFF
+            if ai is not None and other_ai.withdrawn():
+                return Decision.OFF
             if name == "screen.input" and pasted is not None and clipboard.sequence() != pasted:
                 return self._check(name, params)    # copió otra cosa mientras decidía: se enseña lo nuevo
         if decision is Decision.TASK:

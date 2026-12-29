@@ -267,8 +267,8 @@ or can do nothing) and what to change to allow it less.
 
 **No questions for a while** (15 minutes, 30, 1 hour or 2): for one task, what
 you have set to "ask" stops being asked for that long and goes back by
-itself. What is off stays off; acting as administrator, shutting down the PC
-and MCP servers do not change. It is not saved to any file: pausing Muse or
+itself. What is off stays off; acting as administrator, shutting down the PC,
+using other AIs and MCP servers do not change. It is not saved to any file: pausing Muse or
 closing the app ends it. Only you open it, from the app: Muse has no command
 to open or extend it. While it lasts it is the same as "allow": what Muse
 reads on a web page or in a file can steer it without anyone seeing it first.
@@ -475,6 +475,15 @@ first.
   with the mouse set to "without asking". It reads what the button says, in
   Spanish or English: it does not see an icon without text, a keyboard shortcut
   or an Enter that sends a message. You can turn it off too.
+- **Using another AI on your PC has its own permission.** Muse can hand work to
+  Claude, Codex, Ollama and others, with a command or by typing in their
+  window, and that AI acts with its own permissions, not this app's: it could
+  touch what you closed to Muse, or change this app. Under **Permissions → Use
+  other AIs** you choose to block it, to be asked each time (the default, even
+  if commands or the mouse are set to "without asking") or not to be asked. It
+  recognizes the best known ones by name: it does not see one under another
+  name, a program that starts one inside, the AI built into an editor, or an AI
+  open in the browser. It is a brake, not a guarantee.
 - **You can hide your keys from commands** (Permissions, off by default). Some
   programs keep keys in Windows environment variables (`OPENAI_API_KEY`,
   `GITHUB_TOKEN`...). When on, the commands, terminals, administrator commands

@@ -261,8 +261,8 @@ nada) y qué cambiar para dejarle menos.
 
 **Sin preguntar durante un rato** (15 minutos, 30, 1 hora o 2): para una
 tarea, lo que tienes en «preguntar» deja de preguntarse ese rato y vuelve
-solo. Lo apagado sigue apagado; actuar como administrador, apagar el PC y los
-servidores MCP no cambian. No se guarda en ningún archivo: pausar a Muse o
+solo. Lo apagado sigue apagado; actuar como administrador, apagar el PC, usar
+otras IA y los servidores MCP no cambian. No se guarda en ningún archivo: pausar a Muse o
 cerrar la app lo acaba. Solo lo abres tú, desde la app: Muse no tiene ninguna
 orden para abrirlo ni alargarlo. Mientras dura es lo mismo que tenerlo en «sin
 preguntar»: lo que Muse lea en una web o en un archivo puede torcerle el rumbo
@@ -472,6 +472,15 @@ es cuánto puede hacer sin que lo veas antes.
   aunque el ratón esté en "sin preguntar". Lee lo que pone en el botón, en
   español o inglés: no ve un icono sin texto, un atajo de teclado ni un Intro
   que envía un mensaje. También puedes apagarlo.
+- **Usar otra IA de tu PC tiene su propio permiso.** Muse puede encargarle
+  trabajo a Claude, Codex, Ollama y otras, con un comando o escribiendo en su
+  ventana, y esa IA actúa con sus permisos, no con los de esta app: podría
+  tocar lo que a Muse le cerraste, o cambiar esta app. En **Permisos → Usar
+  otras IA** eliges bloquearlo, que te pregunte cada vez (así viene, aunque los
+  comandos o el ratón estén en "sin preguntar") o que no pregunte. Reconoce las
+  más conocidas por su nombre: no ve una con otro nombre, un programa que lance
+  una por dentro, la IA integrada en un editor ni una IA abierta en el
+  navegador. Frena, no es una garantía.
 - **Puedes ocultar tus claves a los comandos** (Permisos, apagado de fábrica).
   Hay programas que guardan claves en variables de entorno de Windows
   (`OPENAI_API_KEY`, `GITHUB_TOKEN`...). Encendido, los comandos, las

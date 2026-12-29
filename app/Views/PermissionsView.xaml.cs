@@ -22,7 +22,7 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, BrakeCard, SecretsCard, PressCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, ClipboardCard, ControlsCard, PowerCard, StepRoutinesCard, HealthCard, IsolatedCard, ContainerCard, PersonalLockCard, SystemLockCard, ChatCard, ChatAdminCard];
+        _cards = [RunCard, BrakeCard, SecretsCard, PressCard, OtherAiCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, ClipboardCard, ControlsCard, PowerCard, StepRoutinesCard, HealthCard, IsolatedCard, ContainerCard, PersonalLockCard, SystemLockCard, ChatCard, ChatAdminCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
@@ -771,6 +771,10 @@ public sealed partial class PermissionsView : UserControl
                 "Lo que copies puede ser privado."),
             "pc.controls" => Loc.T(
                 "Muse podrá cambiar el volumen y el brillo y bloquear tu sesión sin avisarte antes."),
+            "ai.use" => Loc.T(
+                "Muse podrá encargarle a otra IA lo que quiera sin que lo veas antes. Esa IA actúa con sus propios permisos: " +
+                "podría entrar en carpetas que a Muse le cerraste, o cambiar los permisos de esta app. " +
+                "El permiso de comandos y el de ratón y teclado siguen valiendo como los tengas."),
             _ => Loc.T("Muse podrá leer cualquier archivo tuyo sin que lo veas antes."),
         };
         var dialog = new ContentDialog

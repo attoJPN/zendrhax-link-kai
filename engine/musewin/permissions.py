@@ -75,6 +75,8 @@ MODES = {
     "pc.controls": (ASK, ALLOW, DENY),
     # Suspender, apagar o reiniciar: cierra lo que el dueño tenga abierto, así que se pregunta siempre.
     "pc.power": (ASK, DENY),
+    # Usar otras IA desde este PC, con un comando o en su ventana (other_ai.py): lo que hagan ya no pasa por aquí.
+    "ai.use": (ASK, ALLOW, DENY),
     # Las rutinas de pasos del dueño (step_routines.py): que Muse las lance y las proponga. Cada paso sigue con su permiso.
     "routine.run": (ALLOW, DENY),
     # Cerrarle a Muse las carpetas personales y las del sistema (folder_lock.py). «allow» es el bloqueo puesto.
@@ -91,7 +93,7 @@ DEFAULTS = {
     "chat.approve.admin": DENY, "pause.terminals": DENY, "system.brake": ALLOW, "screen.brake": ALLOW, "system.vaults": ALLOW,
     "system.secrets": DENY,
     "sense.disk": DENY, "sense.crash": DENY, "sense.downloads": DENY, "sense.restart": DENY, "sense.act": DENY,
-    "pc.clipboard": ASK, "pc.controls": ASK, "pc.power": DENY, "routine.run": ALLOW, "lock.personal": DENY, "lock.system": DENY, "lock.isolated": DENY,
+    "pc.clipboard": ASK, "pc.controls": ASK, "pc.power": DENY, "ai.use": ASK, "routine.run": ALLOW, "lock.personal": DENY, "lock.system": DENY, "lock.isolated": DENY,
     "lock.container": DENY,
 }
 
@@ -138,7 +140,7 @@ PROTECTS = frozenset({"lock.personal", "lock.system", "lock.isolated", "lock.con
                       "pause.terminals"})
 # Lo que el dueño puede dejar «sin preguntar» durante un rato (``Permissions.free_for``): solo lo que tiene en
 # «preguntar», y vuelve solo. Fuera queda lo que se pregunta siempre (administrador, apagar el PC) y los servidores
-# MCP, que tienen cada uno su «sí». Lo apagado sigue apagado.
+# MCP, que tienen cada uno su «sí»; y usar otra IA, porque lo que haga ella no se ve. Lo apagado sigue apagado.
 FREE_KINDS = ("system.run", "screen.capture", "screen.input", "file.read", "file.write", "pc.clipboard", "pc.controls")
 MIN_FREE_S, MAX_FREE_S = 60, 4 * 3600
 _FOLDER = re.compile(r'folder\.(?:[a-z]:|\\\\[^\\/:*?"<>|\x00-\x1f]+\\[^\\/:*?"<>|\x00-\x1f]+)(?:\\[^\\/:*?"<>|\x00-\x1f]+){1,40}')

@@ -42,7 +42,7 @@ import time
 from pathlib import Path
 
 from musegadget import __version__, config, reaper
-from musewin import long_commands, screen_actions
+from musewin import long_commands, other_ai, screen_actions
 from musewin import clipboard, container, doc_files, isolation, pc_controls, picture_files, secret_env, step_routines, window_arrange
 from musewin import desktop_input, elevated, file_backup, file_writes, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
 from musegadget import executor as base
@@ -493,6 +493,7 @@ class WindowsExecutor(base.Executor):
         self.may_hold = None
         self._shown: list[tuple[str, str]] = []     # lo que el dueño vio en el permiso de este ``screen.input``
         self._ask_first = False                     # el último no pulsó nada: antes hay que preguntar
+        self._ai_next = ""                          # y era por la ventana de otra IA: cuál
         # Lo pone el servicio: dice si el dueño deja que el PC le escriba a Muse (muse-watch).
         self.may_notify = None
         # Lo pone el servicio: dónde se guarda cada archivo antes de cambiarlo (``file_backup``).
@@ -1135,6 +1136,7 @@ class WindowsExecutor(base.Executor):
         """Clics y teclas en los programas del dueño, con las coordenadas de la última foto."""
         self._last_marks.clear()        # lo que cambie ahora lo cambia él
         self._ask_first = False
+        self._ai_next = ""
         try:
             # Con qué permiso empieza: si el dueño lo retira a mitad, nada de esto sigue (ni por la vía directa).
             turn = self.control_turn() if self.control_turn is not None else None
@@ -1156,6 +1158,15 @@ class WindowsExecutor(base.Executor):
             return error(self._fresh_view(params, f"Step {exc.done + 1} was not pressed: {said}The {exc.done} step(s) "
                                           "before it were done: do not repeat them. Send only that press, alone, if "
                                           "it is what the owner wants. ", "changed"))
+        except desktop_input.HeldAi as exc:
+            log.info("screen.input: held before another AI's window that the owner is asked about; %d steps done", exc.done)
+            said = f"that window belongs to another AI ({exc.name}), and the owner of this PC is asked before you use it. "
+            if not exc.done:
+                self._ask_first, self._ai_next = True, exc.name     # el servicio pregunta ahora mismo y lo repite
+                return error(f"Nothing was done: {said}Send exactly the same steps again.")
+            return error(self._fresh_view(params, f"Step {exc.done + 1} was not done: {said}The {exc.done} step(s) "
+                                          "before it were done: do not repeat them. Send only what is left, with that "
+                                          "window in `window`, if it is what the owner wants. ", "changed"))
         except desktop_input.Stale:
             log.info("screen.input: what Muse last saw was too old; nothing done, a fresh view goes back")
             return error(self._fresh_view(params))
@@ -1242,6 +1253,19 @@ class WindowsExecutor(base.Executor):
             return None
         self._shown = [found for found in press_brake.of_steps(steps, desktop_input.current_view()) if found]
         return self._shown[0][0] if self._shown else None
+
+    def ai_window(self, params: dict) -> str:
+        """La otra IA en cuya ventana caerían estos pasos, con lo que ya se sabe; vacío si ninguna. Lo mira el permiso."""
+        held, self._ai_next = self._ai_next, ""
+        if held:
+            return held
+        try:
+            window, view = desktop_input.window_of(params), desktop_input.current_view()
+            desktop = self._desktop() or desktop_input.Desktop()
+            handle = desktop.find(window) if window else view.handle if view is not None else 0
+            return other_ai.window(desktop.info(handle).process) if handle else ""
+        except (desktop_input.InputError, OSError):
+            return ""       # si resulta serlo, se ve al llegar a ella y se pregunta entonces
 
     def shown_presses(self) -> list[str]:
         return [label for _, label in self._shown]

@@ -165,6 +165,14 @@
                 <TextBlock TextWrapping="Wrap" Margin="12,0,12,4" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Text="Con el permiso de pantalla, Muse puede reconocer texto en imágenes. Con el permiso de control, también puede activar botones en segundo plano." />
 
+                <controls:PermissionCard x:Name="OtherAiCard"
+                                         AskDescription="Recomendado. Verás qué le encarga a la otra IA antes de que lo haga."
+                                         AskHeader="Preguntarme antes de cada encargo"
+                                         Command="ai.use"
+                                         Description="Lanzar Claude, Codex, Ollama y otras con un comando, o pulsar y escribir en su ventana. Lo que esa IA haga después lo deciden sus permisos, no los de esta app: podría tocar lo que a Muse le tienes cerrado."
+                                         Glyph="&#xE99A;"
+                                         Header="Usar otras IA" />
+
                 <controls:PermissionCard x:Name="ReadCard"
                                          AskDescription="Recomendado. Verás qué archivo quiere abrir."
                                          AskHeader="Preguntarme antes de leer cada archivo"

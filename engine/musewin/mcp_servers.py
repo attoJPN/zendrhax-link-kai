@@ -1048,6 +1048,12 @@ class Hub:
             shown = redact.hide(" ".join(shown_words))
         return shown if len(shown) <= 160 else shown[:159] + "…"
 
+    def program(self, command: str) -> list[str]:
+        """Lo que arranca el servidor de esa herramienta, en palabras; vacío si es una dirección."""
+        server = server_of(command)
+        item = next((i for i in self.servers.items() if i["id"] == server), None)
+        return [] if item is None or "url" in item else [item.get("command", ""), *item.get("args", [])]
+
     def runs_code(self, command: str) -> bool:
         found = self.tool(command)
         return found is not None and found.code

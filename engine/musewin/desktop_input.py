@@ -30,7 +30,7 @@ from ctypes import wintypes
 from dataclasses import dataclass, replace
 from typing import Callable, NamedTuple
 
-from musewin import clipboard, folder_lock, press_brake, screen, vaults
+from musewin import clipboard, folder_lock, other_ai, press_brake, screen, vaults
 
 log = logging.getLogger(__name__)
 
@@ -586,6 +586,26 @@ def _guard(info: WindowInfo, index: int) -> None:
                          "does not let it be controlled; ask the owner to do this part")
 
 
+class HeldAi(InputError):
+    """Lo que iba a hacer cae en la ventana de otra IA (``other_ai``), y eso se le pregunta antes al dueño. No se hizo."""
+
+    def __init__(self, name: str, done: int) -> None:
+        super().__init__(f"that window belongs to another AI, {name}")
+        self.name, self.done = name, done
+
+
+def _aim(info: WindowInfo, index: int) -> None:
+    """Lo que se mira antes de actuar sobre una ventana: que se pueda tocar y, si es la de otra IA, que el dueño lo deje."""
+    _guard(info, index)
+    name = other_ai.window(info.process)
+    if not name or (now := other_ai.mode()) == "allow":
+        return
+    if now == "deny":
+        raise InputError(other_ai.OFF)
+    if not other_ai.was_asked():
+        raise HeldAi(name, max(0, index - 1))
+
+
 def _is(mark: Mark, seen) -> bool:
     """Lo que hay ahora en el punto (``screen_text.Element``) ¿es el elemento que Muse eligió?"""
     if seen.kind != mark.kind:
@@ -851,7 +871,7 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
     if flow and not target:
         raise InputError("wait_for and `name` need to know which window: pass `window`, or read it first with screen.read")
     if target:
-        _guard(desktop.info(target), 0)
+        _aim(desktop.info(target), 0)
         desktop.activate(target)
     origin = (0, 0)
     if pointing:
@@ -904,7 +924,7 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                 for spot in (point, end):
                     if spot is not None:
                         under = desktop.at(*spot)
-                        _guard(under, index)
+                        _aim(under, index)
                         if expected and (under.pid != expected or not desktop.related(anchor, under.handle)):
                             raise InputError(f"step {index}: another window ({under.title or under.process}) "
                                              "covers that spot; use screen.read again")
@@ -926,7 +946,7 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                     def over(point=point, index=index) -> None:
                         # Lo que hay bajo el ratón puede haber cambiado entre una vuelta y otra.
                         under = desktop.at(*point)
-                        _guard(under, index)
+                        _aim(under, index)
                         if expected and (under.pid != expected or not desktop.related(anchor, under.handle)):
                             raise InputError(f"step {index}: another window ({under.title or under.process}) "
                                              "covers that spot; use screen.read again")
@@ -937,7 +957,7 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
             elif step.do == "wait":
                 early = _wait(desktop, step.seconds, last, index, total, calm if index == total else None)
             else:
-                _guard(desktop.foreground(), index)
+                _aim(desktop.foreground(), index)
                 _typing_into(desktop, destination, index)
                 if step.do == "type":
                     _type(desktop, step.text, index, destination)
@@ -967,7 +987,7 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                 checks.append("pointer_in_place" if step.do in POINTER_STEPS else "sent_unconfirmed")
             if index < total and blocked(after) and step.do not in ("wait", WAIT_FOR):
                 raise Stopped(f"focus entered a blocked app after step {index}")
-        except (Stopped, Changed, Held, Unmet):
+        except (Stopped, Changed, Held, HeldAi, Unmet):
             raise
         except InputError as problem:
             done = f"; the {index - 1} step(s) before it were done" if index > 1 else ""
@@ -1091,13 +1111,13 @@ def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[in
 def _type(desktop: "Desktop", text: str, index: int, destination: int) -> None:
     for start in range(0, len(text), 40):
         if start:
-            _guard(desktop.foreground(), index)     # la ventana de delante puede haber cambiado
+            _aim(desktop.foreground(), index)     # la ventana de delante puede haber cambiado
             _typing_into(desktop, destination, index)
             if desktop.escape_held():
                 raise Stopped(f"the owner is holding Esc, so typing stopped after {start} characters")
         for char in text[start:start + 40]:
             if guarding():
-                _guard(desktop.foreground(), index)
+                _aim(desktop.foreground(), index)
                 _typing_into(desktop, destination, index)
             if char == "\n":
                 desktop.key(0x0D, True)

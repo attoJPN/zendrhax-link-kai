@@ -89,7 +89,7 @@ public static class FreeWhile
         };
         if (opens.Contains("system.run")) lines.Add(PermissionProfiles.RunRisk(brake));
         if (opens.Contains("screen.input")) lines.Add(PermissionProfiles.InputRisk());
-        lines.Add(Loc.T("Lo que tienes apagado sigue apagado. Actuar como administrador y apagar el PC se preguntan igual, y los servidores MCP siguen como están."));
+        lines.Add(Loc.T("Lo que tienes apagado sigue apagado. Actuar como administrador y apagar el PC se preguntan igual, y usar otras IA y los servidores MCP siguen como están."));
         lines.Add(Loc.T("Después vuelve a preguntarse solo. Pausar a Muse o cerrar la app lo acaba antes."));
         return string.Join("\n\n", lines);
     }

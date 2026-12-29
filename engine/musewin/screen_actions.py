@@ -58,6 +58,7 @@ def run_direct(step, window, desktop, run, still=None):
     preparar y justo antes de mandar la acción: es la misma regla que en ``desktop_input.perform``."""
     _owner_lets(still)
     info, mark = target(step, window, desktop)
+    di._aim(info, 1)
     if desktop.escape_held():
         raise di.Stopped("the owner is holding Esc")
     with screen._RealPixels():      # el ratón del dueño no se mueve; el cursor de Muse sí va hasta el control

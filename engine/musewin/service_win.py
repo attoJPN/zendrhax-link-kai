@@ -36,6 +36,7 @@ from musegadget.muse_turn import Reply, _bare_message_id, _update_reply
 from musegadget.service import Service
 
 from musewin import app_update, awake, caution, file_backup, first_setup, long_commands, long_output, mcp_servers, pc_help, presence, projects, writing_from
+from musewin import other_ai
 from musewin import approvals, container, exclusions, folder_lock, free_while, isolation, local_paths, screen_text, secret_env, vaults, write_view
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
@@ -56,6 +57,10 @@ GUIDE_FILE = Path(__file__).with_name("data") / "guide.md"
 # Lo que se añade a la negativa cuando el permiso que hay que pedir en el chat es para system.admin.
 _ADMIN_IN_CHAT = (" This one runs as administrator: say so in your question, in those words, and that it can "
                   "change anything on the PC.")
+
+# Y cuando lo que hay que pedir es usar otra IA de este PC (``other_ai``).
+_AI_IN_CHAT = (" This one uses another AI on the PC: say which one and exactly what you tell it to do, and that what it "
+               "does then follows its own permissions, not this app's.")
 
 # Con el ratón y el teclado en «sin preguntar», Muse podría teclear el «sí» en un chat abierto en el navegador.
 _INPUT_WAITS = ("not run: a permission is waiting for the owner's answer in the chat, and until they answer "
@@ -517,6 +522,7 @@ class WindowsService(Service):
                 log.info("%s not run: protected while its permission was awaited", name)
             elif decision.allowed:
                 began_ms = int(time.time() * 1000)
+                other_ai.note(name, params)     # en qué terminal deja una, para saber a quién escribe después
                 # Un paso de una rutina espera su resultado; lo demás, si tarda, sigue en segundo plano.
                 whole = getattr(self.executor, "to_the_end", None) if withdrawn is not None else None
                 with self.screen_use.during(name), (whole() if whole is not None else contextlib.nullcontext()):
@@ -528,7 +534,7 @@ class WindowsService(Service):
                         decision, result = Decision.PAUSED, error(pause.REFUSAL)
                     elif not decision.allowed:
                         log.info("%s not run: %s", name, decision.value)
-                        result = error(_REFUSALS[decision] + self._question_reference(decision) + self._would_press(name)
+                        result = error(self._refusal(decision) + self._question_reference(decision) + self._would_press(name)
                                        + self._answer_in_chat(decision))
                     elif withdrawn is not None and withdrawn():
                         decision, result = Decision.OFF, error(step_routines.WITHDRAWN)
@@ -564,8 +570,9 @@ class WindowsService(Service):
                     result["payload"]["go_on"] = _GO_ON
             else:
                 log.info("%s not run: %s", name, decision.value)
-                result = error(_REFUSALS[decision] + self._question_reference(decision) + self._would_press(name) + self._answer_in_chat(decision) + (
+                result = error(self._refusal(decision) + self._question_reference(decision) + self._would_press(name) + self._answer_in_chat(decision) + (
                     _ADMIN_IN_CHAT if (name == "system.admin" and decision is Decision.ASKED_CHAT) else "")
+                    + (_AI_IN_CHAT if decision is Decision.ASKED_CHAT and other_ai.was_asked() else "")
                     + (_writing_in_chat(name, params, self._reads_freely(params)) if decision is Decision.ASKED_CHAT else ""))
         except Exception as exc:
             log.exception("%s failed", name)
@@ -574,6 +581,11 @@ class WindowsService(Service):
             self.activity.record(name, params, decision, result,
                                  int((time.monotonic() - started) * 1000))
         return result
+
+    @staticmethod
+    def _refusal(decision: Decision) -> str:
+        """Lo que se le dice a Muse. Si es porque el dueño no deja usar otras IA, eso y no otra cosa."""
+        return other_ai.OFF if decision is Decision.OFF and other_ai.refused() else _REFUSALS[decision]
 
     def _question_reference(self, decision: Decision) -> str:
         """La referencia que Muse tiene que poner en su pregunta, esté en el chat que esté. Y como puede estar en uno
@@ -1494,11 +1506,15 @@ def run(app: bool = False) -> int:
     # Las claves del dueño en su entorno, fuera de lo que lanza Muse si él lo pidió (también de lo elevado).
     secret_env.on = lambda: permissions.mode(secret_env.SWITCH) == modes.ALLOW
     elevated.hide = secret_env.patterns
+    other_ai.mode = lambda: permissions.mode(other_ai.KIND)     # si Muse puede usar otras IA de este PC
+    other_ai.forget()
     folder_lock.current = permissions.as_dict       # las carpetas que el dueño le cerró a Muse
     isolation.current = permissions.as_dict         # y si sus comandos van aislados
     def launch_server(argv: list, env: dict) -> tuple[list, dict]:
         """Con el modo aislado, el servidor nace aislado, y solo cuando las carpetas ya están cerradas. Con el
         nivel estricto va en un contenedor que sí llega a ``localhost``: así habla con el programa del dueño."""
+        if other_ai.mode() == modes.DENY and other_ai.argv(argv):
+            raise mcp_servers.McpError("this server is another AI, and the owner does not let you use other AIs from this PC")
         if not isolation.enabled():
             return argv, env
         if not isolation.wait_ready():
@@ -1619,7 +1635,8 @@ def run(app: bool = False) -> int:
         cleaned = history.scrub()       # lo guardado por versiones que aún no ocultaban nada
         if cleaned:
             log.info("activity: %d saved line(s) had something that looked like a secret; hidden", cleaned)
-        approver = Approver(chat.ask if chat else ask_with_dialog, rules, permissions, grave=grave, scope=scope)
+        approver = Approver(chat.ask if chat else ask_with_dialog, rules, permissions, grave=grave, scope=scope,
+                            other=lambda name, params: other_ai.verdict(name, params, executor.ai_window, hub.program))
         executor.still_accepted = approver.read_still_good
 
         def forget(why: str) -> None:
