@@ -819,7 +819,8 @@ ejecuta nada, y responde uno de cuatro estados:
 - **Está** (`here`): alguien tocó el teclado o el ratón hace menos de 5 minutos.
 - **Ocupado** (`busy`): hay algo a pantalla completa (un juego, una película,
   una presentación). Muse no debe abrir ventanas, quitar el foco ni usar el
-  ratón: lo deja en el chat o espera.
+  ratón: lo deja en el chat o espera. Windows también lo dice por la capa
+  transparente de otro programa, así que se comprueba la ventana de delante.
 - **Ausente** (`away`): 5 minutos o más sin tocar nada. Mejor el chat que una
   ventana en el PC.
 - **Bloqueado** (`locked`): la sesión está bloqueada.
@@ -1041,7 +1042,9 @@ escala 100 %. Sale solo con la ventana de la app cerrada o minimizada. Un clic
 saca el chat rápido, dos abren la app, el botón derecho saca el menú del icono de junto al reloj, y se
 arrastra; el sitio se guarda en `app-settings.json`, y si esa pantalla ya no
 está, va entera a la más cercana. Se aparta mientras Muse usa la pantalla y con
-algo a pantalla completa. Sin imagen de Muse, lleva el icono de la app. Es una
+algo a pantalla completa (`FullScreen.cs`: se miran las ventanas, porque Windows
+también lo dice por la capa transparente de otro programa, que puede estar puesta
+todo el día). Sin imagen de Muse, lleva el icono de la app. Es una
 ventana de la app: Muse no puede pulsarla, y no sale en las capturas. Un punto
 verde dice que Muse ha escrito y el dueño aún no lo ha visto.
 

@@ -90,6 +90,60 @@ internal static class Overlay
         return screens;
     }
 
+    /// <summary>Las ventanas a la vista de otros programas, de arriba abajo, sin las del escritorio (<see cref="FullScreen"/>).</summary>
+    public static List<FullScreen.Seen> Windows()
+    {
+        var seen = new List<FullScreen.Seen>();
+        EnumWindows((window, _) =>
+        {
+            Win32.GetWindowThreadProcessId(window, out var process);
+            if (process == Environment.ProcessId || !IsWindowVisible(window) || IsIconic(window)
+                || DwmGetWindowAttribute(window, 14 /* CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0
+                || !GetWindowRect(window, out var area) || area.Right <= area.Left || area.Bottom <= area.Top)
+            {
+                return true;
+            }
+            var name = new char[64];
+            if (new string(name, 0, GetClassNameW(window, name, name.Length)) is "Progman" or "WorkerW" or "Shell_TrayWnd"
+                or "Shell_SecondaryTrayWnd" or "XamlExplorerHostIslandWindow")
+            {
+                return true;
+            }
+            int style = GetWindowLongW(window, -16), extra = GetWindowLongW(window, -20);
+            seen.Add(new(new Box(area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top),
+                (extra & (Transparent | NoActivate)) != 0, (style & 0xC00000 /* CAPTION */) == 0xC00000 && IsZoomed(window),
+                (extra & TopMost) != 0));
+            return true;
+        }, IntPtr.Zero);
+        return seen;
+    }
+
+    private delegate bool WindowSeen(IntPtr window, IntPtr data);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(WindowSeen seen, IntPtr data);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr window, out RECT area);
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLongW(IntPtr window, int index);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameW(IntPtr window, [Out] char[] name, int room);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+
     /// <summary>Un texto blanco sobre negro, por filas: lo claro que es cada punto dice cuánto lo cubre la letra.</summary>
     public static (int Width, int Height, int[] Pixels) Text(string text, int maxWidth, int pixelsHigh, int weight = 600)
     {

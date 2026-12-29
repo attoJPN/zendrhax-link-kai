@@ -344,7 +344,10 @@ internal sealed class DeskMascot : IDisposable
     }
 
     /// <summary>Hay un juego, una película o una presentación a pantalla completa: ahí no pinta nada.</summary>
-    private static bool FullScreen() => SHQueryUserNotificationState(out var state) == 0 && state is 2 or 3 or 4;
+    /// <remarks>El 2 lo dice Windows también por la capa transparente de otro programa: ahí se comprueba.</remarks>
+    private static bool FullScreen() => SHQueryUserNotificationState(out var state) == 0
+        && (state is 3 or 4 || state == 2 && MuseWindows.FullScreen.Any(Overlay.Windows(), [.. Overlay.Screens().Select(screen =>
+            new Box(screen.Area.Left, screen.Area.Top, screen.Area.Right - screen.Area.Left, screen.Area.Bottom - screen.Area.Top))]));
 
     [DllImport("shell32.dll")]
     private static extern int SHQueryUserNotificationState(out int state);

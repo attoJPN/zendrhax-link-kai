@@ -4459,7 +4459,10 @@ class PresenceTest(unittest.TestCase):
         for facts in ({"locked": True}, {"quns": 1}):
             locked = self.state(idle=2.0, **facts)
             self.assertEqual((locked["state"], locked["locked"], locked["full_screen"]), ("locked", True, False))
-        for facts in ({"quns": 2}, {"quns": 3}, {"quns": 4}, {"front": ("juego.exe", True)}):
+        # La capa transparente de otro programa hace que Windows diga «ocupado» sin nada delante: no lo está.
+        self.assertEqual(self.state(quns=2, front=("editor.exe", False))["state"], "here")
+        for facts in ({"quns": 2, "front": None}, {"quns": 2, "front": ("cine.exe", True)}, {"quns": 3}, {"quns": 4},
+                      {"front": ("juego.exe", True)}):
             busy = self.state(idle=4000.0, **facts)         # viendo una película: sin tocar nada, pero está
             self.assertEqual((busy["state"], busy["full_screen"]), ("busy", True), facts)
             self.assertIn("Do not open windows", busy["advice"])

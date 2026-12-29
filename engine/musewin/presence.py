@@ -139,8 +139,10 @@ class Reader:
                 user32.MonitorFromWindow.restype = wintypes.HANDLE
                 monitor = user32.MonitorFromWindow(wintypes.HWND(window), 2)       # el más cercano
                 user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
-                # Una ventana maximizada con la barra de tareas oculta también llena la pantalla: no cuenta.
-                if (monitor and not user32.IsZoomed(wintypes.HWND(window)) and user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(rect))
+                # Una ventana maximizada, con su marco y la barra de tareas oculta, también llena la pantalla: no cuenta.
+                framed = (user32.IsZoomed(wintypes.HWND(window))
+                          and user32.GetWindowLongW(wintypes.HWND(window), -16) & 0xC00000 == 0xC00000)
+                if (monitor and not framed and user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(rect))
                         and user32.GetMonitorInfoW(monitor, ctypes.byref(info))):
                     screen = info.rcMonitor
                     full = (rect.left <= screen.left and rect.top <= screen.top
@@ -187,8 +189,10 @@ def answer(reader: Reader, detail: bool, place: str = "") -> dict:
         return error("the PC could not tell whether the owner is here")
     if idle is None and locked is None and notifications is None and front is None:
         return error("the PC could not tell whether the owner is here")
-    full_screen = (notifications in (_QUNS_BUSY, _QUNS_D3D_FULL_SCREEN, _QUNS_PRESENTATION)
-                   or bool(front and front[1]))
+    # «Ocupado» lo dice Windows también por la capa transparente de otro programa, que puede quedarse puesta todo el
+    # día: solo vale si lo que hay delante llena la pantalla, o si no se pudo mirar.
+    full_screen = (notifications in (_QUNS_D3D_FULL_SCREEN, _QUNS_PRESENTATION)
+                   or notifications == _QUNS_BUSY and front is None or bool(front and front[1]))
     if locked or notifications == _QUNS_NOT_PRESENT:
         state = "locked"
     elif full_screen:

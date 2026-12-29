@@ -528,6 +528,18 @@ Check(BubbleArt.Pop(1) == 1 && BubbleArt.Pop(0) < 0.1 && Enumerable.Range(0, 101
 Check(CursorArt.Inside(300, 200, 112, 112, two) == (300, 200), "la mascota se queda donde la dejó el dueño");
 Check(CursorArt.Inside(5000, 900, 112, 112, two) == (3088, 608), "si esa pantalla ya no está, va a la más cercana, entera");
 Check(CursorArt.Inside(-40, 1030, 112, 112, two) == (0, 928), "y no se queda medio fuera");
+{
+    Box left = new(-1080, -127, 1080, 1920), right = new(0, 0, 2560, 1440);
+    FullScreen.Seen layer = new(new(-1080, -127, 3640, 1920), true, false, false), movie = new(right, false, false, false),
+        common = new(new(100, 100, 900, 700), false, false, false), wide = new(new(-8, -8, 2576, 1456), false, true, false),
+        clock = new(new(2000, 20, 200, 80), false, false, true), aside = new(new(-900, 100, 700, 700), false, false, false);
+    bool Full(params FullScreen.Seen[] windows) => FullScreen.Any(windows, [left, right]);
+    Check(!Full() && !Full(layer) && !Full(layer, common), "la capa transparente de otro programa no es algo a pantalla completa");
+    Check(Full(movie) && Full(layer, clock, movie), "una película sí, aunque tenga encima una capa o un reloj");
+    Check(Full(aside, movie, common), "y también si se trabaja en la otra pantalla");
+    Check(!Full(common, movie), "si hay una ventana normal delante, no");
+    Check(!Full(wide), "maximizada con la barra de tareas oculta, tampoco");
+}
 
 // Qué animación le toca a la mascota.
 var all = new HashSet<string> { "idle", "working", "waking", "making_something", "waiting_for_subagents", "milestone_level_up" };
