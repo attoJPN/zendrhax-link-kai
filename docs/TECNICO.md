@@ -3612,6 +3612,24 @@ y en cada pull request, en un Windows de GitHub recién creado:
 - Las acciones de GitHub van fijadas por su commit entero, y
   `.github/dependabot.yml` propone las nuevas una vez al mes en un pull request.
 
+**Cambios en el SDK de Meta.** `.github/workflows/sdk.yml` mira cada día si Meta tocó
+`linux/`, `protocols/` o la licencia desde el commit de `VENDORED.txt`; lo demás
+(las placas ESP32) no cuenta. Si hay algo:
+
+- Pone el SDK nuevo en una copia de usar y tirar y pasa las pruebas del motor. Ese
+  trabajo corre código sin revisar, así que solo puede leer el repositorio.
+- Lo cuenta en una incidencia, siempre la misma: qué cambió y si algo falla. La pone al
+  día si hay más, la cierra cuando la app lleva lo último y, si la cierras tú, no
+  insiste hasta el siguiente cambio.
+- No sube código, no actualiza la app ni publica nada. Que pasen las pruebas no dice
+  nada de las llamadas ni de vincular: eso se prueba con un Muse de verdad.
+- GitHub apaga las tareas diarias si el repositorio pasa 60 días sin actividad, y
+  avisa por correo; se vuelve a encender en «Actions».
+
+Para traerlo a mano, `python tools/sdk.py look` dice qué hay nuevo y
+`python tools/sdk.py apply` cambia la copia de `vendor/` entera. Para ensayar el aviso
+sin abrir una incidencia, «Run workflow» en «Actions» con un commit de Meta en `desde`.
+
 - `engine/requirements.txt` fija cada biblioteca a una versión exacta y a la
   huella de su archivo (`--require-hashes`): pip rechaza cualquier otro, aquí y
   en GitHub. `installer/build.ps1` no genera el instalador si el entorno tiene

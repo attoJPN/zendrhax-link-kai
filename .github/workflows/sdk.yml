@@ -1,0 +1,97 @@
+# Mira cada día si Meta cambió algo del SDK que usa la app. Si cambió, pasa las pruebas del motor con el SDK nuevo y lo
+# cuenta en una incidencia, siempre la misma. No sube código, no actualiza la app y no publica nada.
+name: SDK de Meta
+
+on:
+  schedule:
+    - cron: "23 13 * * *"
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: "Ensayo: commit entero de Meta desde el que comparar. El aviso sale en el resumen, sin incidencia."
+        required: false
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: sdk
+
+jobs:
+  mirar:
+    name: ¿Hay cambios?
+    if: github.repository == 'rody8708/zendrhax-link'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      step: ${{ steps.look.outputs.step }}
+      head: ${{ steps.look.outputs.head }}
+      report: ${{ steps.look.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_REHEARSAL: ${{ inputs.desde != '' }}
+          DESDE: ${{ inputs.desde }}
+        run: python3 tools/sdk.py look "$DESDE"
+
+  # Aquí corre código nuevo de Meta que nadie ha revisado: solo puede leer este repositorio, que ya es público.
+  probar:
+    name: Pruebas con el SDK nuevo
+    needs: mirar
+    if: needs.mirar.outputs.step == 'test'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      result: ${{ steps.tests.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: El mismo Python y las bibliotecas que van en el instalador
+        run: |
+          python -X utf8 tools/get_python.py
+          if ($LASTEXITCODE) { exit 1 }
+          & "engine/.python/$(python tools/get_python.py --version)/python.exe" -m venv engine/.venv
+          engine/.venv/Scripts/python.exe -m pip install --disable-pip-version-check -r engine/requirements.txt
+          if ($LASTEXITCODE) { exit 1 }
+          engine/.venv/Scripts/python.exe -X utf8 tools/get_opus.py
+          if ($LASTEXITCODE) { exit 1 }
+          engine/.venv/Scripts/python.exe -X utf8 tools/get_mxc.py
+      - name: Poner el SDK nuevo
+        env:
+          HEAD: ${{ needs.mirar.outputs.head }}
+        run: engine/.venv/Scripts/python.exe -X utf8 tools/sdk.py apply $env:HEAD
+      - name: Pruebas del motor
+        id: tests
+        continue-on-error: true         # que fallen es justo lo que hay que contar, no un error de esta tarea
+        run: engine/.venv/Scripts/python.exe -X utf8 tools/run_tests.py
+
+  avisar:
+    name: Contarlo en la incidencia
+    needs: [mirar, probar]
+    if: always() && (needs.mirar.outputs.step == 'test' || needs.mirar.outputs.step == 'close')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_REHEARSAL: ${{ inputs.desde != '' }}
+          SDK_REPORT: ${{ needs.mirar.outputs.report }}
+          SDK_RESULT: ${{ needs.probar.outputs.result }}
+          SDK_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 tools/sdk.py tell
