@@ -33,7 +33,8 @@ log = logging.getLogger(__name__)
 KIND = "ai.use"
 COMMANDS = ("system.run", "system.admin")
 
-OFF = ("the owner does not let you use other AIs from this PC (Permissions, \"Use other AIs\"): neither starting one "
+OFF = ("the owner does not let you use other AIs from this PC (Permissions, «Use other AIs»; in Spanish, Permisos, "
+       "«Usar otras IA»; name it in the owner's language): neither starting one "
        "with a command nor clicking or typing in its window. Do not reach it another way (a script, a renamed copy, "
        "an MCP server); tell the owner in case they want to change it")
 

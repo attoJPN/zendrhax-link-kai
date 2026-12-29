@@ -314,6 +314,7 @@ class WholeOrderTest(unittest.TestCase):
             with self.subTest(unseen=unseen):
                 result = self.send(unseen)
                 self.assertIn("other AIs", result["error"])
+                self.assertIn("«Usar otras IA»", result["error"])       # como lo ve el dueño en su app
                 self.assertEqual((self.asked, self.desktop.typed), ([], ""))
         self.permissions.set(other_ai.KIND, ALLOW)
         self.send()
