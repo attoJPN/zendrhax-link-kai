@@ -606,9 +606,11 @@ Pairing happens once, over Bluetooth, with the Muse app on your phone
 (Settings › Devices, with "Allow community devices" on). Windows cannot send
 the Bluetooth announcement the phone looks for, so the app does it through a
 small Linux of its own. The phone and the app show the same six-digit code: if
-they match, accept on the PC first and then on the phone. The Muse app may show
-an error that first time: tap connect again and it gets in without another code.
-Without your yes, the token does not leave the PC.
+they match, accept on the PC first and then on the phone. Then tap continue; when
+the phone shows a Wi-Fi network (it may be called “Use current connection”), leave
+it selected and tap continue again: pairing does not finish until then, and your
+Wi-Fi does not change. If the Muse app shows an error, tap connect again. Without
+your yes, the token does not leave the PC.
 
 If you paired before and now the phone fails or shows no code, forget this PC
 (`MuseGadget…`) in the phone's own Bluetooth settings and try again.

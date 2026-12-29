@@ -234,6 +234,186 @@ class OwnerConfirmsTest(unittest.TestCase):
         self.assert_no_token()
 
 
+class CodeWhileThePhoneWaitsTest(OwnerConfirmsTest):
+    """El primer intento con un móvil nuevo: el código se compara durante la espera."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        pair_wsl.gate.open = True
+        self.restarts, self.codes = 0, []
+        self.phone_does = self.bonds
+        for patch in (mock.patch.object(pair_wsl, "_server", self), mock.patch.object(pair_wsl, "SETTLE_S", 0.05),
+                      mock.patch.object(pair_wsl, "CONFIRM_TIMEOUT_S", 0.5)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    # Lo que ``pair_wsl`` usa del servidor de Bluetooth.
+    def device(self) -> str | None:
+        return self.who
+
+    def start_over(self) -> None:
+        pair_wsl.gate.end()
+        self.restarts += 1
+
+    def ask_code(self, device: str) -> None:
+        self.codes.append((device, self.statuses()))
+        self.phone_does()
+
+    def ask(self, what: str, detail: str, timeout_s: float) -> bool | None:
+        self.questions.append((what, detail))
+        self.while_asking()
+        return self.answer
+
+    def bonds(self) -> None:
+        if pair_wsl.gate.compare(PHONE, 123456):
+            pair_wsl.gate.bonded(PHONE)
+        else:
+            pair_wsl.gate.failed()
+
+    def assert_starts_over(self, *, kept: str | None = None) -> None:
+        self.assert_no_token()
+        self.assertEqual(self.provisioned, [])
+        self.assertGreaterEqual(self.restarts, 1)
+        self.assertEqual(pair_wsl.gate.kept(), kept)
+
+    def inject(self, message: dict) -> None:
+        """Lo que otro mete en la conexión, aún sin cifrar, con las claves de esa sesión."""
+        with mock.patch.object(self.controller, "handle_message", lambda raw: self.controller._inbox.put(raw)):
+            self.phone.send(message)
+
+    def run_queued(self) -> None:
+        while not self.controller._inbox.empty():
+            message = self.controller._inbox.get()
+            if message is not None:
+                self.controller.handle_message(message)
+
+    def test_the_phone_is_told_to_wait_before_the_owner_is_asked(self) -> None:
+        self.phone.connect()
+        self.assertEqual(self.codes, [])        # el saludo no pide nada
+        self.phone.finish()
+        self.assertEqual(self.codes, [(PHONE, ["confirm_required"])])
+        self.assertEqual(self.questions, [(pair_wsl.CODE, "123456")])
+        self.assertEqual(self.statuses(), ["confirm_required", "pairing_confirmed"])
+        self.assertEqual(self.phone.read()[-1]["sdk_token"], TOKEN)
+        self.assertFalse(pair_wsl.gate.waiting)
+        self.assertEqual(self.restarts, 0)
+
+    def test_a_phone_accepted_with_its_code_is_not_asked_about_again(self) -> None:
+        """Si el código lo pidió antes el móvil, vale; pero hace falta el vínculo, no solo el sí."""
+        self.bonds()
+        self.phone_does = lambda: None
+        self.phone.connect()
+        self.phone.finish()
+        self.assertEqual(len(self.questions), 1)
+        self.assertEqual(self.phone.read()[-1]["sdk_token"], TOKEN)
+
+    def test_a_yes_without_the_bond_is_not_enough(self) -> None:
+        self.phone_does = lambda: pair_wsl.gate.compare(PHONE, 123456)
+        self.phone.connect()
+        self.phone.finish()
+        self.assertEqual(self.statuses(), ["confirm_required", "pairing_confirm_timeout"])
+        self.assert_starts_over()
+
+    def test_without_an_answer_the_token_stays_and_the_phone_can_try_again(self) -> None:
+        self.answer = None
+        self.phone.connect()
+        self.phone.finish()
+        self.assertEqual(self.statuses(), ["confirm_required", "pairing_confirm_timeout"])
+        self.assertEqual(len(self.transport.cut), 1)
+        self.assert_starts_over()
+
+    def test_a_no_ends_it(self) -> None:
+        self.answer = False
+        self.phone.connect()
+        with self.assertRaises(Declined):
+            self.phone.finish()
+        self.assert_no_token()
+
+    def test_a_phone_that_never_shows_a_code_starts_over_the_old_way(self) -> None:
+        self.phone_does = lambda: None
+        self.phone.connect()
+        self.phone.finish()
+        self.assertEqual(self.questions, [])
+        self.assert_starts_over()
+
+    def test_what_arrived_before_the_code_never_counts(self) -> None:
+        """Quien se cuele en la conexión sin cifrar no puede dejar puesta su cuenta para después del sí."""
+        self.phone_does = lambda: (self.inject({"action": "provision_v2", "access_token": "a", "refresh_token": "r",
+                                                "token_type": "device", "ssid": "", "password": ""}), self.bonds())
+        done = threading.Event()
+        self.controller._on_complete = done.set
+        self.phone.connect()
+        self.phone.finish()
+        self.assertEqual(self.statuses()[-1], "pairing_confirmed")
+        self.run_queued()
+        self.assertFalse(done.wait(0.3))
+        self.assertEqual(self.provisioned, [])
+        # La del móvil, ya con el código aceptado, sí.
+        self.phone.sent -= 1
+        self.phone.send({"action": "provision_v2", "access_token": "a", "refresh_token": "r", "token_type": "device",
+                         "ssid": "", "password": ""})
+        self.assertTrue(done.wait(3))
+        self.assertEqual(len(self.provisioned), 1)
+
+    def test_closing_is_not_forgotten_with_the_queue(self) -> None:
+        self.phone_does = lambda: (self.controller.stop(), self.bonds())
+        self.phone.connect()
+        self.phone.finish()
+        self.assertIsNone(self.controller._inbox.get_nowait())
+
+    def test_a_yes_after_the_phone_gave_up_counts_for_its_next_try(self) -> None:
+        """Vinculado, pero se fue antes de recibir nada: al volver a empezar no se pregunta otra vez."""
+        def leaves() -> None:
+            self.bonds()
+            self.controller.on_disconnect()
+            self.start_over()
+        self.phone_does = leaves
+        self.phone.connect()
+        self.phone.finish()
+        self.assert_starts_over(kept=PHONE)
+
+    def test_coming_back_on_another_connection_gets_nothing(self) -> None:
+        """La segunda conexión podría no ser del móvil: la dirección se copia y aquí nada exige su clave."""
+        self.test_a_yes_after_the_phone_gave_up_counts_for_its_next_try()
+        self.phone_does = lambda: pair_wsl.gate.bonded(PHONE)
+        self.phone.connect()
+        self.phone.finish()
+        self.assert_no_token()
+
+    def test_the_yes_is_only_for_the_phone_it_was_about(self) -> None:
+        def another_comes() -> None:
+            self.bonds()
+            self.who = OTHER
+        self.phone_does = another_comes
+        self.phone.connect()
+        self.phone.finish()
+        self.assert_starts_over(kept=PHONE)
+        self.assertFalse(pair_wsl.gate.accepted(OTHER))
+
+    def test_once_the_try_is_over_neither_a_code_nor_a_bond_counts(self) -> None:
+        pair_wsl.gate.end()
+        self.assertFalse(pair_wsl.gate.compare(PHONE, 123456))
+        self.assertEqual(self.questions, [])
+        pair_wsl.gate.device = PHONE
+        pair_wsl.gate.bonded(PHONE)
+        self.assertIsNone(pair_wsl.gate.kept())
+
+    def test_a_late_no_answer_does_not_cut_a_newer_try(self) -> None:
+        self.answer = None
+        self.while_asking = self.controller.on_disconnect
+        self.phone.connect()
+        self.phone.finish()
+        self.assertEqual(self.transport.cut, [])
+
+    def test_a_phone_kept_from_the_first_try_is_not_asked_again(self) -> None:
+        gate = pair_wsl.Gate()
+        gate.keep(PHONE)
+        self.assertTrue(gate.confirm(PHONE))
+        self.assertFalse(gate.confirm(OTHER))
+        self.assertFalse(gate.compare(OTHER, 1))
+        self.assertEqual(self.questions, [])
+
+
 class AnswersTest(unittest.TestCase):
     def ask(self, *lines: str, timeout_s: float = 0.3) -> bool | None:
         while not pair_wsl._answers.empty():

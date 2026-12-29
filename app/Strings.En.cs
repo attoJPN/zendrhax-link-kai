@@ -974,8 +974,8 @@ internal static class Strings
         ["Abre la app de Muse › Ajustes › Dispositivos › Añadir dispositivo y elige «{0}». Si no aparece, activa «Allow community devices» en esa pantalla. Tienes unos minutos. El móvil pedirá emparejarse por Bluetooth y enseñará un código: compáralo con el que saldrá aquí."] =
             "Open the Muse app › Settings › Devices › Add device and choose “{0}”. If it does not show up, turn on “Allow community devices” on that screen. You have a few minutes. The phone will ask to pair over Bluetooth and show a code: compare it with the one that will appear here.",
         ["Ahora termina en el móvil"] = "Now finish on your phone",
-        ["Código aceptado. Acepta también en el móvil y sigue los pasos. Si la app de Muse da un error, vuelve a elegir «{0}» y dale a conectar: no debería pedir otro código."] =
-            "Code accepted. Accept on the phone too and follow the steps. If the Muse app shows an error, choose “{0}” again and tap connect: it should not ask for another code.",
+        ["Aceptado en el PC. En el móvil, acepta también el código, si lo pide, y dale a continuar. Después sale una red wifi (puede llamarse «Use current connection»): déjala elegida y dale a continuar, porque hasta entonces no termina de vincularse. Tu wifi no cambia. Si la app de Muse da un error, vuelve a elegir «{0}» y dale a conectar."] =
+            "Accepted on the PC. On the phone, accept the code too, if it asks, and tap continue. Then it shows a Wi-Fi network (it may be called “Use current connection”): leave it selected and tap continue, because pairing does not finish until then. Your Wi-Fi does not change. If the Muse app shows an error, choose “{0}” again and tap connect.",
         ["El Bluetooth de este PC sigue prestado al Linux, así que Windows no lo tiene."] =
             "This PC's Bluetooth is still lent to the Linux, so Windows does not have it.",
         ["Devolverlo a Windows"] = "Give it back to Windows The phone will ask to pair over Bluetooth and show a code: compare it with the one that will appear here.",

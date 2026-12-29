@@ -3154,7 +3154,8 @@ al otro lado: cualquier aparato cercano que complete el saludo lo recibiría.
 
 - Las características del servicio Bluetooth pasan a `secure-read`,
   `secure-write` y `secure-notify`: BlueZ solo las abre por una conexión LE
-  Secure Connections autenticada. Sin vínculo no se lee ni se escribe nada.
+  Secure Connections autenticada. Sin vínculo no se lee ni se escribe nada. La
+  excepción es el primer intento con un móvil nuevo, que se explica más abajo.
 - Registra un agente `DisplayYesNo`. BlueZ le pasa el código de seis cifras que
   también enseña el móvil, el script escribe `ZL-CODIGO <n> <código>` y la app lo
   enseña en Conexión. Cualquier otra forma de emparejar se rechaza.
@@ -3173,9 +3174,21 @@ al otro lado: cualquier aparato cercano que complete el saludo lo recibiría.
   `confirm_app` del SDK de Linux. Tras el saludo va `confirm_required`, la app de
   Muse espera hasta 60 s y el sí del dueño hace de botón. Con `confirm_app` apenas
   esperaba, y había que contestar a toda prisa o repetir.
-- El código lo pide el móvil, al encontrar el servicio cerrado; si en 4 s no lo ha
-  hecho, o si ya hubo un intento, lo pide el PC con `Pair`.
-  Si el dueño quitó el Linux, el móvil guarda una clave que ya nadie tiene: hay
+- **Con un móvil nuevo, el código sale durante esa espera** (`Gate.open`). Si salía al
+  conectar, la app de Muse daba error antes de mandar nada y había que repetir. Ahora
+  el saludo va por una conexión todavía sin cifrar y, tras `confirm_required`, el PC
+  pide el código con `Pair`. El token no sale y no se acepta ninguna cuenta hasta que
+  el dueño acepta el código y BlueZ da por hecho el vínculo en esa misma conexión.
+  Mientras se compara no se oye nada, y se tira lo que hubiera llegado antes: quien se
+  colara en la conexión sin cifrar no puede dejar puesta su cuenta. Lo que sí ve
+  cualquiera cerca en ese saludo: el nombre y la versión del dispositivo y las claves
+  públicas de la sesión.
+- Eso se intenta una vez, y solo si el Linux no tiene ningún vínculo: una dirección
+  conocida se puede copiar. Si la conexión cambia o el código no se acepta, el programa
+  vuelve a empezar en la misma ventana (`_again`) con el servicio cerrado, como antes:
+  el móvil que quedó vinculado entra sin otra pregunta, y a otro se le pide el código
+  al conectar.
+- Si el dueño quitó el Linux, el móvil guarda una clave que ya nadie tiene: hay
   que olvidar el PC en los ajustes de Bluetooth del teléfono.
 - El permiso para crear vínculos (`Pairable`) se reintenta mientras BlueZ contesta
   `Busy`: aún aplica el cambio que acaba de hacer el SDK. La 0.1.78 y la 0.1.79 no
@@ -3186,14 +3199,23 @@ primero en el PC; al revés, ese móvil no llegó a vincularse. El 29 de diciemb
 Python 3.14 y el SDK de ese día, se vinculó varias veces: con el código, la app de
 Muse dio error en la primera conexión y al repetir entró sin código nuevo; con el
 móvil ya conocido, entró a la primera contestando en 2 s y dio error cuando se tardó
-más. De ahí salieron `confirm_press`, dejar que el código lo pida el móvil y el aviso
-`phone_again` («Ahora termina en el móvil»). Ese mismo día, ya con
-`confirm_press`, el dueño vinculó tardando más en contestar y el móvil esperó sin dar
-error (lo cuenta él; el registro de ese intento se perdió al reiniciarse el motor).
-**Con un móvil de verdad falta ver los otros dos: que el código lo pida el móvil y el
-aviso.** `engine/tests/test_pair_wsl.py` pasa el sí del dueño con uno de mentira.
-`engine/tests/linux_pairing_check.py` pasa el resto con un BlueZ de mentira en un
-D-Bus propio (`dbus-run-session -- python3 engine/tests/linux_pairing_check.py`,
+más. De ahí salió `confirm_press`: ese mismo día, con el móvil ya conocido, la app
+esperó la respuesta sin dar error. Con el código, el error siguió: el registro enseña
+que salía antes de que la app mandara nada, y que cortaba 12 s después de aceptarlo en
+el PC. Por eso ahora sale durante la espera. Probado ese día con ese móvil, olvidado
+antes en los dos lados: el código salió con la app esperando, el dueño tardó 11 s en
+aceptarlo y no hubo error.
+
+**Tras el código falta la red.** La app de Muse pide `wifi_scan` y no manda
+`provision_v2` hasta que se elige una y se continúa. El SDK de Linux ofrece solo la
+conexión actual y no usa lo que vuelva, así que no cambia la wifi del PC. En esa prueba
+el móvil se quedó ahí hasta que se cortó la conexión, volvió a entrar solo sin otro
+código (`_again`) y terminó al elegir la red. Por eso el aviso `phone_again` («Ahora
+termina en el móvil») lo explica, también con un móvil ya conocido.
+
+`engine/tests/test_pair_wsl.py` pasa las respuestas con un móvil de mentira.
+`engine/tests/linux_pairing_check.py` pasa el programa entero con ese móvil y un BlueZ de
+mentira en un D-Bus propio (`dbus-run-session -- python3 engine/tests/linux_pairing_check.py`,
 en un Linux); no entra en las pruebas de GitHub, que corren en Windows.
 
 **Solo un Linux usa el adaptador.** Todos los de WSL comparten núcleo, y al aparecer

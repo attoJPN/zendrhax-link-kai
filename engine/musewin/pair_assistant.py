@@ -500,7 +500,7 @@ class Assistant:
         self._ready = False
         self._restart = False
         self._phone_name = ""
-        self._code_accepted = False
+        self._accepted = False
         self._bluetooth = "ok"
         self._just_paired = False
         self._vm: dict | None = None        # lo último que se vio de la virtualización de Windows
@@ -535,7 +535,7 @@ class Assistant:
             "known": self._facts is not None,
             "steps": [{"id": step, "state": self._state(step)} for step in STEPS],
             "busy": self._busy, "stage": self._stage, "ready": self._ready, "problem": self._problem,
-            "phone_name": self._phone_name, "phone_again": self._stage == "phone" and self._code_accepted,
+            "phone_name": self._phone_name, "phone_again": self._stage == "phone" and self._accepted,
             "adapter": adapter.get("name") or "", "phone_code": self._code,
             "restart": self._restart, "bluetooth": self._bluetooth, "linux": bool(facts.get("linux")),
             "wsl_current": bool(facts.get("wsl", {}).get("current")), "vm": facts.get("vm", {}).get("cause", ""),
@@ -714,7 +714,7 @@ class Assistant:
             return None
         number, code = asked.group(1) or asked.group(2), asked.group(3) or ""
         with self._lock:
-            self._confirm, self._code, self._code_accepted = None, code, False
+            self._confirm, self._code, self._accepted = None, code, False
             self._confirmed.clear()
             self._stage = "confirm_phone"
         self._emit()
@@ -724,8 +724,8 @@ class Assistant:
         with self._lock:
             answer = False if self._stop.is_set() else self._confirm
             self._stage, self._confirm, self._code = "phone", None, ""
-            # La app de Muse puede dar por fallida la conexión en la que se compara el código: hay que conectar otra vez.
-            self._code_accepted = bool(answer and code)
+            # Con el sí no acaba: en el móvil falta continuar y dejar elegida la red, y la app lo dice.
+            self._accepted = bool(answer)
             self._confirmed.clear()
         log.info("pairing assistant: the owner %s the phone (%s)",
                  "accepted" if answer else "did not accept" if answer is False else "did not answer about",
@@ -1107,7 +1107,7 @@ class Assistant:
                 if result:
                     outcome = result.group(1)
 
-            self._stage, self._code_accepted = "phone", False
+            self._stage, self._accepted = "phone", False
             self._emit()
             code = self.tools.stream(self._in_linux("sh", pair, state, *(["--force"] if force else [])), 900,
                                      on_line, self._stop, self._token_for_linux(), self._ask_owner)

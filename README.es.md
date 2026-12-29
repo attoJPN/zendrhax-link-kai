@@ -603,9 +603,10 @@ móvil (Ajustes › Dispositivos, con "Allow community devices" activado).
 Windows no puede emitir el anuncio Bluetooth que el móvil busca, así que la
 app lo hace a través de un Linux pequeño propio. El móvil y la app enseñan el
 mismo código de seis cifras: si coincide, acéptalo primero en el PC y luego en
-el móvil. Si la app de Muse da un error esa primera vez, dale a conectar otra
-vez: entra sin pedir otro código. Sin tu sí, el token no sale
-del PC.
+el móvil. Después dale a continuar; cuando el móvil enseñe una red wifi (puede
+llamarse «Use current connection»), déjala elegida y dale a continuar otra vez:
+hasta entonces no termina de vincularse, y tu wifi no cambia. Si la app de Muse
+da un error, dale a conectar de nuevo. Sin tu sí, el token no sale del PC.
 
 Si ya habías vinculado antes y ahora el móvil falla o no enseña el código,
 olvida este PC (`MuseGadget…`) en los ajustes de Bluetooth del teléfono e

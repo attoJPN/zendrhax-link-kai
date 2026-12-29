@@ -64,6 +64,7 @@ _INPUT_WAITS = ("not run: a permission is waiting for the owner's answer in the 
 _FILE_CHANGED = ("nothing returned: the file changed while this part was being read, so it is no longer the one the "
                  "owner accepted. Call it again to ask them")
 PAIRING_BUSY_S = 5.0        # si la vinculación no se deja leer, cada cuánto se vuelve a mirar
+REMOVED_LOOK_S, REMOVED_LOOKS = 0.5, 20
 TAMPER_CHECK_S = 3.0        # cada cuánto se mira si los ajustes siguen como la app los guardó
 TAMPER_QUIET_S = 600.0      # de un mismo archivo no se avisa más a menudo
 
@@ -883,6 +884,12 @@ class WindowsService(Service):
         if seconds > PAIRING_BUSY_S and config.pairing_state()[0] == config.UNCLEAR:
             seconds = PAIRING_BUSY_S
         self._tell_if_unpaired()
+        # Muse acaba de quitar este PC y la vinculación se está borrando en otro hilo: se mira enseguida, no a los 30 s.
+        looks = REMOVED_LOOKS
+        while self._rejected is not None and not self._told_unpaired and looks and seconds > REMOVED_LOOK_S:
+            await super()._sleep(REMOVED_LOOK_S)
+            looks, seconds = looks - 1, seconds - REMOVED_LOOK_S
+            self._tell_if_unpaired()
         await super()._sleep(seconds)
 
     def _tell_if_unpaired(self) -> None:

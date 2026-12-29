@@ -147,6 +147,35 @@ class RemovedPairingTest(StateCase):
     def test_the_app_is_told_even_if_the_keys_cannot_be_erased_yet(self) -> None:
         self.assertEqual(self._removed_by_muse(erased=False), [False])
 
+    def test_the_app_hears_of_the_removal_at_once(self) -> None:
+        """Mientras otro hilo la borra se mira cada poco, y no a los 30 segundos."""
+        saved = self.pair()
+        service = WindowsService(identity=Identity("AA:BB:CC:DD:EE:FF"), executor=mock.Mock(spec=[]), display_name="PC")
+        naps, told_after = [], []
+        service.on_unpaired = lambda: told_after.append(sum(naps))
+
+        async def nap(_service, seconds: float) -> None:
+            naps.append(seconds)
+            if len(naps) == 2:
+                config.reject(saved)
+        service._rejected = saved
+        with mock.patch.object(Service, "_sleep", nap):
+            asyncio.run(service._sleep(30))
+        self.assertEqual(told_after, [1.0])
+        self.assertEqual(sum(naps), 30)         # y luego se espera lo de siempre
+
+    def test_a_removal_that_never_finishes_is_not_watched_forever(self) -> None:
+        self.pair()
+        service = WindowsService(identity=Identity("AA:BB:CC:DD:EE:FF"), executor=mock.Mock(spec=[]), display_name="PC")
+        naps = []
+
+        async def nap(_service, seconds: float) -> None:
+            naps.append(seconds)
+        service._rejected = {"otra": "x"}
+        with mock.patch.object(Service, "_sleep", nap):
+            asyncio.run(service._sleep(30))
+        self.assertEqual((len(naps), sum(naps)), (21, 30))
+
     def test_a_pc_that_is_still_paired_says_nothing_and_each_removal_is_told(self) -> None:
         service = WindowsService(identity=Identity("AA:BB:CC:DD:EE:FF"), executor=mock.Mock(spec=[]), display_name="PC")
         told = []

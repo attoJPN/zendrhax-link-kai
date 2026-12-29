@@ -113,7 +113,7 @@ public sealed partial class SetupView : UserControl
         var phone = pairing.Stage == "phone" && pairing.PhoneName.Length > 0;
         PhoneBar.Title = pairing.PhoneAgain ? Loc.T("Ahora termina en el móvil") : Loc.T("Ahora, en el móvil");
         PhoneBar.Message = phone && pairing.PhoneAgain
-            ? Loc.T("Código aceptado. Acepta también en el móvil y sigue los pasos. Si la app de Muse da un error, vuelve a elegir «{0}» y dale a conectar: no debería pedir otro código.", pairing.PhoneName)
+            ? Loc.T("Aceptado en el PC. En el móvil, acepta también el código, si lo pide, y dale a continuar. Después sale una red wifi (puede llamarse «Use current connection»): déjala elegida y dale a continuar, porque hasta entonces no termina de vincularse. Tu wifi no cambia. Si la app de Muse da un error, vuelve a elegir «{0}» y dale a conectar.", pairing.PhoneName)
             : phone
             ? Loc.T("Abre la app de Muse › Ajustes › Dispositivos › Añadir dispositivo y elige «{0}». Si no aparece, activa «Allow community devices» en esa pantalla. Tienes unos minutos. El móvil pedirá emparejarse por Bluetooth y enseñará un código: compáralo con el que saldrá aquí.", pairing.PhoneName)
             : "";

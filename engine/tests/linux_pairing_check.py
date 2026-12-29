@@ -8,15 +8,17 @@ eso solo se ve con un móvil.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "vendor/muse-gadget-sdk/linux/src"), str(ROOT / "engine/tools/wsl")]
+sys.path[:0] = [str(ROOT / "vendor/muse-gadget-sdk/linux/src"), str(ROOT / "engine/tools/wsl"), str(ROOT / "engine/tests")]
 A, B = "/org/bluez/hci0/dev_AA", "/org/bluez/hci0/dev_BB"
 
 
@@ -24,12 +26,120 @@ def device_side() -> None:
     """El lado de la app: el servidor del SDK con los cambios de ``pair_wsl``."""
     import pair_wsl
     from musegadget import ble_server
+    os.environ[pair_wsl.AGAIN] = "-"        # como con un móvil ya conocido: el código, antes que nada
     pair_wsl.CODE_TIMEOUT_S, pair_wsl.PAIR_GRACE_S = 3, 1
     threading.Thread(target=pair_wsl._read_answers, daemon=True).start()
     pair_wsl.secure_server()
     server = ble_server.BleServer("Muse", lambda data: print("WRITE", data.decode(), flush=True), lambda: None)
     server.open()
     server.run()
+
+
+def first_phone(bus, seen, check, until, later, signal) -> None:
+    """El programa entero con un móvil nuevo: el código durante la espera, y volver a empezar si la conexión se cae."""
+    import dbus
+    import test_pair_wsl
+    from musegadget import ble_setup, identity
+    seen.update(app=None, agent=None, paired=[], bonds=True)
+    folder = tempfile.TemporaryDirectory()
+    windows, linux = Path(folder.name, "windows"), Path(folder.name, "linux")
+    windows.mkdir()
+    env = {**os.environ, "MUSEGADGET_STATE_DIR": str(linux), "MUSEGADGET_SDK_TOKEN": test_pair_wsl.TOKEN,
+           "PYTHONPATH": str(ROOT / "vendor/muse-gadget-sdk/linux/src"), "PYTHONUNBUFFERED": "1"}
+    subprocess.run([sys.executable, "-c", "from musegadget import identity; identity.load_or_create()"],
+                   env={**env, "MUSEGADGET_STATE_DIR": str(windows)}, check=True)
+    child = subprocess.Popen([sys.executable, str(ROOT / "engine/tools/wsl/pair_wsl.py"), str(windows)], env=env,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    lines: list[str] = []
+    threading.Thread(target=lambda: [lines.append(line.strip()) for line in child.stdout], daemon=True).start()
+    assembler, heard = ble_setup.ChunkAssembler(), []
+
+    def on_value(interface, changed, invalidated) -> None:
+        if "Value" in changed and (message := assembler.feed(bytes(changed["Value"]))) is not None:
+            heard.append(json.loads(message))
+    bus.add_signal_receiver(on_value, dbus_interface="org.freedesktop.DBus.Properties", signal_name="PropertiesChanged",
+                            arg0="org.bluez.GattCharacteristic1")
+
+    class Link:
+        """El móvil de ``test_pair_wsl``, pero escribiendo por D-Bus en el servicio de verdad."""
+        def handle_message(self, raw: bytes, wait_s: float = 5) -> None:
+            before = len(heard)
+            char = dbus.Interface(bus.get_object(seen["app"], "/org/musegadget/app0/service0/char0", introspect=False),
+                                  "org.bluez.GattCharacteristic1")
+            for packet in ble_setup.encode_chunks(raw, 256):
+                options = dbus.Dictionary({"device": dbus.ObjectPath(A), "mtu": dbus.UInt16(256)}, signature="sv")
+                result = later(lambda packet=packet, options=options, **how: char.WriteValue(
+                    dbus.Array(packet, signature="y"), options, **how))
+                until(lambda: result)
+            if raw.find(b"pairing_encrypted") < 0:
+                until(lambda: len(heard) > before, wait_s)
+
+    def flags() -> list[set]:
+        app = dbus.Interface(bus.get_object(seen["app"], "/org/musegadget/app0", introspect=False),
+                             "org.freedesktop.DBus.ObjectManager")
+        found: dict = {}
+        result = later(lambda reply_handler, error_handler, timeout: app.GetManagedObjects(
+            reply_handler=lambda value: (found.update(value), reply_handler()), error_handler=error_handler, timeout=timeout))
+        until(lambda: result)
+        return [{str(flag) for flag in found[path]["org.bluez.GattCharacteristic1"]["Flags"]} for path in sorted(found)
+                if "org.bluez.GattCharacteristic1" in found[path]]
+
+    def subscribe() -> None:
+        char = dbus.Interface(bus.get_object(seen["app"], "/org/musegadget/app0/service0/char1", introspect=False),
+                              "org.bluez.GattCharacteristic1")
+        result = later(lambda **how: char.StartNotify(**how))
+        until(lambda: result)
+
+    from types import SimpleNamespace
+    phone = test_pair_wsl.Phone(Link(), SimpleNamespace(heard=heard))
+    try:
+        check("sin móviles conocidos, el programa se abre", until(lambda: seen["app"] and seen["agent"], 20))
+        check("y el saludo no exige el código", flags() == [{"write", "write-without-response"}, {"read", "notify"}])
+        subscribe()
+        phone.connect()
+        check("el saludo no saca ningún código", not seen["paired"] and not any("ZL-" in line for line in lines))
+        phone.finish()
+        check("con el móvil esperando, sale el código", until(lambda: "ZL-CODIGO 1 123456" in lines))
+        check("antes solo se le dijo que esperara", [m.get("status") for m in phone.read()] == ["confirm_required"])
+        heard_before = len(heard)
+        Link().handle_message(b'{"action": "get_device_info"}', wait_s=1)
+        check("mientras se compara no se oye nada", len(heard) == heard_before)
+        child.stdin.write("si 1\n")
+        child.stdin.flush()
+        check("con el sí, recibe el token", until(lambda: phone.read()[-1].get("sdk_token") == test_pair_wsl.TOKEN))
+
+        pid, was = child.pid, seen["app"]
+        signal(A, Connected=False)
+        check("si se cae antes de acabar, vuelve a empezar solo", until(lambda: seen["app"] != was, 20)
+              and child.poll() is None and child.pid == pid)
+        check("y entonces exige el código desde el principio",
+              flags() == [{"secure-write", "write-without-response"}, {"secure-read", "notify", "secure-notify"}])
+        check("la ventana no se anuncia dos veces", sum("Configuración abierta" in line for line in lines) == 1)
+        subscribe()
+        phone.connect()
+        phone.finish()
+        check("el móvil ya aceptado entra sin otra pregunta",
+              until(lambda: phone.read() and phone.read()[-1].get("sdk_token") == test_pair_wsl.TOKEN)
+              and sum(line.startswith("ZL-") for line in lines) == 1)
+        if any("Traceback" in line for line in lines):
+            check("sin errores", False)
+        child.terminate()
+        child.wait(15)
+        check("al cerrar dice cómo acabó", until(lambda: "Resultado: window_closed" in lines))
+
+        seen.update(app=None, agent=None, known=True)
+        child = subprocess.Popen(child.args, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+        check("con un móvil ya vinculado en ese Linux, el código va siempre antes",
+              until(lambda: seen["app"] and seen["agent"], 20) and flags()[0] == {"secure-write", "write-without-response"})
+        child.terminate()
+        child.wait(15)
+    finally:
+        if child.poll() is None:
+            child.kill()
+        if os.environ.get("VERBOSE"):
+            print("\n".join(lines))
+        folder.cleanup()
 
 
 def main() -> int:
@@ -50,7 +160,10 @@ def main() -> int:
     class Root(dbus.service.Object):
         @dbus.service.method("org.freedesktop.DBus.ObjectManager", out_signature="a{oa{sa{sv}}}")
         def GetManagedObjects(self):
-            return {dbus.ObjectPath("/org/bluez/hci0"): {"org.bluez.Adapter1": {"Alias": "PC"}}}
+            found = {dbus.ObjectPath("/org/bluez/hci0"): {"org.bluez.Adapter1": {"Alias": "PC"}}}
+            if seen.get("known"):
+                found[dbus.ObjectPath(B)] = {"org.bluez.Device1": {"Paired": dbus.Boolean(True)}}
+            return found
 
     class Manager(dbus.service.Object):
         @dbus.service.method("org.bluez.AgentManager1", in_signature="os", sender_keyword="sender")
@@ -90,9 +203,18 @@ def main() -> int:
             pass
 
     class Device(dbus.service.Object):
-        @dbus.service.method("org.bluez.Device1")
-        def Pair(self):
+        @dbus.service.method("org.bluez.Device1", async_callbacks=("done", "failed"))
+        def Pair(self, done, failed):
             seen["paired"].append(self._object_path)
+            if not seen.get("bonds"):
+                return done()
+            sender, path, _ = seen["agent"]
+
+            def bonded():
+                self.PropertiesChanged("org.bluez.Device1", {"Paired": dbus.Boolean(True)}, [])
+                done()
+            dbus.Interface(bus.get_object(sender, path, introspect=False), "org.bluez.Agent1").RequestConfirmation(
+                self._object_path, dbus.UInt32(123456), reply_handler=bonded, error_handler=failed, timeout=40)
 
         @dbus.service.signal("org.freedesktop.DBus.Properties", signature="sa{sv}as")
         def PropertiesChanged(self, interface, changed, invalidated):
@@ -204,6 +326,7 @@ def main() -> int:
         child.terminate()
         child.wait(10)
         check("al cerrar, el adaptador queda como estaba", not props["Pairable"])
+        first_phone(bus, seen, check, until, later, signal)
     finally:
         child.kill()
     del objects, name

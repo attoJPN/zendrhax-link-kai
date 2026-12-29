@@ -6666,7 +6666,7 @@ class PairAssistantTest(unittest.TestCase):
         self.assertEqual(state["phone_code"], "")
         self.assertTrue(state["paired"])
         self.assertTrue(any(seen.get("stage") == "confirm_phone" for seen in self.seen))
-        # Aceptado el código, la app pide conectar otra vez; ni antes ni después.
+        # Aceptado el móvil, la app dice qué falta en él; ni antes ni después.
         again = [seen["stage"] for seen in self.seen if seen["phone_again"]]
         self.assertEqual(set(again), {"phone"})
         asked = next(i for i, seen in enumerate(self.seen) if seen["stage"] == "confirm_phone")
@@ -6682,6 +6682,11 @@ class PairAssistantTest(unittest.TestCase):
         with mock.patch.object(pair_assistant, "CONFIRM_TIMEOUT_S", 0):
             self.assertEqual(self.assistant._ask_owner("ZL-CONFIRMAR 4"), "tarde 4")
         self.assertIsNone(self.assistant._ask_owner("ZL-CODIGO 5 12"))
+        yes = threading.Timer(0.1, self.assistant.confirm_phone, (True,))
+        yes.start()
+        self.addCleanup(yes.join)
+        self.assertEqual(self.assistant._ask_owner("ZL-CONFIRMAR 6"), "si 6")
+        self.assertTrue(self.seen[-1]["phone_again"])           # al ya conocido también le falta la red
         self.assertEqual(state["problem"]["code"], "phone_declined")
         self.assistant.confirm_phone(True)          # fuera de la pregunta no hace nada
         self.assertIsNone(self.assistant._confirm)

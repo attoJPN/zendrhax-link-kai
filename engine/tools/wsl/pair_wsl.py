@@ -22,6 +22,12 @@ El SDK de Linux da la vinculación por confirmada en el móvil, y así la app de
 Muse apenas espera. Aquí se usa el otro modo del mismo protocolo, el de los
 aparatos con botón (``confirm_press``): el móvil espera un minuto a que
 alguien confirme en el aparato, y el botón es el sí del dueño en la app.
+
+Con un móvil nuevo, el código sale durante esa espera: el saludo va por una
+conexión todavía abierta y, antes de soltar el token o de aceptar una cuenta, se
+compara el código y se tira todo lo que llegó sin él. Eso se intenta una vez y
+solo si este Linux no tiene ningún vínculo; si no sale bien, el programa vuelve a
+empezar exigiendo el código desde el primer mensaje.
 """
 
 from __future__ import annotations
@@ -47,6 +53,11 @@ from musegadget.pairing import PairingSession
 CODE_TIMEOUT_S = 27
 CONFIRM_TIMEOUT_S = 57      # el móvil se rinde a los 60 s
 PAIR_GRACE_S = 4            # lo que se le da al móvil para pedir él el código
+SETTLE_S = 0.3              # con el código ya aceptado, lo que pudiera quedar en camino de antes
+AGAIN = "ZL_AGAIN"          # al volver a empezar: el móvil ya aceptado, o "-"
+UNTIL = "ZL_UNTIL"          # y hasta cuándo sigue abierta la misma ventana
+ASKED = "ZL_ASKED"
+LEAST_WINDOW_S = 120
 CODE = "ZL-CODIGO"          # «ZL-CODIGO <n> <código>»: el asistente de Windows se lo enseña al dueño
 ASK = "ZL-CONFIRMAR"        # «ZL-CONFIRMAR <n>»: un móvil aceptado con código en otra ocasión
 AGENT_PATH = "/org/musegadget/agent0"
@@ -101,6 +112,11 @@ class Gate:
         self._busy = False
         self._bonded = False
         self.device: str | None = None
+        # El primer intento con un móvil nuevo: el saludo llega sin cifrar y el código se compara después.
+        self.open = False
+        self.over = False           # ese intento se acabó: ya no vale nada de lo suyo
+        self.waiting = False        # mientras se compara el código no se oye nada
+        self._settled = threading.Event()
 
     def comparing(self) -> bool:
         return self._busy
@@ -108,11 +124,28 @@ class Gate:
     def bonded(self, device: str) -> None:
         """El vínculo con ese aparato quedó hecho: ya no se acepta otro."""
         with self._lock:
-            self._bonded = self._bonded or device == self.device
+            self._bonded = self._bonded or (device == self.device and not self.over)
+            if self._bonded:
+                self._settled.set()
+
+    def failed(self) -> None:
+        """No hubo vínculo: que no se espere más."""
+        self._settled.set()
+
+    def end(self) -> None:
+        """El móvil del primer intento se fue. Aunque vuelva, lo hará por otra conexión, que puede no estar cifrada."""
+        with self._lock:
+            self.over = True
+        self._settled.set()
+
+    def bond(self, device: str, timeout_s: float) -> bool:
+        """Espera a que ese aparato quede vinculado, en esta misma conexión y con el código que aceptó el dueño."""
+        self._settled.wait(timeout_s)
+        return self.accepted(device)
 
     def compare(self, device: str, code: int) -> bool:
         with self._lock:
-            if self._busy or self._bonded:      # aceptado pero sin vínculo (el móvil dijo que no): se puede repetir
+            if self._busy or self._bonded or self.over:     # aceptado pero sin vínculo (el móvil dijo que no): se puede repetir
                 return False
             self._busy = True
         try:
@@ -126,7 +159,16 @@ class Gate:
         return bool(yes)
 
     def accepted(self, device: str | None) -> bool:
-        return device is not None and device == self.device
+        if device is None or device != self.device:
+            return False
+        return not self.open or (self._bonded and not self.over)
+
+    def kept(self) -> str | None:
+        return self.device if self._bonded else None
+
+    def keep(self, device: str) -> None:
+        """El que ya se aceptó con su código antes de volver a empezar."""
+        self.device, self._bonded = device, True
 
     def confirm(self, device: str | None) -> bool | None:
         """El sí del dueño para ese aparato; el que ya dio en esta ventana vale. ``None``: no contestó."""
@@ -160,7 +202,7 @@ class _AskedController(SetupController):
     def send_status(self, status: str, generation: int = 0) -> None:
         if status == "pairing_confirmed":
             super().send_status("confirm_required", generation)
-            yes = gate.confirm(_server.device() if _server is not None else None)
+            yes = self._code_now() if gate.open else gate.confirm(_server.device() if _server is not None else None)
             if yes is False:
                 _declined()
             if yes is None:
@@ -168,8 +210,35 @@ class _AskedController(SetupController):
                 if self._pairing.is_current(generation):        # si no, ya hay otro intento
                     self._pairing.reset()
                     self._transport.disconnect(DISCONNECT_AFTER_ERROR_S)
+                if gate.open:
+                    _server.start_over()
                 return
         super().send_status(status, generation)
+
+    def _code_now(self) -> bool | None:
+        """El móvil está esperando: ahora se compara el código. Lo que llegó antes de él no cuenta: pudo mandarlo otro."""
+        device = _server.device()
+        gate.waiting = True
+        if device is None:
+            return None
+        _server.ask_code(device)
+        if not gate.bond(device, CONFIRM_TIMEOUT_S):
+            return None
+        time.sleep(SETTLE_S)
+        self._forget_queued()
+        gate.waiting = False
+        return True if gate.accepted(_server.device()) else None
+
+    def _forget_queued(self) -> None:
+        self._assembler.reset()
+        stopping = False
+        while True:
+            try:
+                stopping = self._inbox.get_nowait() is None or stopping
+            except queue.Empty:
+                break
+        if stopping:
+            self._inbox.put(None)
 
 
 def confirm_on_this_pc() -> None:
@@ -234,7 +303,7 @@ def secure_server():
     class SecureCharacteristic(ble_server.Characteristic):
         def __init__(self, bus, service, index, uuid, flags, on_write=None) -> None:
             secured = [name for flag in flags for name in SECURE_FLAGS[flag]]   # una nueva en el SDK: se para aquí
-            super().__init__(bus, service, index, uuid, secured, on_write)
+            super().__init__(bus, service, index, uuid, flags if gate.open else secured, on_write)
 
     class SecureServer(ble_server.BleServer):
         def __init__(self, *args, **kwargs) -> None:
@@ -254,8 +323,39 @@ def secure_server():
                 return self._device_path
 
         def run(self) -> None:
+            gate.open = AGAIN not in os.environ and not self._knows_a_phone()
+            log.info("the code is compared %s", "while the phone waits" if gate.open else "before anything else")
             GLib.idle_add(self._open_pairing)       # con el bucle en marcha, después de que el SDK lo cierre
             super().run()
+
+        def _knows_a_phone(self) -> bool:
+            """Con un vínculo ya hecho, otro aparato podría hacerse pasar por ese sin cifrar: entonces no se abre."""
+            try:
+                known = dbus.Interface(self._bus.get_object(ble_server.BLUEZ_SERVICE, "/"),
+                                       "org.freedesktop.DBus.ObjectManager").GetManagedObjects()
+            except dbus.DBusException as err:
+                log.warning("the bonds could not be read: %s", err.get_dbus_name())
+                return True
+            devices = [found[ble_server.DEVICE_IFACE] for found in known.values() if ble_server.DEVICE_IFACE in found]
+            return any(device.get("Paired") or device.get("Bonded") for device in devices)
+
+        def ask_code(self, path: str) -> None:
+            """Desde cualquier hilo: que BlueZ pida ya el código a ese móvil."""
+            def failed(err) -> None:
+                log.info("pairing request: %s", err.get_dbus_name())
+                if err.get_dbus_name() != "org.bluez.Error.InProgress":     # si no, lo ha pedido también el móvil
+                    gate.failed()
+
+            def ask() -> bool:
+                device = dbus.Interface(self._bus.get_object(ble_server.BLUEZ_SERVICE, path), ble_server.DEVICE_IFACE)
+                device.Pair(timeout=60, reply_handler=lambda: gate.bonded(path), error_handler=failed)
+                return False
+            GLib.idle_add(ask)
+
+        def start_over(self) -> None:
+            """El primer intento no salió: se vuelve a empezar como siempre, tras dar tiempo a que el móvil lo lea."""
+            gate.end()
+            GLib.timeout_add(1000, lambda: self.stop() and False)
 
         def _open_pairing(self) -> bool:
             try:
@@ -289,19 +389,30 @@ def secure_server():
             if not writer or self.device() not in (None, writer) or gate.device not in (None, writer):
                 log.warning("a write from another device was ignored")
                 return
+            if gate.waiting or gate.over:
+                log.warning("a write before the code was accepted was ignored")
+                return
             super()._handle_write(value, options)
 
         def _handle_device_change(self, interface, changed, invalidated, path=None):
+            # Cualquier cambio de conexión, no solo «se fue»: BlueZ junta los que van muy seguidos.
+            ended = (gate.open and not gate.over and "Connected" in changed
+                     and (gate.waiting or gate.device is not None) and str(path) in (self.device(), gate.device))
+            if ended:
+                gate.end()
             super()._handle_device_change(interface, changed, invalidated, path=path)
+            if ended:
+                self.start_over()
+                return
             if changed.get("Paired"):
                 gate.bonded(str(path))
-            if changed.get("Connected"):
+            if changed.get("Connected") and not gate.open:
                 # Lo normal es que el código lo pida el móvil, al encontrar el servicio cerrado: así Android guarda lo
                 # que iba a escribir y sigue solo. Si no lo pide, o ya falló una vez, lo pide el PC.
                 self._attempts += 1
                 attempt, wait_s = self._attempts, PAIR_GRACE_S if self._attempts == 1 else 0
                 GLib.timeout_add(int(wait_s * 1000), lambda: self._ask_code(str(path), attempt))
-            elif "Connected" in changed:
+            elif "Connected" in changed and not gate.open:
                 self._attempts += 1         # el que esperaba ya no está
 
         def _ask_code(self, path: str, attempt: int) -> bool:
@@ -315,7 +426,21 @@ def secure_server():
     ble_server.BleServer = SecureServer
 
 
+def _again(until: float) -> None:
+    """El mismo programa desde el principio, en la misma ventana, exigiendo el código desde el primer mensaje.
+
+    El móvil que el dueño ya aceptó y quedó vinculado no se pregunta otra vez: el servicio cerrado solo oye a quien
+    tiene la clave de ese vínculo.
+    """
+    os.environ[AGAIN] = gate.kept() or "-"
+    os.environ[UNTIL], os.environ[ASKED] = str(until), str(_asked)
+    log.info("starting over: the code is asked first")
+    sys.stdout.flush()
+    os.execv(sys.executable, [sys.executable, *sys.argv])
+
+
 def main(windows_state: Path, force: bool) -> int:
+    global _asked
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     state = config.state_dir()
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -338,7 +463,14 @@ def main(windows_state: Path, force: bool) -> int:
         shutil.copyfile(source, state / name)
         (state / name).chmod(0o600)
 
+    again, _asked = os.environ.get(AGAIN), int(os.environ.get(ASKED, "0"))
+    until = float(os.environ.get(UNTIL) or time.monotonic() + pair_module.SETUP_WINDOW_S)
+    if again and again != "-":
+        gate.keep(again)
+
     def on_open(window) -> None:
+        if again:           # la app ya sabe que está abierta
+            return
         print(f"Configuración abierta {window.timeout_s // 60} minutos como {window.ble_name}. "
               "En la app de Muse: Ajustes > Dispositivos > Añadir dispositivo.", flush=True)
 
@@ -346,10 +478,13 @@ def main(windows_state: Path, force: bool) -> int:
     confirm_on_this_pc()
     secure_server()
     try:
-        result = pair(on_open=on_open, force=force)
+        left = max(LEAST_WINDOW_S, int(until - time.monotonic())) if again else pair_module.SETUP_WINDOW_S
+        result = pair(on_open=on_open, force=force, timeout_s=left)
     except BluetoothUnavailable as err:
         print(f"{err}\nResultado: failed", flush=True)
         return 1
+    if result.outcome is PairOutcome.WINDOW_CLOSED and gate.over and not _server.broken:
+        _again(until)
     broken = result.outcome is PairOutcome.WINDOW_CLOSED and _server is not None and _server.broken
     print(f"Resultado: {'failed' if broken else result.outcome.value}", flush=True)
     if result.outcome is not PairOutcome.PAIRED:
