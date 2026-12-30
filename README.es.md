@@ -745,8 +745,11 @@ inventados. Hay más en [`media/`](media).
 
 - El token del SDK es para uso personal y no comercial, según los
   [términos del Gadget SDK](https://gadgets.muse.ai/sdk-terms). Por eso la
-  app es gratuita, no lleva anuncios, no está en tiendas y nunca incluye un
-  token.
+  app es gratuita, no lleva anuncios y nunca incluye un token: cada persona
+  pone el suyo. No está en tiendas de aplicaciones, como la de Microsoft; sí en
+  winget, el catálogo público de instaladores de Windows. Esos términos no
+  dicen qué pasa con una app pública en la que cada uno pone su token, y Meta
+  no lo ha aclarado.
 - El SDK no tiene soporte de Meta y puede cambiar o dejar de funcionar sin
   aviso.
 - Desde el PC se pueden mandar imágenes al chat, pero no otros archivos: es un

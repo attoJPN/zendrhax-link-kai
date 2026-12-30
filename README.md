@@ -751,7 +751,10 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
 
 - The SDK token is for personal, non-commercial use, under the
   [Gadget SDK terms](https://gadgets.muse.ai/sdk-terms). That is why the app
-  is free, has no ads, is not in any store and never ships with a token.
+  is free, has no ads and never ships with a token: each person uses their own.
+  It is not in app stores such as Microsoft's; it is in winget, the public
+  catalog of Windows installers. Those terms do not say what applies to a public
+  app where each person brings their own token, and Meta has not clarified it.
 - The SDK has no support from Meta and may change or stop working without
   notice.
 - Pictures can be sent to the chat from the PC, but not other files: that is a

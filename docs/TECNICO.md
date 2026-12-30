@@ -73,7 +73,7 @@ de Muse. Se adaptan a Windows tres piezas:
 Las aprobaciones se enganchan donde el ejemplo oficial `command_guard`
 intercepta cada comando (`Service.run_command`).
 
-La copia del SDK es del 29 de diciembre de 2026 (el commit está en
+La copia del SDK es del 30 de diciembre de 2026 (el commit está en
 `vendor/muse-gadget-sdk/VENDORED.txt`). Lo que cambia para la app:
 
 - **Nombre del PC en Muse:** una vinculación nueva usa `gadget-xxxxxx`; las de
@@ -118,6 +118,9 @@ La copia del SDK es del 29 de diciembre de 2026 (el commit está en
   el sonido dentro del aparato antes de abrir el micrófono y de colgar.
   Con el PC muy cargado ya no se pierde un trozo de micrófono de más, y si Windows
   pierde sonido, al colgar queda la cuenta en el registro (`PortAudio reported…`).
+  La copia del 30 de diciembre deja además que una videollamada con auriculares se
+  cuelgue aunque haya sonido del micrófono acumulado; está sin probar en una de
+  verdad.
 - **Lo que el motor sustituye para eso** (`_bootstrap.py`, `secret_store.py`,
   `file_writes.py`, `service_win.py`):
   - `config._sync_dir`: el SDK asegura cada guardado abriendo la carpeta con
@@ -3593,8 +3596,11 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 - El token SDK es para uso personal y no comercial, según los
   [términos del Gadget SDK](https://gadgets.muse.ai/sdk-terms).
 - El SDK no tiene soporte de Meta y puede cambiar o dejar de funcionar sin aviso.
-- Por esos términos la app es gratuita: no se vende, no lleva anuncios ni se
-  publica en tiendas, y nunca incluye un token.
+- Por esos términos la app es gratuita: no se vende, no lleva anuncios y nunca
+  incluye un token. No está en tiendas de aplicaciones, pero sí en winget, que es
+  un catálogo público. Los términos no dicen qué pasa con una app pública en la que
+  cada uno pone su token; a 30 de diciembre de 2026 Meta no había contestado a
+  quienes lo preguntan en su repositorio (incidencias 953, 980 y 1024).
 - Muse actúa con los permisos de tu usuario de Windows.
 - **El servidor de Muse se duerme.** Meta suspende a ratos la máquina de cada
   Muse, aunque haya un dispositivo conectado: la conexión se corta
