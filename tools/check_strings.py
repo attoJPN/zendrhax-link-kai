@@ -41,7 +41,7 @@ def xaml_keys() -> set[str]:
 def code_keys() -> set[str]:
     keys = set()
     for path in APP.rglob("*.cs"):
-        if "bin" in path.parts or "obj" in path.parts or path.name in ("Loc.cs", "Strings.En.cs"):
+        if "bin" in path.parts or "obj" in path.parts or path.name in ("Loc.cs", "Strings.En.cs", "Strings.Ja.cs"):
             continue
         text = path.read_text(encoding="utf-8")
         for start in (m.end() for m in re.finditer(r"Loc\.T\(", text)):
@@ -88,8 +88,8 @@ def engine_keys() -> set[str]:
     return keys
 
 
-def translated() -> dict[str, str]:
-    text = (APP / "Strings.En.cs").read_text(encoding="utf-8")
+def translated(name: str = "Strings.En.cs") -> dict[str, str]:
+    text = (APP / name).read_text(encoding="utf-8")
     pairs = re.findall(r'\[\s*((?:"(?:[^"\\]|\\.)*"\s*\+?\s*)+)\]\s*=\s*((?:"(?:[^"\\]|\\.)*"\s*\+?\s*)+),', text)
     join = lambda group: "".join(unescape(part) for part in LITERAL.findall(group))  # noqa: E731
     return {join(key): join(value) for key, value in pairs}
@@ -97,7 +97,7 @@ def translated() -> dict[str, str]:
 
 def main() -> int:
     wanted = {key for key in xaml_keys() | code_keys() | engine_keys() if re.search(r"[A-Za-zÁÉÍÓÚáéíóúñ]{2}", key)}
-    wanted -= {"Muse", "English", "Español", "General", "No"} - set(translated())
+    wanted -= {"Muse", "English", "Español", "日本語", "General", "No"} - set(translated())
     if "--list" in sys.argv:
         for key in sorted(wanted):
             print(repr(key))
@@ -113,7 +113,19 @@ def main() -> int:
     for key in holes:
         print("HUECOS DISTINTOS:", repr(key))
     print(f"{len(wanted)} textos, {len(missing)} sin traducir, {len(unused)} de sobra")
-    return 1 if missing or unused or holes else 0
+    # El japonés debe tener exactamente las mismas claves que el inglés.
+    japanese = translated("Strings.Ja.cs")
+    ja_missing, ja_unused = sorted(set(have) - set(japanese)), sorted(set(japanese) - set(have))
+    for key in ja_missing:
+        print("FALTA JA:", repr(key))
+    for key in ja_unused:
+        print("SOBRA JA:", repr(key))
+    ja_holes = [key for key, value in japanese.items()
+                if sorted(re.findall(r"\{\d\}", key)) != sorted(re.findall(r"\{\d\}", value))]
+    for key in ja_holes:
+        print("HUECOS DISTINTOS JA:", repr(key))
+    print(f"ja: {len(japanese)} textos, {len(ja_missing)} sin traducir, {len(ja_unused)} de sobra")
+    return 1 if missing or unused or holes or ja_missing or ja_unused or ja_holes else 0
 
 
 if __name__ == "__main__":

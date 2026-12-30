@@ -5,7 +5,7 @@ namespace MuseWindows;
 /// código, con su traducción al inglés. <c>python tools/check_strings.py</c>
 /// avisa si falta o sobra alguno.
 /// </summary>
-internal static class Strings
+internal static partial class Strings
 {
     public static readonly Dictionary<string, string> English = new()
     {
