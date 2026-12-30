@@ -61,6 +61,27 @@ class ApprovedTest(unittest.TestCase):
         self.assertEqual(self.mark(WRITE), self.mark(WRITE, BOX, SEND, YES, late))
         moved = {"steps": [{"do": "click", "element": 9}, WRITE["steps"][1]], "window": "Claude"}
         self.assertEqual(self.mark(WRITE), self.mark(moved, dataclasses.replace(BOX, number=9), SEND))
+        # La página lo volvió a dibujar un poco más allá: sigue siendo el único que se llama así.
+        again = dataclasses.replace(BOX, left=140, width=90, identity="7.otro", value="a medias")
+        self.assertEqual(self.mark(WRITE), self.mark(WRITE, again, SEND, YES, CLOCK))
+
+    def test_the_same_thing_said_another_way(self) -> None:
+        press = self.mark({"steps": [{"do": "click", "element": 2}]})
+        for params in ({"steps": [{"do": "click", "name": "Enviar"}]}, {"steps": [{"do": "click", "name": "enviar", "kind": "button"}]},
+                       {"steps": [{"do": "invoke", "element": 2}]}, {"steps": [{"do": "click", "element": 2}], "window": "claude"},
+                       {"steps": [{"do": "click", "element": 2}, {"do": "wait", "seconds": 1}], "reason": "otra", "nota": "x"}):
+            with self.subTest(params=params):
+                self.assertEqual(press, self.mark(params))
+        for params in ({"steps": [{"do": "double_click", "element": 2}]}, {"steps": [{"do": "click", "element": 1}]},
+                       {"steps": [{"do": "click", "element": 2}], "window": "Correo"},
+                       {"steps": [{"do": "click", "element": 2}], "stop_if": ["Error"]},
+                       {"steps": [{"do": "click", "element": 2}, {"do": "key", "keys": "enter"}]}):
+            with self.subTest(params=params):
+                self.assertNotEqual(press, self.mark(params))
+        # Con dos iguales hay que saber cuál: el sitio cuenta.
+        twin = dataclasses.replace(SEND, number=8, left=600, identity="7.gemelo")
+        self.assertNotEqual(self.mark({"steps": [{"do": "click", "element": 2}]}, SEND, twin),
+                            self.mark({"steps": [{"do": "click", "element": 8}]}, SEND, twin))
 
     def test_anything_else_asks_again(self) -> None:
         first = self.mark(WRITE)
@@ -69,8 +90,7 @@ class ApprovedTest(unittest.TestCase):
         for window in ({"title": "Otro chat"}, {"handle": 8}, {"pid": 71}):
             with self.subTest(window=window):
                 self.assertNotEqual(first, self.mark(WRITE, **window))
-        for change in ({"name": "Buscar"}, {"value": "a medias"}, {"left": 140}, {"width": 90}, {"identity": "7.otro"},
-                       {"kind": "Button"}):
+        for change in ({"name": "Buscar"}, {"kind": "Button"}):
             with self.subTest(change=change):
                 self.assertNotEqual(first, self.mark(WRITE, dataclasses.replace(BOX, **change), SEND, YES, CLOCK))
         # El número 1 es ahora otra cosa.
@@ -95,6 +115,7 @@ class ApprovedTest(unittest.TestCase):
             self.assertNotEqual(self.mark(unknown), self.mark(unknown))
         di.forget()
         self.assertEqual(same_screen.approved(WRITE), (WRITE, None))
+        self.assertIsNone(same_screen.approved({"steps": [{"do": "click", "name": "Enviar"}], "window": "Claude"})[1])
 
     def test_doing_something_else_in_between_spends_it(self) -> None:
         first = self.mark(WRITE)
@@ -143,7 +164,11 @@ class InTheChatTest(unittest.TestCase):
         di.remember_reading(reading(BOX, SEND, CLOCK))
         self.yes(4_000_000_000_000)
         di.remember_reading(reading(BOX, SEND, dataclasses.replace(CLOCK, name="11:00")))
-        self.assertTrue(self.write()["ok"])
+        # Con otras letras, que es como lo repite: otro número y sin nombrar la ventana.
+        di.remember_reading(reading(dataclasses.replace(BOX, number=9), SEND))
+        self.assertTrue(self.service.run_command("screen.input", {
+            "steps": [{"do": "click", "element": 9}, {"do": "type", "text": "hola"}], "reason": "otra vez"})["ok"])
+        di.remember_reading(reading(BOX, SEND))
         self.assertEqual(len(self.done), 1)
         self.assertIn("not run yet", self.write()["error"])         # el «sí» valía una vez
         self.assertEqual(len(self.done), 1)

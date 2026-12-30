@@ -260,7 +260,11 @@ def _time(value: object) -> int | None:
 
 
 def key_of(request: Request) -> str:
-    """Lo que identifica una petición: el «sí» vale para esta, exacta, y no para otra parecida."""
+    """Lo que identifica una petición: el «sí» vale para esta, exacta, y no para otra parecida.
+
+    En ``screen.input`` es lo que hace, no las letras de la orden: de eso ya es la huella (``same_screen.approved``)."""
+    if request.command == "screen.input" and request.exact:
+        return hashlib.sha256(f"{request.command}\0{request.exact}".encode()).hexdigest()
     exact = "\0".join((request.command, request.detail, request.text, request.where, request.action, request.exact))
     return hashlib.sha256(exact.encode("utf-8", "replace")).hexdigest()
 

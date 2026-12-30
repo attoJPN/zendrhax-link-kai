@@ -146,8 +146,7 @@ _OWN_HINT = "Nombra la carpeta de la propia app, donde están tus permisos y cla
 _AI_HINT = ("Usa otra IA. Lo que haga después lo deciden los permisos de esa IA, no los de esta app: lee bien qué se le "
             "encarga")
 _AI_WINDOW_HINT = "Es la ventana de otra IA. Lo que haga con lo que se le escriba lo deciden sus permisos, no los de esta app"
-_AI_APP_HINT = ("El encargo nombra Zendrhax Link: comprueba que no le pide cambiar esta app ni sus permisos. Por eso se "
-                "pregunta siempre")
+_AI_APP_HINT = "El encargo nombra Zendrhax Link: comprueba que no le pide cambiar esta app ni sus permisos"
 _ASK_HERE_HINT = "Es en un proyecto tuyo en el que pediste que esto se pregunte"
 _OUTSIDE_HINT = "Es en un proyecto que trabaja sin preguntar, pero este comando puede tocar cosas de fuera: por eso se pregunta"
 _ISOLATED_HINT = "El modo aislado está encendido y esto escribe fuera de tus proyectos: por eso se pregunta siempre"

@@ -6,11 +6,13 @@ cerraron, o los archivos de la propia app. Por eso no va dentro de «ejecutar co
 - **Bloqueado**: ni la lanza con un comando ni pulsa o escribe en su ventana.
 - **Preguntar**: cada orden se le enseña al dueño, aunque los comandos o el ratón estén en «sin preguntar», y ningún
   «permitir siempre» ni el nivel de un proyecto lo cubre.
-- **Sin preguntar**: vale lo que diga el permiso de comandos o el de ratón y teclado.
+- **Sin preguntar**: vale lo que diga el permiso de comandos o el de ratón y teclado. Mandarle el mensaje tampoco se
+  pregunta aparte (``press_brake.message``): el dueño ya dijo que sí a que le hable. Borrar o publicar en ella, sí.
 
 **Y nunca para tocar esta app** (``about_app``). Un encargo que nombra la carpeta donde está instalada, la de sus
-datos o sus archivos de ajustes se rechaza, diga lo que diga el permiso; uno que solo nombra Zendrhax Link se
-pregunta siempre, porque puede ser trabajo sobre su código, que es otra carpeta.
+datos o sus archivos de ajustes se rechaza, diga lo que diga el permiso; uno que solo nombra Zendrhax Link se avisa
+en la pregunta, si la hay: puede ser trabajo sobre su código, que es otra carpeta. De la 0.1.156 a la 0.1.159 se
+preguntaba aunque el permiso fuera «sin preguntar», y el dueño que trabaja en ella tenía que contestar a cada mensaje.
 
 Leer su ventana no es usarla: eso va con el permiso de pantalla. Un editor que lleva una IA dentro (VS Code, Cursor)
 y una IA en una página web tampoco cuentan; para que Muse no llegue a un programa está excluirlo (``exclusions``).
@@ -463,7 +465,7 @@ def verdict(name: str, params: dict, window_of: Callable[[dict], str] | None = N
     _turn.found = found
     if _turn.app == OWN:
         return OWN
-    if now == ALLOW and not _turn.app:
-        return None
+    if now == ALLOW:
+        return None         # «permitir» es permitir, también si el encargo nombra esta app: tocarla ya se rechazó arriba
     _turn.asked = True
     return ASK

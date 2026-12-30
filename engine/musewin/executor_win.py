@@ -42,7 +42,7 @@ import time
 from pathlib import Path
 
 from musegadget import __version__, config, reaper
-from musewin import long_commands, other_ai, screen_actions
+from musewin import long_commands, other_ai, permissions as modes, screen_actions
 from musewin import clipboard, container, doc_files, isolation, pc_controls, picture_files, secret_env, step_routines, window_arrange
 from musewin import desktop_input, elevated, file_backup, file_writes, long_output, motion, notices, own_files, pc_help, pointing, presence, press_brake, screen, screen_text, text_files, vaults
 from musegadget import executor as base
@@ -1251,8 +1251,34 @@ class WindowsExecutor(base.Executor):
             steps = desktop_input.parse(params.get("steps"))
         except desktop_input.InputError:
             return None
-        self._shown = [found for found in press_brake.of_steps(steps, desktop_input.current_view()) if found]
+        view = desktop_input.current_view()
+        self._shown = [found for found in press_brake.of_steps(steps, view) if found]
+        if any(self._just_talks(found) for found in self._shown) and self._all_to_an_ai(params, steps, view):
+            self._shown = [found for found in self._shown if not self._just_talks(found)]
         return self._shown[0][0] if self._shown else None
+
+    @staticmethod
+    def _just_talks(found: tuple[str, str]) -> bool:
+        """Mandar el mensaje: con otra IA, si el dueño la tiene en «permitir», ya dijo que sí a hablarle."""
+        return found[0] == press_brake.SEND and press_brake.message(found[1]) and other_ai.mode() == modes.ALLOW
+
+    def _all_to_an_ai(self, params: dict, steps, view) -> bool:
+        """Si todo cae en ventanas de otra IA: la que se nombra y, si señala lo leído, esa. En la duda, no."""
+        try:
+            window = desktop_input.window_of(params)
+            desktop = self._desktop() or desktop_input.Desktop()
+            handles = [desktop.find(window)] if window else []
+            if not window or any(step.element is not None or step.x is not None for step in steps):
+                handles.append(view.handle if view is not None else 0)
+            return all(handle and other_ai.window(desktop.info(handle).process) for handle in handles)
+        except (desktop_input.InputError, OSError):
+            return False
+
+    def _is_ai(self, handle: int) -> bool:
+        try:
+            return bool(handle and other_ai.window((self._desktop() or desktop_input.Desktop()).info(handle).process))
+        except (desktop_input.InputError, OSError):
+            return False
 
     def ai_window(self, params: dict) -> str:
         """La otra IA en cuya ventana caerían estos pasos, con lo que ya se sabe; vacío si ninguna. Lo mira el permiso."""
@@ -1310,6 +1336,8 @@ class WindowsExecutor(base.Executor):
                         drawn and not any(press_brake.neutral(name) for name in labels)):
                     break
         found = [(why, name) for name in labels if (why := press_brake.reason(name, around, button))]
+        if any(self._just_talks(one) for one in found) and self._is_ai(view.handle):
+            found = [one for one in found if not self._just_talks(one)]
         log.info("press brake: %s, %d texts around, %d on the button, asks: %s",
                  "named control" if certain else "drawn", len(lines), len(labels), found[0][0] if found else "no")
         if not found or any(press_brake.same(one, shown) for one in found for shown in self._shown):

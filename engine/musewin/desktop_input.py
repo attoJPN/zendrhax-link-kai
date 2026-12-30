@@ -605,7 +605,7 @@ def _aim(info: WindowInfo, index: int) -> None:
         raise InputError(other_ai.OFF)
     if other_ai.app() == other_ai.OWN:
         raise InputError(other_ai.APP)
-    if now == "allow" and not other_ai.app():
+    if now == "allow":
         return
     if not other_ai.was_asked():
         raise HeldAi(name, max(0, index - 1))
