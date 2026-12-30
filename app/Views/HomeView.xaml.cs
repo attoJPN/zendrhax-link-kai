@@ -207,7 +207,7 @@ public sealed partial class HomeView : UserControl
             result.Children.Add(new TextBlock
             {
                 Text = entry.When is { } when && when.LocalDateTime.Date == DateTime.Today
-                    ? when.ToLocalTime().ToString("h:mm tt", Loc.Culture) : entry.When?.ToLocalTime().ToString("d MMM", Loc.Culture) ?? "",
+                    ? Loc.Time(when) : entry.When?.ToLocalTime().ToString(Loc.IsJapanese ? "M月d日" : "d MMM", Loc.Culture) ?? "",
                 FontSize = 12, Opacity = .75, VerticalAlignment = VerticalAlignment.Center,
             });
             result.Children.Add(new FontIcon { Glyph = entry.OutcomeGlyph, FontSize = 14,
