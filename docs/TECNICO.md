@@ -3609,7 +3609,11 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
   - Escribir en la carpeta Inicio o en un perfil de PowerShell se pregunta siempre,
     aunque el freno esté apagado: ahí lo escrito se ejecuta solo.
   - Un «sí» del chat para `screen.input` vale para la pantalla que Muse había
-    leído; si vuelve a leer, hay que preguntar otra vez.
+    leído. Hasta la 0.1.157, si volvía a leer había que preguntar otra vez aunque
+    no hubiera cambiado nada. Ahora (`same_screen.py`) sigue valiendo si la orden,
+    la ventana, su título y los controles que señala son los mismos y Muse no hizo
+    nada más que mirar. Una tecla suelta, un «Aceptar» o algo sin nombre piden que
+    sea igual la ventana entera; las coordenadas de una foto, esa misma foto.
   - Un título de ventana que coincide con varias no se elige a ciegas: Muse tiene
     que dar el título exacto.
   - Los caracteres invisibles o que dan la vuelta al texto se ven en el permiso

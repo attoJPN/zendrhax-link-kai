@@ -42,7 +42,7 @@ from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, elevated, notices, own_files, pair_assistant, pause, profiles, senses
-from musewin import chat_extras, chat_shapes, muse_picture, pointing, press_brake, quick_chat, project_access, screen_use, secret_store, sessions, step_routines, text_files, voice_talk, watches, window_watch
+from musewin import chat_extras, chat_shapes, muse_picture, pointing, press_brake, quick_chat, project_access, same_screen, screen_use, secret_store, sessions, step_routines, text_files, voice_talk, watches, window_watch
 from musewin.executor_win import WindowsExecutor, kill_tree, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -528,7 +528,10 @@ class WindowsService(Service):
                 whole = getattr(self.executor, "to_the_end", None) if withdrawn is not None else None
                 with self.screen_use.during(name), (whole() if whole is not None else contextlib.nullcontext()):
                     result = self.executor.run(name, self._to_its_chat(name, params, decision), timeout_ms)
-                if name == "screen.input" and self.approver is not None and self.executor.asks_first():
+                untouched = name == "screen.input" and self.approver is not None and self.executor.asks_first()
+                if not untouched:
+                    same_screen.moved(name)
+                if untouched:
                     # Vio qué iba a pulsar y no lo pulsó: se pregunta ahora, y solo con un sí se hace.
                     decision = self.approver.check(name, params)
                     if self._paused(name):
@@ -544,6 +547,7 @@ class WindowsService(Service):
                     else:
                         with self.screen_use.during(name):
                             result = self.executor.run(name, self._to_its_chat(name, params, decision), timeout_ms)
+                        same_screen.moved(name)
                 if name == "screen.input" and self.chat_approvals is not None:
                     self.chat_approvals.pc_typed(began_ms, int(time.time() * 1000))
                 if self.approver is not None and not self.approver.read_still_good(name, params):
