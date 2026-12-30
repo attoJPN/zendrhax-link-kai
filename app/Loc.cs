@@ -14,30 +14,43 @@ namespace MuseWindows;
 /// </summary>
 public static class Loc
 {
-    public const string Auto = "auto", Spanish = "es", English = "en";
+    public const string Auto = "auto", Spanish = "es", English = "en", Japanese = "ja";
 
     /// <summary>"es" o "en": el idioma en uso desde que arrancó la app.</summary>
     public static string Language { get; private set; } = Spanish;
 
     public static bool IsEnglish => Language == English;
 
+    public static bool IsJapanese => Language == Japanese;
+
     /// <summary>Para fechas y horas: el orden y los nombres del idioma en uso.</summary>
     public static CultureInfo Culture { get; private set; } = CultureInfo.GetCultureInfo("es-MX");
 
-    /// <summary>setting: "auto" (el idioma de Windows), "es" o "en".</summary>
+    /// <summary>setting: "auto" (el idioma de Windows), "es", "en" o "ja".</summary>
     public static void Use(string setting)
     {
         Language = setting switch
         {
-            Spanish or English => setting,
-            _ => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == Spanish ? Spanish : English,
+            Spanish or English or Japanese => setting,
+            _ => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName switch
+            {
+                Spanish => Spanish,
+                Japanese => Japanese,
+                _ => English,
+            },
         };
-        Culture = CultureInfo.GetCultureInfo(IsEnglish ? "en-US" : "es-MX");
+        Culture = CultureInfo.GetCultureInfo(IsJapanese ? "ja-JP" : IsEnglish ? "en-US" : "es-MX");
     }
 
     /// <summary>El texto en el idioma en uso.</summary>
-    public static string T(string spanish) =>
-        IsEnglish && Strings.English.TryGetValue(spanish, out var english) ? english : spanish;
+    public static string T(string spanish)
+    {
+        if (IsJapanese && Strings.Japanese.TryGetValue(spanish, out var japanese))
+        {
+            return japanese;
+        }
+        return IsEnglish && Strings.English.TryGetValue(spanish, out var english) ? english : spanish;
+    }
 
     /// <summary>Un texto con huecos ({0}, {1}…) en el idioma en uso.</summary>
     public static string T(string spanish, params object[] values) => string.Format(Culture, T(spanish), values);
@@ -47,14 +60,16 @@ public static class Loc
     {
         var local = when.ToLocalTime();
         var sameYear = local.Year == DateTimeOffset.Now.Year;
-        var format = IsEnglish
-            ? (sameYear ? "MMM d, h:mm tt" : "MMM d, yyyy, h:mm tt")
-            : (sameYear ? "d MMM, h:mm tt" : "d MMM yyyy, h:mm tt");
+        var format = IsJapanese
+            ? (sameYear ? "M月d日 H:mm" : "yyyy年M月d日 H:mm")
+            : IsEnglish
+                ? (sameYear ? "MMM d, h:mm tt" : "MMM d, yyyy, h:mm tt")
+                : (sameYear ? "d MMM, h:mm tt" : "d MMM yyyy, h:mm tt");
         return local.ToString(format, Culture);
     }
 
     /// <summary>La hora sola, con reloj de 12 horas: «6:36 p. m.» o «6:36 PM».</summary>
-    public static string Time(DateTimeOffset when) => when.ToLocalTime().ToString("h:mm tt", Culture);
+    public static string Time(DateTimeOffset when) => when.ToLocalTime().ToString(IsJapanese ? "H:mm" : "h:mm tt", Culture);
 
     /// <summary>
     /// Traduce los textos fijos de una pantalla recién creada. En español no hace nada.
@@ -62,13 +77,17 @@ public static class Loc
     /// </summary>
     public static void Apply(object? root)
     {
-        if (!IsEnglish || root is null)
+        if (Language == Spanish || root is null)
         {
             return;
         }
         if (root is DependencyObject element && AutomationProperties.GetName(element) is { Length: > 0 } name)
         {
             AutomationProperties.SetName(element, T(name));
+        }
+        if (root is DependencyObject tipped && ToolTipService.GetToolTip(tipped) is string tip && tip.Length > 0)
+        {
+            ToolTipService.SetToolTip(tipped, T(tip));
         }
         switch (root)
         {

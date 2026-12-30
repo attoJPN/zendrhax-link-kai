@@ -41,7 +41,7 @@ public static class AppSettings
         var saved = _file = SettingsFile.Open(File, Paths.LogAppError);
         _keepInTray = saved.Flag("keep_in_tray", _keepInTray);
         _theme = saved.Text("theme", _theme, value => value is "light" or "dark");
-        _language = saved.Text("language", _language, value => value is Loc.Spanish or Loc.English);
+        _language = saved.Text("language", _language, value => value is Loc.Spanish or Loc.English or Loc.Japanese);
         _checkUpdates = saved.Flag("check_updates", _checkUpdates);
         _notifiedVersion = saved.Text("notified_version", _notifiedVersion, _ => true);
         _mascot = saved.Flag("mascot", _mascot);

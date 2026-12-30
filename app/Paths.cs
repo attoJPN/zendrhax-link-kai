@@ -52,7 +52,7 @@ public static class Paths
         var docs = Path.GetFullPath(Path.Combine(engine, "..", "docs"));
         var english = Path.Combine(docs, "pairing.html");
         var spanish = Path.Combine(docs, "vincular.html");
-        return Loc.IsEnglish && File.Exists(english) ? english : File.Exists(spanish) ? spanish : null;
+        return (Loc.IsEnglish || Loc.IsJapanese) && File.Exists(english) ? english : File.Exists(spanish) ? spanish : null;
     }
 
     public static void EnsureDataFolder() => Directory.CreateDirectory(Data);
