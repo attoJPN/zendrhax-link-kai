@@ -49,6 +49,18 @@ class Minimized(CaptureError):
            '[{"do": "wait", "seconds": 0.5}] restores it; then try again.')
 
 
+class Protected(CaptureError):
+    """El programa pidió a Windows que su ventana no salga en capturas: la foto sale en negro, así que no se manda."""
+
+    HOW = ("asked Windows to keep its window out of every capture (games with anti-cheat, protected video and some "
+           "banking apps do), so a picture of it is only black and its text cannot be recognized. No permission or "
+           "setting of this PC changes that. Do not try again, do not photograph the whole screen instead and do not "
+           "look for a way around it: tell the owner, and leave to them whatever needs seeing that window.")
+
+    def __init__(self, title: str) -> None:
+        super().__init__(f"the program of the window {title!r} {self.HOW}")
+
+
 @dataclass(frozen=True)
 class Capture:
     image: bytes
@@ -199,6 +211,16 @@ def _windows(user32) -> list[tuple[int, str]]:
 def window_titles() -> list[str]:
     user32, _ = _api()
     return [title for _, title in _windows(user32)][:MAX_LISTED_WINDOWS]
+
+
+def _forbids(user32, handle) -> bool:
+    """Si la ventana pidió no salir en capturas: 1, sale en negro; 0x11, sale lo que tiene detrás."""
+    affinity = wintypes.DWORD(0)
+    return bool(user32.GetWindowDisplayAffinity(ctypes.c_void_p(handle), ctypes.byref(affinity))) and affinity.value != 0
+
+
+def protected(handle: int) -> bool:
+    return _forbids(_api()[0], handle)
 
 
 def _pixels(user32, gdi32, source, sx: int, sy: int, sw: int, sh: int,
@@ -465,6 +487,8 @@ def glances(handle: int, edge: int, count: int, every_s: float,
             if user32.IsIconic(handle) or not user32.GetWindowRect(handle, ctypes.byref(rect)):
                 return None
             return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
+        if _forbids(user32, handle):
+            raise Protected(next((title for one, title in _windows(user32) if one == handle), ""))
         area = place()
         if area is None or area[2] <= 0 or area[3] <= 0:
             return [], {}, 1.0
@@ -502,6 +526,8 @@ def _capture_window(user32, gdi32, wanted: str, skip: Callable[[int], bool] | No
     handle, title = matches[0]
     if user32.IsIconic(handle):
         raise Minimized(f"the window {title!r} is minimized. {Minimized.HOW}")
+    if _forbids(user32, handle):
+        raise Protected(title)
     rect = _Rect()
     user32.GetWindowRect(handle, ctypes.byref(rect))
     area = {"x": rect.left, "y": rect.top, "width": rect.right - rect.left, "height": rect.bottom - rect.top}

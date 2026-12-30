@@ -346,6 +346,8 @@ Seeing and using the screen.
   scrolling. Topic `reading`.
 - `screen.capture` sends a picture to the chat as a message from this PC. The owner sees every
   picture, so use it when reading is not enough (games, video, drawings).
+- Some programs keep their window out of every capture (games with anti-cheat, protected video). The PC says so: tell
+  the owner and stop there, it is not a permission.
 - A drawn window (a game, a canvas, a map) lists few or no controls: use `screen.read` with `ocr: true`. It gives the
   visible text, each line with its (x,y) to click with `screen.input`. From then on, your steps in that window bring
   that text back by themselves. Do not write your own screen reader or take pictures with `system.run`: it is slower

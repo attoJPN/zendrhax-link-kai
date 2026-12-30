@@ -140,16 +140,19 @@ namespace MuseWin
             var lines = new StringBuilder();
             foreach (var handle in handles.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
             {
+                if (nodes > 0 && watch.ElapsedMilliseconds > maxMs) { cut = true; break; }
                 AutomationElement root;
                 try { root = AutomationElement.FromHandle(new IntPtr(long.Parse(handle))).GetUpdatedCache(cache); }
                 catch (Exception) { continue; }      // se cerró mientras tanto, o no se deja leer
+                // Si el programa tardó en contestar, lo que dio ya está aquí: el límite no puede tirarlo.
+                var walk = Stopwatch.StartNew();
                 var frame = Cached(root, AutomationElement.BoundingRectangleProperty);
                 var window = frame is Rect ? (Rect)frame : Rect.Empty;
                 var pending = new Stack<AutomationElement>();
                 pending.Push(root);
                 while (pending.Count > 0)
                 {
-                    if (nodes >= maxNodes || count >= maxElements || watch.ElapsedMilliseconds > maxMs)
+                    if (nodes >= maxNodes || count >= maxElements || walk.ElapsedMilliseconds > maxMs)
                     {
                         cut = true;
                         break;
@@ -287,6 +290,7 @@ namespace MuseWin
                 catch (Exception) { }
             }
             if (roots.Count == 0) return null;
+            sheet.Watch.Restart();       // lo que tardó el programa en darlo no cuenta: ya está aquí
             // En un navegador, la página; sus botones y su barra de direcciones no son lo que se lee.
             var pages = new List<AutomationElement>();
             foreach (var root in roots) Documents(root, pages, 0);

@@ -754,6 +754,9 @@ inventados. Hay más en [`media/`](media).
   aviso.
 - Desde el PC se pueden mandar imágenes al chat, pero no otros archivos: es un
   límite del SDK.
+- Algunos programas no dejan que se capture su ventana: juegos con sistema
+  antitrampas, vídeo protegido, algunas apps de bancos. Muse no puede verlos; la
+  app se lo dice para que no insista, y no intenta saltárselo.
 - De una imagen del disco, Muse ve una copia de 2000 píxeles de lado como
   mucho; para la letra pequeña tiene que pedir un trozo. Abre lo que Windows
   sabe abrir (JPEG, PNG, GIF, BMP, TIFF, WebP; HEIC si tu PC tiene ese

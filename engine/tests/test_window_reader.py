@@ -53,31 +53,84 @@ $t = New-Object Windows.Forms.Timer; $t.Interval = 60000; $t.Add_Tick({ $f.Close
 [Windows.Forms.Application]::Run($f)
 """.replace("SECRET", SECRET)
 
+# Una ventana que se hace esperar en cada pregunta, como en un PC muy cargado: tarda segundos en darse entera.
+BUSY_FORM = r"""
+Add-Type -WarningAction SilentlyContinue -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+using System.Windows.Forms;
+public class Quiet : Form { protected override bool ShowWithoutActivation { get { return true; } } }
+'@
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$f = New-Object Quiet
+$f.Text = 'Formulario ocupado'; $f.StartPosition = 'Manual'; $f.ShowInTaskbar = $false
+$f.Location = New-Object Drawing.Point 520, 80; $f.ClientSize = New-Object Drawing.Size 400, 80
+$b = New-Object Windows.Forms.Button; $b.Text = 'Lento'; $b.Left = 10; $b.Top = 10; $b.Width = 120; $f.Controls.Add($b)
+$l = New-Object Windows.Forms.Label; $l.Text = 'Lo que un programa lento tenía escrito dentro.'; $l.Left = 10; $l.Top = 45; $l.Width = 380
+$f.Controls.Add($l)
+$work = New-Object Windows.Forms.Timer; $work.Interval = 10; $work.Add_Tick({ [Threading.Thread]::Sleep(20) })
+$f.Add_Shown({ $work.Start(); [Console]::Out.WriteLine($f.Handle.ToInt64()); [Console]::Out.Flush() })
+$t = New-Object Windows.Forms.Timer; $t.Interval = 60000; $t.Add_Tick({ $f.Close() }); $t.Start()   # nunca se queda abierta
+[Windows.Forms.Application]::Run($f)
+"""
+
+
+def open_form(source: str) -> tuple[subprocess.Popen, int]:
+    shell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    form = subprocess.Popen([str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+    form.stdin.write(("& {" + source + "}\n\n").encode("utf-8"))
+    form.stdin.close()
+    handle = form.stdout.readline().strip()
+    if not handle:
+        close_form(form)
+        raise AssertionError("el formulario de prueba no se abrió")
+    return form, int(handle)
+
+
+def close_form(form: subprocess.Popen) -> None:
+    form.kill()
+    form.wait(10)
+    form.stdout.close()
+
+
+@unittest.skipUnless(sys.platform == "win32", "solo Windows")
+class SlowWindowTest(unittest.TestCase):
+    """Lo que un programa tardó en dar no se tira por haber tardado: llegaba «recortado» y vacío."""
+
+    LIMIT_MS = 800          # la ventana tarda más que esto en darse entera; recorrerla, mucho menos
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        form, cls.handle = open_form(BUSY_FORM)
+        cls.addClassCleanup(close_form, form)
+
+    def answer(self, *more: str) -> str:
+        done = subprocess.run(screen_text._command("-Handles", str(self.handle), "-MaxMs", str(self.LIMIT_MS), *more),
+                              capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.decode("utf-8")
+
+    def test_the_elements_are_kept(self) -> None:
+        output = self.answer()
+        elements, cut = screen_text.parse(output)
+        self.assertIn(("Button", "Lento"), [(element.kind, element.name) for element in elements], output)
+        self.assertFalse(cut, output)
+
+    def test_the_text_of_the_page_is_kept(self) -> None:
+        output = self.answer("-Page")
+        self.assertIn("Lo que un programa lento ten", output)
+        self.assertIn("#\twhole\tnow", output)
+
 
 @unittest.skipUnless(sys.platform == "win32", "solo Windows")
 class WindowReaderTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        shell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-        cls.form = subprocess.Popen([str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                                     "-Command", "-"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
-        cls.addClassCleanup(cls._close)
-        cls.form.stdin.write(("& {" + FORM + "}\n\n").encode("utf-8"))
-        cls.form.stdin.close()
-        handle = cls.form.stdout.readline().strip()
-        if not handle:
-            raise AssertionError("el formulario de prueba no se abrió")
-        cls.handle = int(handle)
+        cls.form, cls.handle = open_form(FORM)
+        cls.addClassCleanup(close_form, cls.form)
         cls.output = screen_text._run_script([cls.handle])
         cls.elements, cls.cut = screen_text.parse(cls.output)
-
-    @classmethod
-    def _close(cls) -> None:
-        cls.form.kill()
-        cls.form.wait(10)
-        cls.form.stdout.close()
 
     def one(self, kind: str, name: str) -> screen_text.Element:
         found = [element for element in self.elements if (element.kind, element.name) == (kind, name)]

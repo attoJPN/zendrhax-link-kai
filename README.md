@@ -759,6 +759,9 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
   notice.
 - Pictures can be sent to the chat from the PC, but not other files: that is a
   limit of the SDK.
+- Some programs do not let their window be captured: games with anti-cheat,
+  protected video, some banking apps. Muse cannot see them; the app tells it so
+  it does not keep trying, and does not try to get around it.
 - Of a picture on disk, Muse sees a copy of at most 2000 pixels on its long
   side; for small print it has to ask for a part. It opens what Windows can
   open (JPEG, PNG, GIF, BMP, TIFF, WebP; HEIC if your PC has that codec) and

@@ -545,6 +545,16 @@ vez de la lectura, sin que Muse la pida: un viaje menos por cada paso. Solo
 con "Ver la pantalla" encendido y sin preguntar; si pregunta cada vez, Muse
 tiene que pedir la foto con `screen.capture` como antes.
 
+**Ventanas que no se dejan capturar.** Un programa puede pedir a Windows que su
+ventana no salga en capturas (`SetWindowDisplayAffinity`). Antes a Muse le llegaba
+una foto en negro sin explicación, y seguía probando: pasó el 30 de diciembre de
+2026 con un juego. Ahora `screen.protected` lo mira antes de cada foto y Muse
+recibe el motivo en `screen.capture`, `screen.read` (también con `ocr` y `motion`) y
+`screen.input`. No se manda la pantalla entera en su lugar, porque enseñaría lo que
+hay detrás; si Muse la pide, el resultado avisa de que falta esa ventana. La app no
+intenta saltárselo. Pruebas: `engine/tests/test_protected_window.py`, con una
+ventana de verdad.
+
 Si lo último que Muse vio tiene más de 5 minutos, los clics se rechazan (la
 pantalla puede haber cambiado) y no se hace nada; el propio rechazo trae la
 lectura de ahora, o manda la foto si la ventana no se deja leer, para que
@@ -564,6 +574,9 @@ y los scripts de `data/`. El SDK existente se conserva sin cambios.
   la lista de controles se recortó o hay campos marcados como contraseña.
   Un programa puede dibujar texto sensible sin identificarlo. Depende de los
   idiomas OCR instalados. No se combina con `full_text`.
+- **Ventanas lentas.** El límite de 5 segundos del lector cuenta lo que tarda en
+  recorrer lo recibido, no lo que tardó el programa en darlo. Hasta la 0.1.161, una
+  ventana que tardaba más salía vacía aunque su contenido ya hubiera llegado.
 - **Ventanas dibujadas.** Un juego o un lienzo no describe lo que dibuja: la lista
   de controles sale igual aunque todo cambie. Si Muse señala por píxeles y la lista
   ni se inmuta, o si ya pidió ahí `ocr`, cada paso suyo en esa ventana trae el texto

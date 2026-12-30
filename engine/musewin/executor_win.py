@@ -915,8 +915,19 @@ class WindowsExecutor(base.Executor):
                      "The picture arrives as an image message from this device, not in this result."
                      if sent else
                      "The picture is on its way: it arrives as an image message from this device once this command ends.")
-                     + _which_chat(params),
+                     + ("" if shot.handle else self._missing_in_front()) + _which_chat(params),
         })
+
+    def _forbidden(self, reading) -> str | None:
+        """Por qué no se puede ver la ventana que se leyó, si es que su programa no deja capturarla."""
+        return str(screen.Protected(reading.title)) if screen.protected(reading.handle) else None
+
+    def _missing_in_front(self) -> str:
+        """Una foto de la pantalla no lleva la ventana que no se deja capturar: enseña lo que tiene detrás, y engaña."""
+        front = (self._desktop() or desktop_input.Desktop()).foreground()
+        if not front.handle or desktop_input.own(front) or not screen.protected(front.handle):
+            return ""
+        return (" The window in front is not in it, only what is behind or black: " + str(screen.Protected(front.title)))
 
     def file_doc(self, params: dict) -> dict:
         """El texto de un documento (Word, Excel, PowerPoint o PDF), por partes."""
@@ -1006,6 +1017,8 @@ class WindowsExecutor(base.Executor):
         try:
             try:
                 shot = self._capture(None, title or None)
+            except screen.Protected:
+                raise                                   # la pantalla entera enseñaría lo que tiene detrás
             except screen.CaptureError:
                 if not title:
                     raise
@@ -1060,6 +1073,8 @@ class WindowsExecutor(base.Executor):
             if len(reading.elements) >= UNREADABLE:
                 return (nothing + "Here is the window read again just now. Its numbers replace the earlier ones: "
                         "send your steps again using them.\n" + screen_text.render(reading, limit=STALE_SHOWN))
+            if forbidden := self._forbidden(reading):
+                return nothing + f"The window cannot be seen: {forbidden}"
         picture = self._picture_after(reading.title if reading is not None else "", params,
                                       reason)
         if picture is not None:
@@ -1216,6 +1231,9 @@ class WindowsExecutor(base.Executor):
         same = _looks(reading) == self._seen
         self._remember(reading)
         if len(reading.elements) < UNREADABLE:
+            if forbidden := self._forbidden(reading):
+                log.info("screen.input: the window in front does not allow captures; Muse is told")
+                return ok({**done, "note": f"What these steps did cannot be checked: {forbidden}"})
             picture = self._picture_after(reading.title, params)
             if picture is not None:
                 done["observation"] = self._progress.record(before)
@@ -1464,6 +1482,8 @@ class WindowsExecutor(base.Executor):
                      time.monotonic() - started)
             told = motion.describe(seen, scale, area["x"] - reading.area["x"], area["y"] - reading.area["y"])
             return {"motion": told, "moves": bool(seen.moves or seen.whole)}
+        except screen.Protected as exc:
+            return {"motion": f"Not watched: {exc}"}
         except Exception as exc:        # noqa: BLE001 - es una ayuda: sin ella queda lo demás
             log.info("motion: could not watch the window: %s", type(exc).__name__)
             return {"motion": "The window could not be watched."}
@@ -1497,6 +1517,8 @@ class WindowsExecutor(base.Executor):
                 placed = [f"{text} ({left + width // 2 + aside},{top + height // 2 + down})"
                           for text, left, top, width, height in lines]
                 return {"ocr": "\n".join(s for s in placed if not find or find.casefold() in s.casefold())[:12000]}
+        except screen.Protected as exc:
+            return {"ocr_error": str(exc)}
         except (screen.CaptureError, OSError, desktop_input.InputError):
             pass
         return {"ocr_error": "Windows OCR unavailable. Check installed OCR languages or use screen.capture."}
@@ -1534,6 +1556,9 @@ class WindowsExecutor(base.Executor):
         extra.pop("moves", None)
         if extra.get("ocr") and len(reading.elements) >= UNREADABLE:
             self._note_drawn((reading.handle, reading.title))
+        if len(reading.elements) < UNREADABLE and not extra and (forbidden := self._forbidden(reading)):
+            log.info("screen.read: the window does not allow captures; Muse is told")
+            extra = {"note": f"This list is all there is: {forbidden}"}
         return ok({**extra, "window": reading.title, "elements": len(reading.elements),
                    "text": screen_text.render(reading, find.strip() if find else None),
                    "windows": desktop_input.visible_titles()})
