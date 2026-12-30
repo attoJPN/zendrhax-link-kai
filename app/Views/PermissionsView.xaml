@@ -158,7 +158,7 @@
                 <controls:PermissionCard x:Name="PressCard"
                                          CanAsk="False"
                                          Command="screen.brake"
-                                         Description="Aunque el ratón y el teclado estén en «sin preguntar», se te pregunta antes de pulsar un botón que diga que borra, empieza de cero, envía, publica, compra o paga, en cualquier programa, página o juego. Solo entiende español e inglés, y no ve los iconos sin texto, los atajos de teclado ni un Intro que envía un mensaje: frena los errores, no es una garantía. Necesita el permiso de ver la pantalla."
+                                         Description="Aunque el ratón y el teclado estén en «sin preguntar», se te pregunta antes de pulsar un botón que diga que borra, empieza de cero, envía, publica, compra o paga, en cualquier programa, página o juego. Solo entiende español e inglés, y no ve los iconos sin texto, los atajos de teclado ni un Intro que envía un mensaje: frena los errores, no es una garantía. Mandar un mensaje a otra IA no se pregunta si la tienes en «Permitir». Necesita el permiso de ver la pantalla."
                                          Glyph="&#xE7BA;"
                                          Header="Preguntar antes de borrar, enviar o comprar" />
 

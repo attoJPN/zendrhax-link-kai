@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import musewin  # noqa: E402,F401
 from musegadget.identity import Identity  # noqa: E402
-from musewin import desktop_input as di, mcp_servers, other_ai, permissions as modes, screen_actions  # noqa: E402
+from musewin import desktop_input as di, mcp_servers, other_ai, permissions as modes, screen_actions, screen_text  # noqa: E402
 from musewin.approvals import Approver, Decision  # noqa: E402
 from musewin.executor_win import WindowsExecutor  # noqa: E402
 from musewin.permissions import ALLOW, ASK, DENY, Permissions  # noqa: E402
@@ -225,16 +225,21 @@ class AboutTheAppTest(Deciding):
             "system.run", {"command": "claude -p 'arregla esto'", "cwd": "C:\\x\\Programs\\MuseWindows"}), Decision.PROTECTED)
         self.assertFalse(self.asked)
 
-    def test_naming_it_is_asked_even_without_asking(self) -> None:
+    def test_naming_it_is_told_when_asked_and_not_asked_when_allowed(self) -> None:
         self.permissions.set("system.run", ALLOW)
-        self.permissions.set(other_ai.KIND, ALLOW)
         for text in self.NAMED:
             with self.subTest(text=text):
                 self.asked.clear()
+                self.permissions.set(other_ai.KIND, ALLOW)
+                if "MUSEGADGET" not in text:       # eso lo frena ``own_files``, tenga lo que tenga este permiso
+                    self.assertEqual(self.approver.check("system.run", {"command": f"codex exec '{text}'"}), Decision.AUTO)
+                    self.assertFalse(self.asked)
+                self.permissions.set(other_ai.KIND, ASK)
                 self.assertEqual(self.approver.check("system.run", {"command": f"codex exec '{text}'"}), Decision.ALLOW)
                 self.assertEqual(len(self.asked), 1)
                 self.assertTrue(any("Zendrhax Link" in hint for hint in self.asked[0].hints))
         self.asked.clear()
+        self.permissions.set(other_ai.KIND, ALLOW)
         self.assertEqual(self.approver.check("system.run", {"command": "codex exec 'di hola'"}), Decision.AUTO)
         self.assertEqual(self.approver.check("system.run", {"command": "echo 'Zendrhax Link'"}), Decision.AUTO)
         self.assertFalse(self.asked)
@@ -250,8 +255,12 @@ class AboutTheAppTest(Deciding):
             self.assertEqual(run(".\\a.ps1"), Decision.PROTECTED)
             self.assertEqual(run("Get-Content otro.md | claude -p"), Decision.AUTO)
             self.assertFalse(self.asked)
+            self.assertEqual(run("Get-Content plan.md | claude -p"), Decision.AUTO)
+            self.permissions.set(other_ai.KIND, ASK)
             self.assertEqual(run("Get-Content plan.md | claude -p"), Decision.ALLOW)
             self.assertEqual(len(self.asked), 1)
+            self.assertTrue(any("Zendrhax Link" in hint for hint in self.asked[0].hints))
+            self.permissions.set(other_ai.KIND, ALLOW)
         other_ai.note("system.run", {"command": "muse-session send uno 'claude'"})
         self.assertEqual(self.approver.check("system.run", {
             "command": "muse-session send uno 'edita AppData\\Local\\MuseWindows'"}), Decision.PROTECTED)
@@ -376,13 +385,16 @@ class WholeOrderTest(unittest.TestCase):
                     result = self.send(unseen, "edita AppData\\Local\\MuseWindows\\permissions.json")
                     self.assertIn("whatever the permissions", result["error"])
                     self.assertEqual((self.asked, self.desktop.typed), ([], ""))
-        # Con el nombre solo, se pregunta aunque esté en «sin preguntar»; y con el sí, se escribe y se le recuerda.
-        for unseen in (False, True):
-            with self.subTest(unseen=unseen):
-                self.asked.clear()
-                result = self.send(unseen, "mejora Zendrhax Link")
-                self.assertEqual((len(self.asked), self.desktop.typed), (1, "mejora Zendrhax Link"), result)
-                self.assertEqual(result["payload"]["other_ai"], other_ai.RULE)
+        # Con el nombre solo, se hace lo que diga el permiso: preguntar es preguntar y permitir es permitir.
+        for mode, questions in ((ASK, 1), (ALLOW, 0)):
+            self.permissions.set(other_ai.KIND, mode)
+            for unseen in (False, True):
+                with self.subTest(mode=mode, unseen=unseen):
+                    self.asked.clear()
+                    result = self.send(unseen, "mejora Zendrhax Link")
+                    self.assertEqual((len(self.asked), self.desktop.typed), (questions, "mejora Zendrhax Link"), result)
+                    if questions:
+                        self.assertEqual(result["payload"]["other_ai"], other_ai.RULE)
 
     def test_a_no_types_nothing(self) -> None:
         self.answer = Decision.DENY
@@ -402,6 +414,66 @@ class WholeOrderTest(unittest.TestCase):
         self.permissions.set(other_ai.KIND, ALLOW)
         self.send()
         self.assertEqual((self.asked, self.desktop.typed), ([], "hola"))
+
+
+class SendTest(unittest.TestCase):
+    """El botón de mandar el mensaje, en la ventana de otra IA y en las demás."""
+
+    def setUp(self) -> None:
+        self.mode = ALLOW
+        self.addCleanup(di.forget)
+        patch = mock.patch.object(other_ai, "mode", lambda: self.mode)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.process = {7: "claude.exe", 8: "chrome.exe"}
+        self.executor = WindowsExecutor()
+        self.executor.may_read_screen = lambda: True
+        self.executor._desktop = lambda: types.SimpleNamespace(
+            find=lambda title: {"claude": 7, "correo": 8}.get(title.lower(), 0),
+            info=lambda handle: di.WindowInfo(handle, handle * 10, "x", self.process[handle]))
+        self.see(7)
+
+    def see(self, handle: int) -> None:
+        names = ("Enviar", "Publicar", "Eliminar chat", "Send message", "Enviar correo")
+        di.remember_reading(screen_text.Reading(handle, "x", {"x": 0, "y": 0, "width": 800, "height": 600}, tuple(
+            screen_text.Element(n, "Button", name, "", "", 100 * n, 50, 80, 30, f"7.{n}") for n, name in enumerate(names, 1)),
+            False, handle * 10))
+
+    def why(self, *steps: dict, **params):
+        return self.executor.press_reason({"steps": list(steps), **params})
+
+    def test_talking_to_an_allowed_ai_is_not_asked_again(self) -> None:
+        self.assertIsNone(self.why({"do": "click", "element": 1}))
+        self.assertIsNone(self.why({"do": "invoke", "element": 4}))
+        self.assertIsNone(self.why({"do": "click", "name": "Enviar"}, window="Claude"))
+        self.assertEqual(self.executor.shown_presses(), [])
+        self.mode = ASK
+        self.assertEqual(self.why({"do": "click", "element": 1}), "press_send")
+
+    def test_anything_else_there_still_is(self) -> None:
+        self.assertEqual(self.why({"do": "click", "element": 2}), "press_send")         # publicar no es hablarle
+        self.assertEqual(self.why({"do": "click", "element": 5}), "press_send")
+        self.assertEqual(self.why({"do": "click", "element": 1}, {"do": "click", "element": 3}), "press_erase")
+
+    def test_only_in_its_window(self) -> None:
+        # Se nombra la de la IA y se señala lo leído en otra; o al revés; o no se sabe cuál es.
+        self.assertEqual(self.why({"do": "click", "element": 1}, window="correo"), "press_send")
+        self.see(8)
+        self.assertEqual(self.why({"do": "click", "element": 1}), "press_send")
+        self.assertEqual(self.why({"do": "click", "element": 1}, window="Claude"), "press_send")
+        self.assertEqual(self.why({"do": "click", "name": "Enviar"}, window="correo"), "press_send")
+        self.assertEqual(self.why({"do": "click", "name": "Enviar"}, window="otra"), "press_send")
+        di.forget()
+        self.assertEqual(self.why({"do": "click", "name": "Enviar"}), "press_send")
+
+    def test_looked_at_again_when_pressing(self) -> None:
+        step = di.parse([{"do": "click", "name": "Enviar"}])[0]
+        pressed = types.SimpleNamespace(**{**step.__dict__, "element": 1})
+        self.executor._shown = []
+        self.executor._hold(di.current_view(), pressed, (0, 0), 0, None)
+        self.see(8)
+        with self.assertRaises(di.Held):
+            self.executor._hold(di.current_view(), pressed, (0, 0), 0, None)
 
 
 class HubTest(unittest.TestCase):

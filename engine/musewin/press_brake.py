@@ -144,6 +144,15 @@ def reason(label: str, around: str = "", button: bool = False) -> str | None:
     return ERASE if neutral(label) and _WARNS.search(plain(around)) else None
 
 
+_MESSAGE = re.compile(r"(?:envia(?:r|lo)?|mandar|send|submit)(?: (?:el |un |tu |a |the |your )?(?:mensaje|message|prompt|chat))?"
+                      r"(?: ?\(?(?:enter|intro|return|ctrl ?\+ ?enter|ctrl ?\+ ?intro)\)?)?")
+
+
+def message(label: str) -> bool:
+    """El botón de mandar lo escrito en un chat. «Enviar correo», «Publicar» o «Compartir» no lo son."""
+    return _MESSAGE.fullmatch(plain(label).rstrip(" .!>")) is not None
+
+
 def neutral(label: str) -> bool:
     return _YES.fullmatch(plain(label).rstrip(" .!>")) is not None
 

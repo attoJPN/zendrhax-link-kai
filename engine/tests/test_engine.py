@@ -5936,6 +5936,32 @@ class ChatApprovalTest(unittest.TestCase):
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
         self.assertEqual(self.chat.tied(), "main")
 
+    def test_a_yes_to_a_question_without_its_reference_is_noted_and_approves_nothing(self) -> None:
+        for live, start in ((True, 2_000_000), (False, 3_000_000)):
+            with self.subTest(live=live):
+                self.chat.forget("prueba")
+                self.chat.recent = lambda: []
+                self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+                reference = self.chat.reference()
+                self.assertFalse(self.chat.unheard())
+                events = [muse_event(start), chat_event("espera", start + 50)]       # «¿Me das permiso?», sin más
+                (self.chat.take(events[0]), self.chat.take(events[1])) if live else setattr(self.chat, "recent", lambda: events)
+                self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+                self.assertFalse(self.chat.unheard())           # aún no ha dicho ni sí ni no
+                events = [*events, chat_event("sí", start + 100)]
+                self.chat.take(events[-1]) if live else setattr(self.chat, "recent", lambda: events)
+                self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+                self.assertTrue(self.chat.unheard())
+                self.assertEqual(self.chat.reference(), reference)
+                # Muse pregunta bien y el sí siguiente cuenta; lo de antes no aprobó nada.
+                self.chat.recent = lambda: []
+                self.chat.take(self.asks(start + 200))
+                self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+                self.assertFalse(self.chat.unheard())
+                self.chat.take(chat_event("sí", start + 300))
+                self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
+                self.assertFalse(self.chat.unheard())
+
     def test_muse_asks_and_the_owners_yes_lets_the_same_command_through_once(self) -> None:
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
         self.assertEqual(self.link.window, [])                  # sin ventana y sin esperar: pregunta Muse

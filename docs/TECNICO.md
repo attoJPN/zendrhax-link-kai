@@ -2566,6 +2566,12 @@ sigue sin poder encenderlo.
     a preguntar con la referencia vieja, sin repetir la orden, y un «sí» a eso
     no habría aprobado nada. Ahora el rechazo y la ayuda le dicen que antes de
     volver a preguntar repita la orden y use la referencia que reciba.
+  - Si Muse pregunta sin la referencia, el «sí» no cuenta y no hay cómo unirlo a
+    nada. Visto con un Muse de verdad (2026-12-30): preguntó por el portapapeles
+    sin ponerla, el dueño dijo «sí» dos veces y, como el rechazo era siempre el
+    mismo, Muse repetía la pregunta igual. Ahora se apunta (`_miss`) y el rechazo
+    siguiente empieza por ahí: que la respuesta no contó porque faltaba la
+    referencia, que fue fallo suyo y que la ponga. No aprueba nada.
   - Una cita a cualquier otro mensaje no aprueba nada, se conozca o no: del
     chat solo se sigue lo que Muse dice mientras algo espera (`SIDE_MESSAGES`
     mensajes), así que uno anterior a la petición no se conoce. Antes solo se
@@ -2856,8 +2862,14 @@ de ratón y teclado, no los sustituye.
   carpeta, los scripts y documentos que nombra, lo que los pasos escriben o pegan y los
   textos de una llamada MCP. Si nombra la carpeta de datos o la del programa, o un archivo
   de ajustes junto al nombre de la app, se rechaza en cualquier modo (`Decision.PROTECTED`).
-  Si solo nombra Zendrhax Link se pregunta, también en «sin preguntar»: puede ser trabajo
-  sobre su código, que es otra carpeta. Un documento que la nombra también se pregunta.
+  Si solo nombra Zendrhax Link, la pregunta lo avisa: puede ser trabajo sobre su código, que
+  es otra carpeta. Un documento que la nombra, igual.
+- **«Sin preguntar» es sin preguntar.** De la 0.1.156 a la 0.1.159 nombrar Zendrhax Link se
+  preguntaba también así, y el freno de los botones paraba además el envío: con todo en
+  «permitir», cada mensaje a otra IA costaba una o dos preguntas (visto el 2026-12-30). Ahora
+  ninguna. Solo el botón de mandar lo escrito (`press_brake.message`) y solo si la ventana,
+  mirada también al ir a pulsar, es de otra IA (`_all_to_an_ai`, `_is_ai`): publicar, borrar o
+  comprar en ella se sigue preguntando, y «Enviar» en otro programa también.
 - **A Muse se le recuerda** (`RULE`) en cada pregunta por el chat y en cada resultado.
 
 **Lo que no ve.** Un encargo sobre la app que no la nombre, que vaya a trozos en varias
@@ -3609,7 +3621,13 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
   - Escribir en la carpeta Inicio o en un perfil de PowerShell se pregunta siempre,
     aunque el freno esté apagado: ahí lo escrito se ejecuta solo.
   - Un «sí» del chat para `screen.input` vale para la pantalla que Muse había
-    leído; si vuelve a leer, hay que preguntar otra vez.
+    leído, y por lo que hace la orden, no por sus letras (`same_screen.approved`).
+    Hasta la 0.1.159 iba atado al texto: si Muse releía y el botón tenía otro
+    número, o lo señalaba por el nombre en vez de por el número, se preguntaba dos
+    veces lo mismo. Ahora cada paso se reduce a qué hace y sobre qué control, y
+    sigue valiendo si eso, la ventana y su título son los mismos y Muse no hizo
+    nada más que mirar. Una tecla suelta, un «Aceptar» o algo sin nombre piden que
+    sea igual la ventana entera; las coordenadas de una foto, esa misma foto.
   - Un título de ventana que coincide con varias no se elige a ciegas: Muse tiene
     que dar el título exacto.
   - Los caracteres invisibles o que dan la vuelta al texto se ven en el permiso
