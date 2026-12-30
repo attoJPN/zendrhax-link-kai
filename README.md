@@ -584,6 +584,8 @@ So you know what you are installing:
   later, but that has not been tested.
 - A PC with an Intel or AMD processor (x64). On ARM PCs (Snapdragon) it has not
   been tested.
+- The app is in Spanish, English and Japanese. The Japanese translation was made
+  with AI; corrections from native speakers are welcome.
 - Your own Muse account and the Muse app on your phone.
 - Your own device SDK token, from
   <https://gadgets.muse.ai/settings/sdk-tokens>.

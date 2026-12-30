@@ -2986,9 +2986,12 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
   `chat messages: …` (nombres de eventos, nunca su contenido). Son
   notificaciones modernas (`Toasts.cs`): con "No molestar" quedan en el centro
   de notificaciones.
-- Idioma: español e inglés, a elegir en Configuración (por defecto, el de
-  Windows). Cambiarlo reinicia la app. Las horas van en formato de 12 horas y
-  las fechas en el orden del idioma.
+- Idioma: español, inglés y japonés, a elegir en Configuración (por defecto, el
+  de Windows; si no es ninguno de los tres, inglés). Cambiarlo reinicia la app.
+  Las horas van en formato de 12 horas (de 24 en japonés) y las fechas en el
+  orden del idioma. El japonés llegó en la 0.1.161, hecho con IA por un
+  colaborador. Aún no cubre la guía de vinculación (sale en inglés), lo que el PC
+  escribe en el chat (`notices.py`) ni contestar 「はい」 o 「いいえ」 a un permiso.
 - Ventana principal, con menú a la izquierda: **Inicio** (la conexión, lo que espera tu permiso, lo último que hizo Muse y el perfil, que se puede cambiar ahí con la misma confirmación), **Chat con Muse** (muse.ai en WebView2, con el menú recogido a los iconos para dejarle el sitio,
   sesión en `WebView2` dentro de la carpeta de datos), **Actividad** (qué
   pidió Muse y qué pasó, sin nombres técnicos; con buscador y filtros por fecha, tipo de acción y resultado sobre las últimas 2000 acciones; en páginas de 50, y lo que llega mientras miras una página antigua espera a que vuelvas a la primera), **Permisos** (un selector
@@ -3022,7 +3025,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `Controls/` | `SettingCard` (una fila de ajustes) y `PermissionCard` (un permiso con su selector) |
 | `AppSettings.cs`, `SettingsFile.cs` | Inicio con Windows, segundo plano, avisos, idioma y actualizaciones; cómo se lee y se guarda su archivo |
 | `Updater.cs` | Actualizaciones: consulta la última versión publicada en GitHub, baja su instalador, comprueba su huella y lo ejecuta |
-| `Loc.cs`, `Strings.En.cs` | El idioma: los textos se escriben en español y `Strings.En.cs` los traduce |
+| `Loc.cs`, `Strings.En.cs`, `Strings.Ja.cs` | El idioma: los textos se escriben en español y los otros dos los traducen al inglés y al japonés |
 | `Toasts.cs` | Notificaciones de Windows |
 | `ApprovalWindow.xaml` | La pregunta al usuario |
 | `TrayIcon.cs`, `Win32.cs` | Icono de bandeja con la API de Windows |
@@ -3038,8 +3041,8 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `tools/make_icon.py` | Genera `Assets/zendrhax-link.ico`, el icono propio de la app (una Z con dos eslabones, en los colores de Zendrhax) |
 
 **Textos nuevos.** Se escriben en español, en el `.xaml` o con `Loc.T("…")`, y
-se añade su traducción en `Strings.En.cs`. `python tools/check_strings.py`
-(en la raíz) avisa de los que falten o sobren.
+se añade su traducción en `Strings.En.cs` y en `Strings.Ja.cs`.
+`python tools/check_strings.py` (en la raíz) avisa de los que falten o sobren.
 
 **Los ajustes de la app (`app-settings.json`).** Cada uno se lee por separado: uno
 con un tipo que no es el suyo vuelve a lo de fábrica y los demás se conservan.
