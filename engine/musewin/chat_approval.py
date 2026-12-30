@@ -116,6 +116,9 @@ _UNSEEN_YES = frozenset({"si sin verlo entero", "yes without seeing it all"})
 _AROUND = " \t\r\n.!¡,;:\"'«»"
 
 
+_NO_REFERENCE = "the owner answered, but Muse has not asked with the reference; the answer does not count"
+
+
 def answer_in(text: object, unseen: bool = False) -> Decision | None:
     """«sí» o «no», si el mensaje entero es eso. Cualquier otra cosa es un mensaje para Muse.
 
@@ -271,6 +274,7 @@ class _Question:
         self.decided_at = 0.0
         self.reference = new_reference()        # lo que Muse escribe en su pregunta
         self.place: str | None = None           # el chat donde la escribió: MAIN o un lateral; None: en ninguno aún
+        self.unheard = False                    # el dueño dijo «sí» o «no», pero Muse había preguntado sin la referencia
 
 
 class _Said:
@@ -452,6 +456,21 @@ class ChatApprovals:
         """La referencia de lo que ``ask`` acaba de dejar esperando en este hilo; vacía si no dejó nada."""
         return getattr(self._told, "reference", "")
 
+    def unheard(self) -> bool:
+        """Si a lo que ``ask`` acaba de dejar esperando en este hilo el dueño ya contestó, y no contó porque la pregunta
+        de Muse no llevaba la referencia (visto con un Muse de verdad el 2026-12-30: tres veces la misma pregunta)."""
+        return bool(getattr(self._told, "unheard", False))
+
+    def _miss(self, message: ChatMessage) -> bool:
+        """El dueño contestó algo que no se puede unir a ninguna pregunta: se apunta en las que Muse no ha hecho con su
+        referencia. No aprueba nada; solo sirve para decirle a Muse por qué. Con el cerrojo."""
+        found = [question for question in self._questions.values()
+                 if question.decision is None and question.place is None and not question.unheard
+                 and message.at_ms > question.mark_ms and answer_in(message.text, unseen=question.unseen) is not None]
+        for question in found:
+            question.unheard = True
+        return bool(found)
+
     def answered_in(self) -> str:
         """El chat lateral donde el dueño contestó lo que ``ask`` acaba de devolver en este hilo; vacío si no fue en uno."""
         return getattr(self._told, "side", "")
@@ -534,6 +553,7 @@ class ChatApprovals:
         """El dueño ha escrito en un chat, oído en directo."""
         with self._lock:
             self._forget_old()
+            missed = self._miss(message)
             place = self._places.get(chat) or _Place()
             last = place.last(message.at_ms)
             asked = []
@@ -543,15 +563,17 @@ class ChatApprovals:
                 since = [said.started for said in place.said.values() if question.reference in said.references]
                 if message.at_ms > (min(since) if since and None not in since else question.mark_ms):
                     asked.append((key, question))       # lo de antes de que Muse preguntara no es una respuesta
-            if not asked or (last is None and chat == MAIN and not message.is_for_another(last)):
-                return                          # tras un corte, en el principal lo dice el historial
-            told = self._judge(asked, last, message)
+            told = ""                           # tras un corte, en el principal lo dice el historial
+            if asked and not (last is None and chat == MAIN and not message.is_for_another(last)):
+                told = self._judge(asked, last, message)
+        if missed:
+            log.info("chat approval: %s", _NO_REFERENCE)
         if told:
             log.info("chat approval: %s", told)
 
     def ask(self, request: Request) -> Decision:
         self._told.reference = self._told.side = ""
-        self._told.tied = ""
+        self._told.tied, self._told.unheard = "", False
         key = key_of(request)
         if request.local or not self._still_allowed() or (request.command in ADMIN and not self._admin()):
             with self._lock:
@@ -569,6 +591,7 @@ class ChatApprovals:
             if question is not None:
                 if question.decision is None:
                     self._told.reference = question.reference
+                    self._told.unheard = question.unheard and question.place is None
                     self._told.tied = "" if question.place is None else "side" if question.place else "main"
                     return Decision.ASKED_CHAT          # sigue esperando al dueño
                 del self._questions[key]                # la respuesta vale una vez
@@ -640,7 +663,7 @@ class ChatApprovals:
         que el dueño escribió después de la pregunta, y lo último que Muse dijo antes de eso."""
         place = _Place()
         for event in events:
-            row, told, found = _main_chat_row(event, "message.assistant", "assistant"), "", []
+            row, told, found, missed = _main_chat_row(event, "message.assistant", "assistant"), "", [], False
             message = read(event, self._node_id)
             with self._lock:
                 self._forget_old()
@@ -673,7 +696,10 @@ class ChatApprovals:
                              and message.at_ms > question.mark_ms]
                     if asked:
                         told = self._judge(asked, last, message)
+                    missed = self._miss(message)
             self._tell_bound(found)
+            if missed:
+                log.info("chat approval: %s (from the recent chat)", _NO_REFERENCE)
             if told:
                 log.info("chat approval: %s (from the recent chat)", told)
 

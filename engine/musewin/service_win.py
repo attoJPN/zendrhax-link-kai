@@ -224,6 +224,11 @@ _WITH_REFERENCE = (" In whatever chat you are, the main one or a side chat, end 
                    "their answer. If they write anything other than yes or no, this request is forgotten and its "
                    "reference stops working: do what they say, and if this is still wanted, call this same command "
                    "again before asking. Whenever you ask again, call it first and use the reference it gives you.")
+# Muse preguntó sin la referencia y el dueño ya contestó: con el texto de siempre volvía a preguntar igual, sin ella.
+_UNHEARD = ("not run: the owner already answered, but their answer could not count, because your question did not have "
+            "the reference {reference} in its text. That was your mistake, not theirs: do not call this again yet. "
+            "Tell them so in a few words and ask once more, and this time make {reference} the last thing in the text "
+            "of that message (not only in the reply options). ")
 _ASKED_ELSEWHERE = {
     "": "",
     "main": (" You already asked the owner for this exact command in the main chat, and only their answer there "
@@ -538,7 +543,7 @@ class WindowsService(Service):
                         decision, result = Decision.PAUSED, error(pause.REFUSAL)
                     elif not decision.allowed:
                         log.info("%s not run: %s", name, decision.value)
-                        result = error(self._refusal(decision) + self._question_reference(decision) + self._would_press(name)
+                        result = error(self._refused(decision) + self._question_reference(decision) + self._would_press(name)
                                        + self._answer_in_chat(decision))
                     elif withdrawn is not None and withdrawn():
                         decision, result = Decision.OFF, error(step_routines.WITHDRAWN)
@@ -577,7 +582,7 @@ class WindowsService(Service):
                     result["payload"]["other_ai"] = other_ai.RULE
             else:
                 log.info("%s not run: %s", name, decision.value)
-                result = error(self._refusal(decision) + self._question_reference(decision) + self._would_press(name) + self._answer_in_chat(decision) + (
+                result = error(self._refused(decision) + self._question_reference(decision) + self._would_press(name) + self._answer_in_chat(decision) + (
                     _ADMIN_IN_CHAT if (name == "system.admin" and decision is Decision.ASKED_CHAT) else "")
                     + (_AI_IN_CHAT if decision is Decision.ASKED_CHAT and other_ai.was_asked() else "")
                     + (_writing_in_chat(name, params, self._reads_freely(params)) if decision is Decision.ASKED_CHAT else ""))
@@ -595,6 +600,12 @@ class WindowsService(Service):
         if decision is Decision.PROTECTED:
             return other_ai.APP
         return other_ai.OFF if decision is Decision.OFF and other_ai.refused() else _REFUSALS[decision]
+
+    def _refused(self, decision: Decision) -> str:
+        """La negativa y, delante, por qué no contó lo que el dueño ya contestó, si fue así."""
+        chat = self.chat_approvals
+        unheard = decision is Decision.ASKED_CHAT and chat is not None and chat.unheard()
+        return (_UNHEARD.format(reference=chat.reference()) if unheard else "") + self._refusal(decision)
 
     def _question_reference(self, decision: Decision) -> str:
         """La referencia que Muse tiene que poner en su pregunta, esté en el chat que esté. Y como puede estar en uno
@@ -734,7 +745,7 @@ class WindowsService(Service):
                 local_paths.grant(host)
                 continue
             log.info("%s not run: it leads to another computer: %s", name, decision.value)
-            return decision, error(_REFUSALS[decision] + self._question_reference(decision) + self._answer_in_chat(decision) + (
+            return decision, error(self._refused(decision) + self._question_reference(decision) + self._answer_in_chat(decision) + (
                 _NETWORK_IN_CHAT.format(host=host)
                                                           if decision is Decision.ASKED_CHAT else ""))
         return None

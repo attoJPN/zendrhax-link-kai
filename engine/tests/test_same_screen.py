@@ -21,7 +21,7 @@ from musewin.chat_approval import ChatApprovals
 from musewin.executor_win import WindowsExecutor
 from musewin.permissions import ASK, Permissions
 from musewin.service_win import WindowsService
-from tests.test_engine import FakeAppLink, asking, chat_event
+from tests.test_engine import FakeAppLink, asking, chat_event, muse_event
 from tests.test_other_ai import Desktop
 
 AREA = {"x": 0, "y": 0, "width": 800, "height": 600}
@@ -147,6 +147,17 @@ class InTheChatTest(unittest.TestCase):
         self.assertEqual(len(self.done), 1)
         self.assertIn("not run yet", self.write()["error"])         # el «sí» valía una vez
         self.assertEqual(len(self.done), 1)
+
+    def test_muse_is_told_when_a_yes_could_not_count(self) -> None:
+        di.remember_reading(reading(BOX, SEND))
+        first = self.write()["error"]
+        self.chat.take(muse_event(4_000_000_000_000))           # pregunta sin la referencia
+        self.chat.take(chat_event("sí", 4_000_000_001_000))
+        again = self.write()["error"]
+        self.assertNotIn("already answered", first)
+        self.assertTrue(again.startswith("not run: the owner already answered"), again)
+        self.assertIn(self.chat.reference() or next(iter(self.chat._questions.values())).reference, again)
+        self.assertEqual(self.done, [])
 
     def test_another_chat_is_asked_again(self) -> None:
         di.remember_reading(reading(BOX, SEND))

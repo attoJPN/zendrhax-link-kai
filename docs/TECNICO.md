@@ -2566,6 +2566,12 @@ sigue sin poder encenderlo.
     a preguntar con la referencia vieja, sin repetir la orden, y un «sí» a eso
     no habría aprobado nada. Ahora el rechazo y la ayuda le dicen que antes de
     volver a preguntar repita la orden y use la referencia que reciba.
+  - Si Muse pregunta sin la referencia, el «sí» no cuenta y no hay cómo unirlo a
+    nada. Visto con un Muse de verdad (2026-12-30): preguntó por el portapapeles
+    sin ponerla, el dueño dijo «sí» dos veces y, como el rechazo era siempre el
+    mismo, Muse repetía la pregunta igual. Ahora se apunta (`_miss`) y el rechazo
+    siguiente empieza por ahí: que la respuesta no contó porque faltaba la
+    referencia, que fue fallo suyo y que la ponga. No aprueba nada.
   - Una cita a cualquier otro mensaje no aprueba nada, se conozca o no: del
     chat solo se sigue lo que Muse dice mientras algo espera (`SIDE_MESSAGES`
     mensajes), así que uno anterior a la petición no se conoce. Antes solo se
