@@ -171,6 +171,7 @@ LOG_LINES = 400
 # Firmware que se sabe que pide cada adaptador (VID:PID), para no recargar el controlador de más.
 KNOWN_FIRMWARE = {
     "13D3:3586": ("rtl_bt/rtl8852cu_fw_v2.bin", "rtl_bt/rtl8852cu_fw.bin", "rtl_bt/rtl8852cu_config.bin"),
+    "2357:0604": ("rtl_bt/rtl8761bu_fw.bin", "rtl_bt/rtl8761bu_config.bin"),  # TP-Link UB500 v3 (RTL8761BU)
 }
 _SETUP_PROBLEMS = {10: "packages_failed", 11: "no_btusb", 12: "no_controller", 13: "no_controller"}
 _VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
@@ -639,8 +640,12 @@ class Assistant:
             self._bluetooth = "unknown"
         elif adapter["lent"]:
             self._bluetooth = "lent"
-        elif adapter["usb"] and adapter["instance"] and not adapter["working"]:
-            self._bluetooth = "broken"          # está en Windows, pero Windows no lo arranca
+        elif (adapter["usb"] and adapter["instance"] and not adapter["working"]
+              and (not adapter["shared"] or adapter["present"])):
+            # Está en Windows, pero Windows no lo arranca. Compartido y ausente de la clase
+            # Bluetooth es lo esperado tras un bind forzado, no una avería; si la radio
+            # volvió con estado de error, sí lo es aunque siga compartido.
+            self._bluetooth = "broken"
         else:
             self._bluetooth = "ok"
         return facts
@@ -655,15 +660,37 @@ class Assistant:
         if marker:
             instance, name = str(marker.get("instance", "")), str(marker.get("name", "")) or "Bluetooth"
             usb = [radio for radio in usb if radio["instance"].upper() == instance.upper()]
+        elif (shared_instance := self._shared_by_us()) and shared_instance.upper() in by_instance:
+            # El adaptador que esta app ya compartió (p. ej. un dongle tras un bind forzado)
+            # sale de la clase Bluetooth de Windows; una radio integrada averiada que quede
+            # no debe elegirse en su lugar.
+            device = by_instance[shared_instance.upper()]
+            instance = str(device.get("InstanceId", ""))
+            name = str(device.get("Description", "")) or "Bluetooth"
+            usb = [radio for radio in usb if radio["instance"].upper() == instance.upper()]
         elif usb:
             instance, name = usb[0]["instance"], usb[0].get("name") or "Bluetooth"
         else:
             instance, name = "", (radios[0].get("name") or "Bluetooth") if radios else ""
         device = by_instance.get(instance.upper()) if instance else None
+        if device is None and instance:
+            # Adaptador compuesto: Windows lista la función Bluetooth como
+            # USB\\VID_xxxx&PID_yyyy&MI_00\\... y usbipd el dispositivo padre
+            # USB\\VID_xxxx&PID_yyyy\\...; se busca por VID/PID.
+            wanted = _VID_PID.search(instance)
+            if wanted:
+                device = next((one for one in devices
+                               if (found := _VID_PID.search(str(one.get("InstanceId", ""))))
+                               and found.groups() == wanted.groups()), None)
         if device is None and not usb and not marker:
             # Prestado sin que lo sepamos (a mano, o se borró la marca): se reconoce por su nombre.
             device = next((one for one in devices if one.get("ClientIPAddress")
                            and "bluetooth" in str(one.get("Description", "")).lower()), None)
+            if device is None:
+                # Tras un bind forzado y reiniciar, el adaptador sale de la clase Bluetooth
+                # de Windows; usbipd aún lo conoce por su descripción.
+                device = next((one for one in devices
+                               if "bluetooth" in str(one.get("Description", "")).lower()), None)
             if device is not None:
                 instance, name = str(device.get("InstanceId", "")), str(device.get("Description", ""))
         busid = str(device.get("BusId", "")) if device else ""
@@ -671,6 +698,7 @@ class Assistant:
             "known": device is not None,
             "found": bool(radios) or device is not None, "usb": bool(usb) or device is not None,
             "working": bool(usb) and usb[0].get("status") == "OK",
+            "present": bool(usb),          # la radio aparece en la clase Bluetooth de Windows
             "name": name, "instance": instance, "busid": busid if _BUSID.match(busid) else "",
             "shared": bool(device and device.get("PersistedGuid")),
             "lent": bool(device and device.get("ClientIPAddress")),
@@ -1028,6 +1056,15 @@ class Assistant:
             raise Problem("bad_location", usbipd)
         code, out = self.tools.admin(f"& '{usbipd}' bind --busid {adapter['busid']}", 180)
         self._say(out)
+        if code != 0:
+            # Algunos dongles (compuestos) solo se comparten con --force, que puede
+            # quitarle el adaptador a Windows: se avisa en la app antes de intentarlo.
+            self._stage = "share_force"
+            self._emit()
+            code, out = self.tools.admin(f"& '{usbipd}' bind --force --busid {adapter['busid']}", 180)
+            self._say(out)
+            self._stage = None
+            self._emit()
         if code != 0:
             raise Problem("share_failed", self._tail())
         # Apuntado: este permiso lo dio la app, así que es suyo retirarlo cuando ya no haga falta.

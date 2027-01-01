@@ -6387,6 +6387,7 @@ class FakePairTools:
         self.secrets: list[tuple[str, dict]] = []       # lo que se pasó por el entorno, y a qué programa
         self.decline_unbind = False       # el dueño dice que no al aviso de Windows de dejar de compartir
         self.unbind_works = True
+        self.bind_needs_force = False   # ¿solo se comparte con bind --force? (dongle compuesto)
         self.setup_code = 0
         self.outcome = "paired"
         self.paired = False
@@ -6552,6 +6553,8 @@ class FakePairTools:
                 return 1, "usbipd: error: Access denied."
             self.shared = False
         elif " bind " in command:
+            if self.bind_needs_force and "--force" not in command:
+                return 1, "usbipd: error: Device is not shared; use --force."
             self.shared = True
         elif "/enable-feature" in command:
             return self.enable_code, "Enabling feature(s)"
@@ -6789,6 +6792,21 @@ class PairAssistantTest(unittest.TestCase):
         self.assertFalse((self.folder / pair_assistant.SHARED).exists())
         stages = [seen["stage"] for seen in self.seen if seen["stage"]]
         self.assertEqual(list(dict.fromkeys(stages)), ["lending", "preparing", "phone", "confirm_phone", "returning", "unsharing"])
+
+    def test_a_dongle_that_needs_force_is_shared_forced_after_warning(self) -> None:
+        self.tools.shared, self.tools.bind_needs_force = False, True
+        state = self.go(lend=True)
+        self.assertTrue(state["just_paired"])
+        binds = [c for c in self.tools.calls if " bind " in c]
+        self.assertEqual(len(binds), 2)
+        self.assertNotIn("--force", binds[0])          # primero la forma normal
+        self.assertIn("bind --force --busid 1-14", binds[1])
+        stages = [seen["stage"] for seen in self.seen if seen["stage"]]
+        self.assertIn("share_force", stages)           # avisado en la app antes de forzar
+
+    def test_the_rtl8761bu_dongle_firmware_is_known(self) -> None:
+        self.assertEqual(pair_assistant.KNOWN_FIRMWARE["2357:0604"],
+                         ("rtl_bt/rtl8761bu_fw.bin", "rtl_bt/rtl8761bu_config.bin"))
 
     def test_a_bluetooth_the_owner_had_shared_is_left_as_it_was(self) -> None:
         state = self.go(lend=True)          # ya estaba compartido antes de que la app hiciera nada

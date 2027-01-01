@@ -244,6 +244,7 @@ public sealed partial class SetupView : UserControl
         "phone" => Loc.T("Esperando a que vincules desde el móvil…"),
         "confirm_phone" => Loc.T("Esperando tu respuesta: ¿es tu móvil?"),
         "returning" => Loc.T("Devolviendo el Bluetooth a Windows…"),
+        "share_force" => Loc.T("No se pudo compartir el Bluetooth de la forma normal. Se va a intentar de la forma forzada: Windows puede quedarse sin este adaptador Bluetooth hasta que la app lo devuelva. Acepta el aviso de administrador."),
         "unsharing" => Loc.T("Dejando de compartir el Bluetooth… Acepta el aviso de administrador de Windows."),
         _ => pairing.Running switch
         {

@@ -1673,5 +1673,6 @@ internal static partial class Strings
         ["Quitar un Muse de este PC"] = "Remove a Muse from this PC",
         ["Se borran de este PC su vinculación y su inicio de sesión del chat. No se puede deshacer.\n\nEn la app de Muse de esa cuenta, este PC seguirá en Dispositivos hasta que lo quites allí."] = "Its pairing and its chat sign-in are deleted from this PC. This cannot be undone.\n\nIn that account's Muse app, this PC will stay under Devices until you remove it there.",
         ["Ya no está en la lista, pero no se han podido borrar todos sus archivos: cierra la app y bórralos desde «Carpeta de registros»."] = "It is no longer in the list, but not all of its files could be deleted: close the app and delete them from \u201cLogs folder\u201d.",
+        ["No se pudo compartir el Bluetooth de la forma normal. Se va a intentar de la forma forzada: Windows puede quedarse sin este adaptador Bluetooth hasta que la app lo devuelva. Acepta el aviso de administrador."] = "Sharing the Bluetooth the normal way did not work. It will now be tried the forced way: Windows may be left without this Bluetooth adapter until the app gives it back. Accept the administrator prompt.",
     };
 }

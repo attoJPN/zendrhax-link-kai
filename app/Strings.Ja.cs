@@ -1368,5 +1368,6 @@ internal static partial class Strings
         ["{0} min {1} s"] = "{0}分{1}秒",
         ["{0} pasos"] = "{0}ステップ",
         ["¿Parar este comando?"] = "このコマンドを停止しますか？",
+        ["No se pudo compartir el Bluetooth de la forma normal. Se va a intentar de la forma forzada: Windows puede quedarse sin este adaptador Bluetooth hasta que la app lo devuelva. Acepta el aviso de administrador."] = "通常の方法でBluetoothを共有できませんでした。強制的な方法で試します。アプリが戻すまで、WindowsでこのBluetoothアダプタが使えなくなる場合があります。管理者の確認を受け入れてください。",
     };
 }
