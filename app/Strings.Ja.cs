@@ -1369,5 +1369,7 @@ internal static partial class Strings
         ["{0} pasos"] = "{0}ステップ",
         ["¿Parar este comando?"] = "このコマンドを停止しますか？",
         ["No se pudo compartir el Bluetooth de la forma normal. Se va a intentar de la forma forzada: Windows puede quedarse sin este adaptador Bluetooth hasta que la app lo devuelva. Acepta el aviso de administrador."] = "通常の方法でBluetoothを共有できませんでした。強制的な方法で試します。アプリが戻すまで、WindowsでこのBluetoothアダプタが使えなくなる場合があります。管理者の確認を受け入れてください。",
+        ["El Bluetooth de este PC sigue compartido de la forma forzada, así que Windows no tiene este adaptador Bluetooth hasta que pulses «Dejar de compartirlo»: Windows te pedirá permiso de administrador."] = "このPCのBluetoothは強制的な方法で共有中のため、「共有を停止」を押すまでWindowsでこのBluetoothアダプタは使えません。Windowsが管理者許可を求めます。",
+        ["No aceptaste el aviso de administrador de Windows, así que el Bluetooth sigue compartido de la forma forzada y Windows no tiene este adaptador Bluetooth hasta que pulses «Dejar de compartirlo»."] = "Windowsの管理者プロンプトが許可されなかったため、Bluetoothは強制的な方法で共有中のままです。「共有を停止」を押すまでWindowsでこのBluetoothアダプタは使えません。",
     };
 }

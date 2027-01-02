@@ -83,13 +83,17 @@ public sealed partial class SetupView : UserControl
             ? StageText(pairing)
             : _unshared
                 ? Loc.T("El Bluetooth de este PC ya no está compartido.")
+                : pairing.Problem == "unshare_declined" && pairing.ForcedShared
+                    ? Loc.T("No aceptaste el aviso de administrador de Windows, así que el Bluetooth sigue compartido de la forma forzada y Windows no tiene este adaptador Bluetooth hasta que pulses «Dejar de compartirlo».")
                 : pairing.Problem is "unshare_failed" or "unshare_declined"
                     ? ProblemText(pairing.Problem, pairing.ProblemDetail)
+                : pairing.ForcedShared
+                    ? Loc.T("El Bluetooth de este PC sigue compartido de la forma forzada, así que Windows no tiene este adaptador Bluetooth hasta que pulses «Dejar de compartirlo»: Windows te pedirá permiso de administrador.")
                     : Loc.T("El Bluetooth de este PC sigue compartido por la red local, y solo hace falta mientras se vincula. Deja de compartirlo: Windows te pedirá permiso de administrador.");
         SharedBar.Severity = unsharing ? InfoBarSeverity.Informational : _unshared ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
         UnshareButton.Visibility = ShowIf(!unsharing && !_unshared);
         // También sin vincular: si el intento falló o se dejó a medias, sobra igual.
-        Open(SharedBar, ready && pairing.Bluetooth == "ok"
+        Open(SharedBar, ready && (pairing.Bluetooth == "ok" || pairing.ForcedShared)
                         && (unsharing || (!pairing.Busy && (pairing.Shared || _unshared))));
         // Depende de que quede la copia, no del último problema: sigue a la vista aunque WSL no responda.
         CleanupBar.Message = ProblemText(pairing.Problem == "remove_failed" ? "remove_failed" : "cleanup_failed");

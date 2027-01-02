@@ -389,6 +389,9 @@ public sealed class PairingState
     /// <summary>usbipd sigue ofreciendo el adaptador por la red local. Solo hace falta mientras se vincula.</summary>
     public bool Shared { get; init; }
 
+    /// <summary>Compartido a la fuerza: Windows no tiene el adaptador hasta dejar de compartirlo.</summary>
+    public bool ForcedShared { get; init; }
+
     /// <summary>Existe el Linux propio de la vinculación (se puede quitar para liberar espacio).</summary>
     public bool Linux { get; init; }
 
@@ -1507,6 +1510,7 @@ public sealed class EngineClient
                         Bluetooth = ActivityEntry.Text(message, "bluetooth") is { Length: > 0 } bluetooth ? bluetooth : "ok",
                         Linux = Flag(message, "linux"),
                         Shared = Flag(message, "shared"),
+                        ForcedShared = Flag(message, "forced_shared"),
                         CopyLeft = Flag(message, "copy_left"),
                         Distro = ActivityEntry.Text(message, "distro"),
                     };

@@ -6388,6 +6388,16 @@ class FakePairTools:
         self.decline_unbind = False       # el dueño dice que no al aviso de Windows de dejar de compartir
         self.unbind_works = True
         self.bind_needs_force = False   # ¿solo se comparte con bind --force? (dongle compuesto)
+        self.bind_warning = False       # bind normal: avisa, devuelve éxito y no comparte
+        self.force_fails = False
+        self.force_timeout = False      # bind --force agota el tiempo pero sí compartió
+        self.force_timeout_unknown = False  # agota el tiempo y el estado no lo confirma
+        self.forced = False             # compartido a la fuerza: la radio sale de Windows
+        self.device_instance = self.INSTANCE   # el dispositivo de usbipd (padre si es compuesto)
+        self.shared_busid = "1-14"
+        self.extra_radios: list[dict] = []
+        self.extra_devices: list[dict] = []
+        self.on_admin = None            # para mirar la marca durante el bind
         self.setup_code = 0
         self.outcome = "paired"
         self.paired = False
@@ -6431,14 +6441,17 @@ class FakePairTools:
         return self.winget
 
     def radios(self) -> list[dict]:
-        return [] if self.radio is None or self.lent else [dict(self.radio)]
+        # Prestado o compartido a la fuerza, la radio desaparece de la clase
+        # Bluetooth de Windows; las demás radios siguen ahí.
+        main = [] if self.radio is None or self.lent or self.forced else [dict(self.radio)]
+        return main + [dict(one) for one in self.extra_radios]
 
     def blockers(self, instance: str, last_s: float) -> list[str]:
-        assert instance == self.INSTANCE and last_s >= 5
+        assert instance == (self.radio or {}).get("instance", self.INSTANCE) and last_s >= 5
         return self.in_use_by.pop(0) if self.in_use_by else []
 
     def status(self, instance: str) -> str:
-        return "Unknown" if self.lent else self.back
+        return "Unknown" if self.lent or self.forced else self.back
 
     def sleep(self, seconds: float) -> None:
         pass
@@ -6478,10 +6491,11 @@ class FakePairTools:
                 devices = [{"BusId": "3-1", "ClientIPAddress": None, "Description": "W4DS",
                             "InstanceId": "USB\\VID_09DA&PID_2700\\SN0001", "PersistedGuid": None}]
                 if self.radio is not None and self.radio["instance"].startswith("USB"):
-                    devices.append({"BusId": "1-14", "Description": "Realtek Bluetooth Adapter",
+                    devices.append({"BusId": self.shared_busid, "Description": "Realtek Bluetooth Adapter",
                                     "ClientIPAddress": "172.20.0.2" if self.lent else None,
-                                    "InstanceId": self.radio["instance"],
+                                    "InstanceId": self.device_instance, "IsForced": self.forced,
                                     "PersistedGuid": "5fafe6bb" if self.shared else None})
+                devices.extend(dict(one) for one in self.extra_devices)
                 return 0, json.dumps({"Devices": devices})
             if argv[1] == "attach":
                 if not self.awake:      # como usbipd 5: solo presta a un Linux en marcha
@@ -6537,6 +6551,8 @@ class FakePairTools:
 
     def admin(self, command, timeout_s):
         self.calls.append("ADMIN " + command)
+        if self.on_admin is not None:
+            self.on_admin(command)
         if self.decline:
             raise pair_assistant.Declined()
         if "--install --no-distribution" in command:
@@ -6551,11 +6567,22 @@ class FakePairTools:
                 raise pair_assistant.Declined()
             if not self.unbind_works:
                 return 1, "usbipd: error: Access denied."
-            self.shared = False
+            self.shared, self.forced = False, False
         elif " bind " in command:
-            if self.bind_needs_force and "--force" not in command:
+            if "--force" in command:
+                if self.force_fails:
+                    return 1, "usbipd: error: Access denied."
+                if self.force_timeout_unknown:
+                    return -1, "TimeoutExpired"
+                self.shared, self.forced = True, True
+                if self.force_timeout:
+                    return -1, "TimeoutExpired"
+            elif self.bind_needs_force:
+                if self.bind_warning:
+                    return 0, "usbipd: warning: device is not shared; use --force."
                 return 1, "usbipd: error: Device is not shared; use --force."
-            self.shared = True
+            else:
+                self.shared = True
         elif "/enable-feature" in command:
             return self.enable_code, "Enabling feature(s)"
         return 0, "ok"
@@ -6807,6 +6834,112 @@ class PairAssistantTest(unittest.TestCase):
     def test_the_rtl8761bu_dongle_firmware_is_known(self) -> None:
         self.assertEqual(pair_assistant.KNOWN_FIRMWARE["2357:0604"],
                          ("rtl_bt/rtl8761bu_fw.bin", "rtl_bt/rtl8761bu_config.bin"))
+
+    def composite_dongle(self) -> tuple[str, str]:
+        """Un dongle compuesto: Windows ve la función &MI_00 y usbipd el padre."""
+        parent = r"USB\VID_2357&PID_0604\001122334455"
+        function = r"USB\VID_2357&PID_0604&MI_00\7&12345678&0&0000"
+        self.tools.radio = {"instance": function, "name": "TP-Link Bluetooth USB Adapter", "status": "OK"}
+        self.tools.device_instance = parent
+        self.tools.extra_radios = [{"instance": r"USB\VID_0E8D&PID_0616\000000000",
+                                     "name": "RZ616 Bluetooth(R) Adapter", "status": "Error"}]
+        self.tools.shared, self.tools.bind_needs_force, self.tools.bind_warning = False, True, True
+        return parent, function
+
+    def test_a_normal_bind_that_only_warns_still_goes_forced(self) -> None:
+        # usbipd avisa y devuelve éxito sin compartir: lo decide el estado.
+        self.tools.shared, self.tools.bind_needs_force, self.tools.bind_warning = False, True, True
+        state = self.go(lend=True)
+        self.assertTrue(state["just_paired"])
+        binds = [c for c in self.tools.calls if " bind " in c]
+        self.assertEqual(len(binds), 2)
+        self.assertIn("bind --force --busid 1-14", binds[1])
+        stages = [seen["stage"] for seen in self.seen if seen["stage"]]
+        self.assertIn("share_force", stages)
+
+    def test_a_composite_forced_dongle_comes_back_and_unshares(self) -> None:
+        parent, _function = self.composite_dongle()
+        marked = []
+        def during(command):
+            if "--force" in command:
+                note = self.folder / pair_assistant.SHARED
+                marked.append(json.loads(note.read_text(encoding="utf-8"))["instance"] if note.exists() else None)
+        self.tools.on_admin = during
+        state = self.go(lend=True)
+        self.assertTrue(state["just_paired"])
+        # La marca ya existía antes del bind forzado y guarda el padre.
+        self.assertEqual(marked, [parent])
+        # Aunque la integrada averiada seguía en Windows, se prestó el dongle
+        # y al acabar se devolvió y se dejó de compartir.
+        self.assertEqual(len(self.called("attach --wsl")), 1)
+        self.assertEqual(len(self.called(" unbind --busid 1-14")), 1)
+        self.assertEqual((state["shared"], state["forced_shared"], state["bluetooth"]), (False, False, "ok"))
+        self.assertFalse((self.folder / pair_assistant.MARKER).exists())
+        self.assertFalse((self.folder / pair_assistant.SHARED).exists())
+
+    def test_a_forced_bind_that_times_out_but_worked_keeps_its_mark(self) -> None:
+        self.tools.shared, self.tools.bind_needs_force = False, True
+        self.tools.force_timeout = True
+        state = self.go(lend=True)
+        self.assertTrue(state["just_paired"])
+        self.assertEqual(len(self.called(" unbind --busid 1-14")), 1)
+        self.assertFalse(state["shared"])
+
+    def test_a_forced_bind_that_times_out_unconfirmed_keeps_its_mark(self) -> None:
+        self.tools.shared, self.tools.bind_needs_force = False, True
+        self.tools.force_timeout_unknown = True
+        state = self.go(lend=True)
+        self.assertEqual(state["problem"]["code"], "share_failed")
+        self.assertTrue((self.folder / pair_assistant.SHARED).exists())
+
+    def test_a_forced_bind_that_fails_forgets_its_mark(self) -> None:
+        self.tools.shared, self.tools.bind_needs_force, self.tools.force_fails = False, True, True
+        state = self.go(lend=True)
+        self.assertEqual(state["problem"]["code"], "share_failed")
+        self.assertFalse((self.folder / pair_assistant.SHARED).exists())
+        self.assertEqual(self.called("attach"), [])
+
+    def test_an_unplugged_shared_dongle_does_not_win_over_a_working_builtin(self) -> None:
+        parent, _function = self.composite_dongle()
+        builtin = r"USB\VID_0E8D&PID_0616\000000000"
+        self.tools.radio = {"instance": builtin, "name": "RZ616 Bluetooth(R) Adapter", "status": "OK"}
+        self.tools.extra_radios = []
+        self.tools.shared, self.tools.shared_busid = True, None   # compartido, pero desenchufado
+        self.tools.extra_devices = [{"BusId": "2-12", "Description": "RZ616 Bluetooth(R) Adapter",
+                                     "ClientIPAddress": None, "InstanceId": builtin,
+                                     "IsForced": False, "PersistedGuid": None}]
+        (self.folder / pair_assistant.SHARED).write_text(json.dumps({"instance": parent}), encoding="utf-8")
+        state = self.go()
+        self.assertTrue(state["ready"])
+        self.assertEqual(state["adapter"], "RZ616 Bluetooth(R) Adapter")
+        self.assertFalse(state["shared"])
+
+    def test_declining_the_last_prompt_leaves_a_forced_share_that_can_be_retired(self) -> None:
+        self.composite_dongle()
+        self.tools.decline_unbind = True
+        state = self.go(lend=True)
+        self.assertTrue(state["just_paired"])
+        # Sin la marca de préstamo: el botón de dejar de compartir funciona,
+        # y la app sabe que Windows no tiene el adaptador hasta pulsarlo.
+        self.assertEqual((state["shared"], state["forced_shared"], state["bluetooth"]), (True, True, "unknown"))
+        self.assertFalse((self.folder / pair_assistant.MARKER).exists())
+        self.assertTrue((self.folder / pair_assistant.SHARED).exists())
+        self.tools.decline_unbind = False
+        self.assertTrue(self.assistant.stop_sharing())
+        self.assistant.wait(20)
+        state = self.assistant.snapshot()
+        self.assertEqual((state["shared"], state["forced_shared"], state["bluetooth"], state["problem"]),
+                         (False, False, "ok", None))
+
+    def test_an_old_mark_with_the_bluetooth_function_still_unshares(self) -> None:
+        _parent, function = self.composite_dongle()
+        self.tools.shared, self.tools.forced = True, True
+        (self.folder / pair_assistant.SHARED).write_text(json.dumps({"instance": function}), encoding="utf-8")
+        self.assertTrue(self.assistant.stop_sharing())
+        self.assistant.wait(20)
+        state = self.assistant.snapshot()
+        self.assertEqual((state["shared"], state["problem"]), (False, None))
+        self.assertFalse((self.folder / pair_assistant.SHARED).exists())
 
     def test_a_bluetooth_the_owner_had_shared_is_left_as_it_was(self) -> None:
         state = self.go(lend=True)          # ya estaba compartido antes de que la app hiciera nada

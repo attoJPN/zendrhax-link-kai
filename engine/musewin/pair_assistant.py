@@ -511,6 +511,7 @@ class Assistant:
         self.distro = DISTRO
         self._owner = self.folder / OWNER
         self._return_instance = ""
+        self._share_unknown = False
         try:
             name = json.loads(self._owner.read_text(encoding="utf-8"))["name"]
             if isinstance(name, str) and re.fullmatch(r"MuseVincular(?:-[0-9a-f]{8})?", name):
@@ -541,7 +542,7 @@ class Assistant:
             "restart": self._restart, "bluetooth": self._bluetooth, "linux": bool(facts.get("linux")),
             "wsl_current": bool(facts.get("wsl", {}).get("current")), "vm": facts.get("vm", {}).get("cause", ""),
             "paired": bool(facts.get("paired")), "just_paired": self._just_paired,
-            "shared": bool(adapter.get("shared")),
+            "shared": bool(adapter.get("shared")), "forced_shared": bool(adapter.get("forced")),
             # Mientras se vincula la hay a propósito; en cualquier otro momento, sobra.
             "copy_left": self._running != "pair" and (self.folder / COPY).exists(),
         }
@@ -640,6 +641,10 @@ class Assistant:
             self._bluetooth = "unknown"
         elif adapter["lent"]:
             self._bluetooth = "lent"
+        elif adapter["forced"] and not adapter["present"]:
+            # Compartido a la fuerza y sin prestar: Windows no lo tiene
+            # hasta el unbind, pero la devolución ya terminó.
+            self._bluetooth = "unknown"
         elif (adapter["usb"] and adapter["instance"] and not adapter["working"]
               and (not adapter["shared"] or adapter["present"])):
             # Está en Windows, pero Windows no lo arranca. Compartido y ausente de la clase
@@ -651,56 +656,85 @@ class Assistant:
         return facts
 
     def _adapter(self, radios: list[dict], devices: list[dict]) -> dict:
-        by_instance = {str(device.get("InstanceId", "")).upper(): device for device in devices}
+        def busid_of(device: dict | None) -> str:
+            busid = str(device.get("BusId", "")) if device else ""
+            return busid if _BUSID.match(busid) else ""
+
+        def device_for(instance: str) -> dict | None:
+            if not instance:
+                return None
+            exact = next((one for one in devices
+                          if str(one.get("InstanceId", "")).upper() == instance.upper()), None)
+            if exact is not None:
+                return exact
+            # Adaptador compuesto: Windows lista la función Bluetooth como
+            # USB\\VID_xxxx&PID_yyyy&MI_00\\... y usbipd el dispositivo padre
+            # USB\\VID_xxxx&PID_yyyy\\...; se busca por VID/PID. También lee
+            # marcas viejas que guardaron la función en vez del padre.
+            wanted = _VID_PID.search(instance)
+            if wanted:
+                return next((one for one in devices
+                             if (found := _VID_PID.search(str(one.get("InstanceId", ""))))
+                             and found.groups() == wanted.groups()), None)
+            return None
+
         usb = [radio for radio in radios if str(radio["instance"]).upper().startswith("USB\\")]
         usb.sort(key=lambda radio: radio.get("status") != "OK")
         marker = self._marker()
         if self._return_instance:
             usb.sort(key=lambda radio: radio["instance"].upper() != self._return_instance.upper())
+        radio = None
+        device = None
+        instance, name = "", ""
         if marker:
             instance, name = str(marker.get("instance", "")), str(marker.get("name", "")) or "Bluetooth"
-            usb = [radio for radio in usb if radio["instance"].upper() == instance.upper()]
-        elif (shared_instance := self._shared_by_us()) and shared_instance.upper() in by_instance:
-            # El adaptador que esta app ya compartió (p. ej. un dongle tras un bind forzado)
-            # sale de la clase Bluetooth de Windows; una radio integrada averiada que quede
-            # no debe elegirse en su lugar.
-            device = by_instance[shared_instance.upper()]
-            instance = str(device.get("InstanceId", ""))
-            name = str(device.get("Description", "")) or "Bluetooth"
-            usb = [radio for radio in usb if radio["instance"].upper() == instance.upper()]
-        elif usb:
-            instance, name = usb[0]["instance"], usb[0].get("name") or "Bluetooth"
-        else:
-            instance, name = "", (radios[0].get("name") or "Bluetooth") if radios else ""
-        device = by_instance.get(instance.upper()) if instance else None
+            device = device_for(str(marker.get("device_instance", "")) or instance)
+            radio = next((one for one in usb if one["instance"].upper() == instance.upper()), None)
+            if radio is None and device is not None:
+                radio = next((one for one in usb
+                              if device_for(one["instance"]) is device), None)
+                if radio is not None:
+                    instance = radio["instance"]
+        elif (shared_instance := self._shared_by_us()):
+            candidate = device_for(shared_instance)
+            # Solo si sigue conectado: una marca de un dongle desenchufado
+            # (sin BusId) no debe ganar a una radio integrada que funciona.
+            if candidate is not None and busid_of(candidate):
+                device = candidate
+                radio = next((one for one in usb if device_for(one["instance"]) is device), None)
+                instance = radio["instance"] if radio else str(device.get("InstanceId", ""))
+                name = (radio.get("name") if radio else "") or str(device.get("Description", "")) or "Bluetooth"
+        if device is None and radio is None and not marker:
+            if usb:
+                radio = usb[0]
+                instance, name = radio["instance"], radio.get("name") or "Bluetooth"
+                device = device_for(instance)
+            else:
+                instance, name = "", (radios[0].get("name") or "Bluetooth") if radios else ""
         if device is None and instance:
-            # Adaptador compuesto: Windows lista la función Bluetooth como
-            # USB\\VID_xxxx&PID_yyyy&MI_00\\... y usbipd el dispositivo padre
-            # USB\\VID_xxxx&PID_yyyy\\...; se busca por VID/PID.
-            wanted = _VID_PID.search(instance)
-            if wanted:
-                device = next((one for one in devices
-                               if (found := _VID_PID.search(str(one.get("InstanceId", ""))))
-                               and found.groups() == wanted.groups()), None)
-        if device is None and not usb and not marker:
+            device = device_for(instance)
+        if device is None and radio is None and not marker:
             # Prestado sin que lo sepamos (a mano, o se borró la marca): se reconoce por su nombre.
-            device = next((one for one in devices if one.get("ClientIPAddress")
+            # Sin BusId está desenchufado: no se elige.
+            device = next((one for one in devices if busid_of(one) and one.get("ClientIPAddress")
                            and "bluetooth" in str(one.get("Description", "")).lower()), None)
             if device is None:
                 # Tras un bind forzado y reiniciar, el adaptador sale de la clase Bluetooth
                 # de Windows; usbipd aún lo conoce por su descripción.
-                device = next((one for one in devices
-                               if "bluetooth" in str(one.get("Description", "")).lower()), None)
+                device = next((one for one in devices if busid_of(one)
+                               and "bluetooth" in str(one.get("Description", "")).lower()), None)
             if device is not None:
                 instance, name = str(device.get("InstanceId", "")), str(device.get("Description", ""))
-        busid = str(device.get("BusId", "")) if device else ""
         return {
             "known": device is not None,
-            "found": bool(radios) or device is not None, "usb": bool(usb) or device is not None,
-            "working": bool(usb) and usb[0].get("status") == "OK",
-            "present": bool(usb),          # la radio aparece en la clase Bluetooth de Windows
-            "name": name, "instance": instance, "busid": busid if _BUSID.match(busid) else "",
+            "found": bool(radios) or device is not None, "usb": radio is not None or device is not None,
+            "working": bool(radio) and radio.get("status") == "OK",
+            "present": radio is not None,          # la radio aparece en la clase Bluetooth de Windows
+            "name": name, "instance": instance,
+            "device_instance": str(device.get("InstanceId", "")) if device else "",
+            "busid": busid_of(device),
             "shared": bool(device and device.get("PersistedGuid")),
+            "forced": bool(device and device.get("IsForced")),
             "lent": bool(device and device.get("ClientIPAddress")),
         }
 
@@ -1049,29 +1083,77 @@ class Assistant:
         if not adapter["usb"] or not adapter["busid"]:
             raise Problem("not_usb", adapter["name"])
 
+    def _write_shared(self, adapter: dict) -> None:
+        # La marca guarda el dispositivo de usbipd, no la función Bluetooth:
+        # en un adaptador compuesto son instance ids distintos, y tras un bind
+        # forzado la función desaparece de Windows hasta el unbind.
+        self.folder.mkdir(parents=True, exist_ok=True)
+        pending = self.folder / (SHARED + ".tmp")
+        pending.write_text(json.dumps({"instance": adapter.get("device_instance") or adapter["instance"]}),
+                           encoding="utf-8")
+        os.replace(pending, self.folder / SHARED)
+
+    def _forget_shared(self) -> None:
+        with contextlib.suppress(OSError):
+            (self.folder / SHARED).unlink()
+
     def _do_share(self) -> None:
         self._check_adapter()
         adapter, usbipd = self._facts["adapter"], self._facts["usbipd"]
         if "'" in usbipd:
             raise Problem("bad_location", usbipd)
-        code, out = self.tools.admin(f"& '{usbipd}' bind --busid {adapter['busid']}", 180)
+        # La marca se escribe antes de compartir: si el comando agota el
+        # tiempo pero funcionó, la app sigue sabiendo que debe retirarlo.
+        self._share_unknown = False
+        self._write_shared(adapter)
+        try:
+            code, out = self.tools.admin(f"& '{usbipd}' bind --busid {adapter['busid']}", 180)
+        except Declined:
+            self._forget_shared()
+            raise
+        except Problem:
+            self._share_unknown = True
+            raise
         self._say(out)
-        if code != 0:
-            # Algunos dongles (compuestos) solo se comparten con --force, que puede
-            # quitarle el adaptador a Windows: se avisa en la app antes de intentarlo.
-            self._stage = "share_force"
-            self._emit()
+        # El código de salida no basta: un bind normal que necesita --force
+        # avisa y aun así devuelve éxito sin compartir. Lo decide el estado.
+        adapter = self.look()["adapter"]
+        if adapter["shared"]:
+            self._write_shared(adapter)
+            return
+        if code == -1:
+            # Agotó el tiempo y el estado aún no lo confirma: la marca se
+            # queda, por si el bind llegó a hacerse.
+            self._share_unknown = True
+            raise Problem("share_failed", self._tail())
+        # Algunos dongles (compuestos) solo se comparten con --force, que puede
+        # quitarle el adaptador a Windows: se avisa en la app antes de intentarlo.
+        self._stage = "share_force"
+        self._emit()
+        try:
             code, out = self.tools.admin(f"& '{usbipd}' bind --force --busid {adapter['busid']}", 180)
-            self._say(out)
+        except Declined:
             self._stage = None
             self._emit()
-        if code != 0:
-            raise Problem("share_failed", self._tail())
-        # Apuntado: este permiso lo dio la app, así que es suyo retirarlo cuando ya no haga falta.
-        self.folder.mkdir(parents=True, exist_ok=True)
-        pending = self.folder / (SHARED + ".tmp")
-        pending.write_text(json.dumps({"instance": adapter["instance"]}), encoding="utf-8")
-        os.replace(pending, self.folder / SHARED)
+            self._forget_shared()
+            raise
+        except Problem:
+            self._stage = None
+            self._emit()
+            self._share_unknown = True
+            raise
+        self._say(out)
+        self._stage = None
+        self._emit()
+        adapter = self.look()["adapter"]
+        if adapter["shared"]:
+            self._write_shared(adapter)
+            return
+        if code != -1:
+            self._forget_shared()
+        else:
+            self._share_unknown = True
+        raise Problem("share_failed", self._tail())
 
     def _in_linux(self, *command: str) -> list[str]:
         if not self._owned():
@@ -1101,7 +1183,8 @@ class Assistant:
         self.folder.mkdir(parents=True, exist_ok=True)
         pending = self.folder / (MARKER + ".tmp")
         pending.write_text(json.dumps(
-            {"busid": adapter["busid"], "instance": adapter["instance"], "name": adapter["name"]}), encoding="utf-8")
+            {"busid": adapter["busid"], "instance": adapter["instance"],
+             "device_instance": adapter.get("device_instance", ""), "name": adapter["name"]}), encoding="utf-8")
         os.replace(pending, self.folder / MARKER)
         outcome, awake = "", None
         keys = {secret_store.DONE}
@@ -1255,19 +1338,31 @@ class Assistant:
         """Acabada la vinculación, bien o mal, el adaptador no se queda compartido si lo compartió esta app.
 
         Si no se puede (el dueño dice que no, el Bluetooth no ha vuelto o la app se está cerrando), la app
-        lo avisa y ofrece retirarlo.
+        lo avisa y ofrece retirarlo. Tras un bind forzado la radio no vuelve a
+        Windows hasta el unbind, así que ese estado no bloquea la retirada.
         """
         ours = self._shared_by_us()
-        if not ours or self._bluetooth != "ok" or self._closing:
+        if not ours or self._closing or self._share_unknown:
+            return
+        adapter = self.look()["adapter"]
+        if self._bluetooth != "ok" and not (adapter["forced"] and adapter["shared"] and not adapter["lent"]):
             return
         try:
-            if self.look()["adapter"]["instance"].upper() == ours.upper():
+            if self._is_ours(adapter, ours):
                 self._unshare()
         except Declined:
             # La app sigue diciendo que está compartido hasta que se retire.
             log.info("pairing assistant: the owner declined to stop sharing the Bluetooth adapter")
         except Problem as problem:
             log.info("pairing assistant: could not stop sharing the Bluetooth adapter: %s", problem.code)
+
+    @staticmethod
+    def _is_ours(adapter: dict, ours: str) -> bool:
+        if adapter.get("device_instance", "").upper() == ours.upper():
+            return True
+        # Marca vieja: guardaba la función Bluetooth (&MI_00), no el padre.
+        wanted, found = _VID_PID.search(ours), _VID_PID.search(adapter.get("device_instance", ""))
+        return bool(wanted and found and wanted.groups() == found.groups())
 
     def _stop_sharing(self) -> None:
         self._problem = None
@@ -1350,7 +1445,8 @@ class Assistant:
             try:
                 adapter = self.look()["adapter"]
                 if adapter["known"] and adapter["busid"]:
-                    self._return(adapter["busid"], adapter["instance"])
+                    marker = self._marker() or {}
+                    self._return(adapter["busid"], str(marker.get("instance", "")) or adapter["instance"])
                 else:
                     self._bluetooth = "unknown"
             finally:
@@ -1362,21 +1458,36 @@ class Assistant:
         if usbipd:
             code, out = self.tools.run([usbipd, "detach", "--busid", busid], 90)
             self._say(out)
-        waited = 0.0
-        while True:
+        adapter = self.look()["adapter"]
+        # Tras un bind forzado la radio no reaparece hasta el unbind: esperar
+        # a que Windows la vea no sirve, y no es que la devolución fallara.
+        forced_absent = adapter["forced"] and not adapter["present"]
+        waited, status = 0.0, "Unknown" if forced_absent else ""
+        while not forced_absent:
             status = self.tools.status(instance) if instance else "OK"
             if status == "OK" or waited >= BACK_WAIT_S:
                 break
             self.tools.sleep(3)
             waited += 3
         adapter = self.look()["adapter"]
-        if not adapter["known"] or adapter["instance"].upper() != instance.upper():
+        if not adapter["known"] or not self._same_device(adapter, instance):
             self._bluetooth = "unknown"
             return
         if adapter["lent"]:
             self._bluetooth = "lent"
             return
-        if not adapter["busid"] or (status in ("", "Unknown") and not adapter["working"]):
+        if not adapter["busid"]:
+            self._bluetooth = "unknown"
+            return
+        if adapter["forced"] and not adapter["present"]:
+            # Ya no está prestado; falta el unbind para que Windows lo tenga.
+            # La marca de préstamo se retira para que «dejar de compartir»
+            # no responda que primero hay que devolverlo.
+            self._bluetooth = "unknown"
+            with contextlib.suppress(OSError):
+                (self.folder / MARKER).unlink()
+            return
+        if status in ("", "Unknown") and not adapter["working"]:
             self._bluetooth = "unknown"
             return
         self._return_instance = instance
@@ -1386,6 +1497,17 @@ class Assistant:
             self._bluetooth = "ok"
         with contextlib.suppress(OSError):
             (self.folder / MARKER).unlink()
+
+    @staticmethod
+    def _same_device(adapter: dict, instance: str) -> bool:
+        if not instance:
+            return True
+        if adapter.get("instance", "").upper() == instance.upper():
+            return True
+        if adapter.get("device_instance", "").upper() == instance.upper():
+            return True
+        wanted, found = _VID_PID.search(instance), _VID_PID.search(adapter.get("device_instance", ""))
+        return bool(wanted and found and wanted.groups() == found.groups())
 
     def _return_now(self) -> None:
         self._problem = None
